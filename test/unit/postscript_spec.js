@@ -1144,6 +1144,36 @@ describe("PostScript Type 4 lexer, parser, and Wasm compiler", function () {
       expect(compileAndRun(src, domain, range, [-30])).toBeCloseTo(-0.5, 9);
     });
 
+    it("CSE: condition shared by several ternary nodes", function () {
+      // `in0 2 mul` is used in the condition of the two ternary nodes created
+      // by the `if`, and then as the last output: its local mustn't be reused
+      // in the meantime, e.g. for the temporary needed by `cvi`.
+      const r = compileAndRun(
+        "{ exch 2 mul dup dup dup dup 1 gt { pop pop 7 8 } if" +
+          "  5 -1 roll cvi 3 and 5 -1 roll }",
+        [0, 10, 0, 10],
+        [-100, 100, -100, 100, -100, 100, -100, 100, -100, 100],
+        [3.25, 6.5]
+      );
+      expect(r).toEqual([6.5, 7, 8, 2, 6.5]);
+    });
+
+    it("CSE: boolean not shared by several ternary nodes", function () {
+      // Same as above with a boolean `not` as the condition (`not` of a
+      // comparison is folded into the opposite comparison, hence the `and`).
+      const src =
+        "{ exch 2 mul dup dup dup dup 1 gt 1 index 9 lt and not" +
+        "  { pop pop 7 8 } if 5 -1 roll cvi 3 and 5 -1 roll }";
+      const domain = [0, 10, 0, 10];
+      const range = [-100, 100, -100, 100, -100, 100, -100, 100, -100, 100];
+      expect(compileAndRun(src, domain, range, [3.25, 6.5])).toEqual([
+        6.5, 6.5, 6.5, 2, 6.5,
+      ]);
+      expect(compileAndRun(src, domain, range, [0.25, 6.5])).toEqual([
+        0.5, 7, 8, 2, 0.5,
+      ]);
+    });
+
     it("reuses temporary locals across sequential shared-subexpression codegen", function () {
       const bytes = compilePostScriptToWasm(
         "{ dup 1 add dup mul exch 2 add dup mul add }",
