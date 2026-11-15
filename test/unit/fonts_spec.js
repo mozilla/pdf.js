@@ -528,6 +528,108 @@ describe("Font", () => {
       }
     });
 
+    function getGlyphBBox(font, charCode = 0x41) {
+      return font.renderer.getGlyphBBox(
+        String.fromCodePoint(font.toFontChar.get(charCode))
+      );
+    }
+
+    // One contour of on-curve points, with an empty header box.
+    function simpleGlyph(points) {
+      const deltas = axis =>
+        points.map((point, i) => u16(point[axis] - (i && points[i - 1][axis])));
+      return concat([
+        u16(1),
+        new Uint8Array(8),
+        u16(points.length - 1),
+        u16(0),
+        new Uint8Array(points.length).fill(1),
+        ...deltas(0),
+        ...deltas(1),
+        // Keep an even length for the short loca format.
+        new Uint8Array(points.length % 2),
+      ]);
+    }
+
+    // Components are [flags, glyphIndex, argument1, argument2], with words.
+    function compositeGlyph(components) {
+      const ARG_1_AND_2_ARE_WORDS = 0x01,
+        MORE_COMPONENTS = 0x20;
+      return concat([
+        u16(0xffff),
+        new Uint8Array(8),
+        ...components.flatMap(([flags, ...args], i) =>
+          [
+            flags |
+              ARG_1_AND_2_ARE_WORDS |
+              (i < components.length - 1 ? MORE_COMPONENTS : 0),
+            ...args,
+          ].map(u16)
+        ),
+      ]);
+    }
+
+    const ARGS_ARE_XY_VALUES = 0x02;
+    const triangle = simpleGlyph([
+      [0, 0],
+      [1000, 0],
+      [1000, 1000],
+    ]);
+
+    it("should bound a glyph by its outline points", () => {
+      const glyph = simpleGlyph([
+        [100, -50],
+        [600, 700],
+        [300, 0],
+      ]);
+      const font = loadFont(2, format12([[0x41, 0x41, 1]]), [
+        new Uint8Array(0),
+        glyph,
+      ]);
+
+      const bbox = getGlyphBBox(font);
+      expect(bbox.map(v => Math.round(v * 1000))).toEqual([100, -50, 600, 700]);
+      // The browser draws a glyph missing from the font with a fallback font.
+      expect(font.renderer.getGlyphBBox("中")).toBeFalse();
+    });
+
+    it("should position composite glyph components with points", () => {
+      // The triangle, then the triangle with its point 0 on the point 2 of the
+      // first one, or on a missing point.
+      const composite = point =>
+        compositeGlyph([
+          [ARGS_ARE_XY_VALUES, 1, 0, 0],
+          [0, 1, point, 0],
+        ]);
+      const font = loadFont(
+        4,
+        format12([
+          [0x41, 0x41, 2],
+          [0x42, 0x42, 3],
+        ]),
+        [new Uint8Array(0), triangle, composite(2), composite(9)]
+      );
+      expect(getGlyphBBox(font)).toEqual([0, 0, 2, 2]);
+      expect(getGlyphBBox(font, 0x42)).toBeFalse();
+    });
+
+    it("should resolve each nested composite glyph once", () => {
+      // Each glyph is the previous one, and the triangle positioned on it.
+      const depth = 30;
+      const glyphs = [triangle];
+      for (let i = 1; i <= depth; i++) {
+        glyphs.push(
+          compositeGlyph([
+            [ARGS_ARE_XY_VALUES, i - 1, 0, 0],
+            [0, 0, 2, 0],
+          ])
+        );
+      }
+      const font = loadFont(depth + 1, format12([[0x41, 0x41, depth]]), glyphs);
+
+      expect(getGlyphBBox(font)).toEqual([0, 0, 2, 2]);
+    });
+
     it("does not expand a group spanning the whole 32-bit range", () => {
       const font = loadFont(4, format12([[0, 0xffffffff, 0]]));
       // The original parser would expand this group to 2^32 mappings.
