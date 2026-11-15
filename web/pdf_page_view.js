@@ -967,7 +967,7 @@ class PDFPageView extends BasePDFPageView {
     return canvasWrapper;
   }
 
-  _getRenderingContext(canvas, transform, recordOperations, recordImages) {
+  _getRenderingContext(canvas, transform, recordImages) {
     return {
       canvas,
       transform,
@@ -977,8 +977,8 @@ class PDFPageView extends BasePDFPageView {
       annotationCanvasMap: this._annotationCanvasMap,
       pageColors: this.pageColors,
       isEditing: this.#isEditing,
-      recordOperations,
       recordImages,
+      recordOperations: this.enableOptimizedPartialRendering,
       partialFrames: true,
     };
   }
@@ -1087,16 +1087,11 @@ class PDFPageView extends BasePDFPageView {
     const sy = canvas.height / height;
     const transform = sx !== 1 || sy !== 1 ? [sx, 0, 0, sy, 0, 0] : null;
 
-    const recordBBoxes =
-      this.enableOptimizedPartialRendering &&
-      this.#hasRestrictedScaling &&
-      !this.recordedBBoxes;
-
     const recordImages =
       this.imagesRightClickMinSize !== -1 && !this.imageCoordinates;
 
     const resultPromise = this._drawCanvas(
-      this._getRenderingContext(canvas, transform, recordBBoxes, recordImages),
+      this._getRenderingContext(canvas, transform, recordImages),
       () => {
         if (prevCanvas) {
           prevCanvas.remove();

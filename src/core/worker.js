@@ -1112,6 +1112,7 @@ class WorkerMessageHandler {
           cacheKey,
           annotationStorage,
           modifiedIds,
+          recordOperations,
           recordDependencies,
         },
         sink
@@ -1131,6 +1132,7 @@ class WorkerMessageHandler {
               modifiedIds,
               pageIndex,
               pageProxyId,
+              recordOperations,
               recordDependencies,
             })
             .then(
