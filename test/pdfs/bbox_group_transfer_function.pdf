@@ -1,0 +1,36 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R  >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /ExtGState << /GSa << /TR << /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1 >> >> /GSb << /ca 0.5 >> >> /XObject << /Fm0 5 0 R >> >> /Contents 4 0 R  >>
+endobj
+4 0 obj
+<<  /Length 47 >>
+stream
+/GSa gs /GSb gs /Fm0 Do 0 0 1 rg 0 0 10 10 re f
+endstream
+endobj
+5 0 obj
+<< /Type /XObject /Subtype /Form /BBox [0 0 200 200] /Group << /S /Transparency >> /Resources << /ExtGState << /GSi << /TR /Identity >> >> >> /Length 35 >>
+stream
+/GSi gs 1 0 0 rg 50 50 100 100 re f
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000015 00000 n 
+0000000065 00000 n 
+0000000122 00000 n 
+0000000361 00000 n 
+0000000459 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+683
+%%EOF

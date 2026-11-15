@@ -9876,6 +9876,169 @@ have written that much by now. So, here’s to squashing bugs.`);
       await loadingTask.destroy();
     });
 
+    it("only computes the operation bounds when requested", async function () {
+      const loadingTask = getDocument(buildGetDocumentParams(basicApiFileName));
+      const pdfDoc = await loadingTask.promise;
+      const pdfPage = await pdfDoc.getPage(1);
+      const viewport = pdfPage.getViewport({ scale: 1 });
+
+      const { canvasFactory } = pdfDoc;
+      const canvasAndCtx = canvasFactory.create(
+        viewport.width,
+        viewport.height
+      );
+      const renderTask = pdfPage.render({
+        canvas: canvasAndCtx.canvas,
+        viewport,
+      });
+      await renderTask.promise;
+      expect(renderTask.getOperatorList().bboxes).toBeNull();
+      expect(pdfPage._getOperatorBBoxes()).toBeNull();
+
+      const recordingTask = pdfPage.render({
+        canvas: canvasAndCtx.canvas,
+        viewport,
+        recordOperations: true,
+      });
+      await recordingTask.promise;
+      const { bboxes } = recordingTask.getOperatorList();
+      expect(bboxes).toBeInstanceOf(OperatorBBoxes);
+      expect(pdfPage._getOperatorBBoxes()).toBe(bboxes);
+
+      canvasFactory.destroy(canvasAndCtx);
+      await loadingTask.destroy();
+    });
+
+    it("keeps the operation bounds after cleaning up the page", async function () {
+      const loadingTask = getDocument(buildGetDocumentParams(basicApiFileName));
+      const pdfDoc = await loadingTask.promise;
+      const pdfPage = await pdfDoc.getPage(1);
+      const viewport = pdfPage.getViewport({ scale: 1 });
+
+      const { canvasFactory } = pdfDoc;
+      const canvasAndCtx = canvasFactory.create(
+        viewport.width,
+        viewport.height
+      );
+      expect(pdfPage._getOperatorBBoxes()).toBeNull();
+
+      const renderTask = pdfPage.render({
+        canvas: canvasAndCtx.canvas,
+        viewport,
+        recordOperations: true,
+      });
+      await renderTask.promise;
+      const { bboxes } = renderTask.getOperatorList();
+      expect(pdfPage._getOperatorBBoxes()).toBe(bboxes);
+
+      expect(pdfPage.cleanup()).toBeTrue();
+      expect(pdfPage._getOperatorBBoxes()).toBe(bboxes);
+      expect(pdfPage._getOperatorBBoxes({ intent: "print" })).toBeNull();
+
+      canvasFactory.destroy(canvasAndCtx);
+      await loadingTask.destroy();
+    });
+
+    it("records canvas-normalized bounds on request for a print render", async function () {
+      const loadingTask = getDocument({
+        data: buildSinglePagePdf("/MediaBox [0 0 100 100] /Contents 4 0 R", [
+          streamObject("10 70 20 20 re f\n40 40 10 10 re f"),
+        ]),
+      });
+      const pdfDoc = await loadingTask.promise;
+      const pdfPage = await pdfDoc.getPage(1);
+      const viewport = pdfPage.getViewport({ scale: 1 });
+      const { canvasFactory } = pdfDoc;
+      const canvasAndCtx = canvasFactory.create(100, 100);
+      const { canvas } = canvasAndCtx;
+
+      await pdfPage.render({ canvas, viewport, intent: "print" }).promise;
+      expect(pdfPage.recordedBBoxes).toBeNull();
+
+      const transform = [1, 0, 0, 1, 15, 20];
+      const renderTask = pdfPage.render({
+        canvas,
+        viewport,
+        intent: "print",
+        transform,
+        recordOperations: true,
+        operationsFilter: index => index === 0,
+      });
+      await renderTask.promise;
+
+      // Reusing the matrices must not change the completed render's bounds.
+      transform[4] = viewport.transform[5] = 0;
+      const bounds = pdfPage.recordedBBoxes;
+      expect(bounds.length).toEqual(2);
+      expect(bounds.buffer.byteLength).toEqual(8);
+      expect(bounds.isEmpty(0)).toBeFalse();
+      // The translated rectangle [25, 30, 45, 50] is rounded outwards.
+      expect([
+        bounds.minX(0),
+        bounds.minY(0),
+        bounds.maxX(0),
+        bounds.maxY(0),
+      ]).toEqual([63 / 256, 75 / 256, 117 / 256, 129 / 256]);
+      expect(bounds.isEmpty(1)).toBeTrue();
+      expect(pdfPage.cleanup()).toBeTrue();
+      expect(pdfPage.recordedBBoxes).toBe(bounds);
+
+      canvasFactory.destroy(canvasAndCtx);
+      await loadingTask.destroy();
+    });
+
+    it("sends the operation dependencies to the debugger", async function () {
+      let stepperBBoxes = null;
+      globalThis.StepperManager = {
+        enabled: true,
+        create: () => ({
+          init() {},
+          updateOperatorList() {},
+          getNextBreakPoint: () => null,
+          nextBreakPoint: null,
+          shouldSkip: () => false,
+          setOperatorBBoxes(bboxes) {
+            stepperBBoxes = bboxes;
+          },
+        }),
+      };
+      const loadingTask = getDocument(
+        buildGetDocumentParams("22060_A1_01_Plans.pdf", { pdfBug: true })
+      );
+      try {
+        const pdfDoc = await loadingTask.promise;
+        const pdfPage = await pdfDoc.getPage(1);
+        const viewport = pdfPage.getViewport({ scale: 1 });
+        const { canvasFactory } = pdfDoc;
+        const canvasAndCtx = canvasFactory.create(
+          viewport.width,
+          viewport.height
+        );
+        await pdfPage.render({ canvas: canvasAndCtx.canvas, viewport }).promise;
+        canvasFactory.destroy(canvasAndCtx);
+
+        // Operation 14 fills with a tiling pattern.
+        const { offsets, dependencies, renderingOps } =
+          stepperBBoxes.dependencies;
+        const required = new Set();
+        const stack = [14];
+        while (stack.length) {
+          const index = stack.pop();
+          for (let i = offsets[index]; i < offsets[index + 1]; i++) {
+            if (!required.has(dependencies[i])) {
+              required.add(dependencies[i]);
+              stack.push(dependencies[i]);
+            }
+          }
+        }
+        expect(renderingOps[14]).toEqual(1);
+        expect(required).toEqual(new Set([0, 1, 2, 6, 7, 8, 12, 13]));
+      } finally {
+        delete globalThis.StepperManager;
+        await loadingTask.destroy();
+      }
+    });
+
     it("cancels rendering of page", async function () {
       const viewport = page.getViewport({ scale: 1 });
       expect(viewport).toBeInstanceOf(PageViewport);
@@ -10024,6 +10187,34 @@ have written that much by now. So, here’s to squashing bugs.`);
           expect(() => renderTask.cancel()).not.toThrow();
         }
       }
+
+      canvasFactory.destroy(canvasAndCtx);
+      await loadingTask.destroy();
+    });
+
+    it("clips the recorded image areas with a form bounding box", async function () {
+      const loadingTask = getDocument(
+        buildGetDocumentParams("bbox_image_form_bbox_clip.pdf")
+      );
+      const pdfDoc = await loadingTask.promise;
+      const pdfPage = await pdfDoc.getPage(1);
+      const viewport = pdfPage.getViewport({ scale: 1 });
+
+      const { canvasFactory } = pdfDoc;
+      const canvasAndCtx = canvasFactory.create(
+        viewport.width,
+        viewport.height
+      );
+      await pdfPage.render({
+        canvas: canvasAndCtx.canvas,
+        viewport,
+        recordImages: true,
+      }).promise;
+
+      // Only [50, 100]² of the image, which covers [50, 150]², is visible.
+      expect(
+        Array.from(pdfPage.imageCoordinates, x => Math.round(x * 200))
+      ).toEqual([50, 100, 50, 150, 100, 100]);
 
       canvasFactory.destroy(canvasAndCtx);
       await loadingTask.destroy();
@@ -11039,6 +11230,116 @@ have written that much by now. So, here’s to squashing bugs.`);
       await loadingTask.destroy();
     });
 
+    async function expectFilteredCropMatches(data, rect) {
+      const [x, y, right, bottom] = rect;
+      const loadingTask = getDocument({ data });
+      const pdfDoc = await loadingTask.promise;
+      const pdfPage = await pdfDoc.getPage(1);
+      const viewport = pdfPage.getViewport({ scale: 1 });
+      const { canvasFactory } = pdfDoc;
+      const width = right - x;
+      const height = bottom - y;
+      const canvasAndCtx = canvasFactory.create(width, height);
+      const { canvas, context } = canvasAndCtx;
+      const params = {
+        canvas,
+        viewport,
+        transform: [1, 0, 0, 1, -x, -y],
+        recordOperations: true,
+      };
+      try {
+        await pdfPage.render(params).promise;
+        const pixels = context.getImageData(0, 0, width, height).data;
+        expect(pixels.some(channel => channel !== 255)).toBeTrue();
+
+        const operationsFilter = pdfPage
+          ._getOperatorBBoxes()
+          .getFilter(viewport, rect);
+        await pdfPage.render({ ...params, operationsFilter }).promise;
+        expect(context.getImageData(0, 0, width, height).data).toEqual(pixels);
+      } finally {
+        canvasFactory.destroy(canvasAndCtx);
+        await loadingTask.destroy();
+      }
+    }
+
+    it("keeps skewed hairline and thin stroke caps in filtered renders", async function () {
+      for (const width of [0, 0.1]) {
+        const data = buildSinglePagePdf(
+          "/MediaBox [0 0 200 200] /Contents 4 0 R",
+          [
+            streamObject(
+              `q 1 0 1 0.01 100 100 cm ${width} w 2 J 0 0 m 40 0 l S Q`
+            ),
+          ]
+        );
+        await expectFilteredCropMatches(data, [55, 90, 90, 110]);
+      }
+    });
+
+    it("keeps skewed thin strokes of Type3 glyphs in filtered renders", async function () {
+      const stroke = "0.1 w 2 J 0 0 m 40 0 l S";
+      for (const [text, glyph] of [
+        // The skew comes from the page.
+        ["q 1 0 1 0.01 100 100 cm BT /F1 1 Tf (a) Tj ET Q", stroke],
+        // The skew comes from the text matrix.
+        ["BT /F1 1 Tf 1 0 1 0.01 100 100 Tm (a) Tj ET", stroke],
+        // The skew comes from a rotation in a non-uniformly scaled glyph.
+        [
+          "BT /F1 1 Tf 1 0 0 0.01 100 100 Tm (a) Tj ET",
+          `0.8 0.6 -0.6 0.8 0 0 cm ${stroke}`,
+        ],
+      ]) {
+        const data = buildPdfWithFont(
+          // The bounds of the unskewed glyph must not be re-used.
+          `BT /F1 1 Tf 20 20 Td (a) Tj ET ${text}`,
+          [
+            "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 0 0] " +
+              "/FontMatrix [1 0 0 1 0 0] /CharProcs << /a 6 0 R >> " +
+              "/Encoding << /Type /Encoding /Differences [97 /a] >> " +
+              "/FirstChar 97 /LastChar 97 /Widths [40] /Resources << >> >>",
+            streamObject(`40 0 d0 ${glyph}`),
+          ]
+        );
+        await expectFilteredCropMatches(data, [55, 90, 90, 110]);
+      }
+    });
+
+    it("keeps Type3 glyph names separate from stroke and transform cache keys", async function () {
+      // The second glyph's name includes the first glyph's line style, and
+      // its line style matches the linear part of the first text matrix.
+      const data = buildPdfWithFont(
+        "1 w 0 J 0 j 10 M BT /F1 1 Tf 1 0 0 2 20 20 Tm (a) Tj ET " +
+          "2 M BT /F1 1 Tf 20 100 Td (b) Tj ET",
+        [
+          "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 100 20] " +
+            "/FontMatrix [1 0 0 1 0 0] /CharProcs << /a 6 0 R /a_1_0_0_10 7 0 R >> " +
+            "/Encoding << /Type /Encoding /Differences [97 /a /a_1_0_0_10] >> " +
+            "/FirstChar 97 /LastChar 98 /Widths [100 100] /Resources << >> >>",
+          streamObject("100 0 d0 0 0 10 10 re f"),
+          streamObject("100 0 d0 40 0 10 10 re f"),
+        ]
+      );
+      await expectFilteredCropMatches(data, [55, 90, 90, 110]);
+    });
+
+    it("keeps browser-shaped fallback text in filtered renders", async function () {
+      const name = "InvalidPDFjsFont_sans-serif_1";
+      const data = buildPdfWithFont(
+        `BT /F1 20 Tf 20 110 Td <${"0041".repeat(20)}> Tj ET`,
+        [
+          `<< /Type /Font /Subtype /Type0 /BaseFont /${name} /Encoding /Identity-H ` +
+            "/ToUnicode /Identity-H /DescendantFonts [6 0 R] >>",
+          `<< /Type /Font /Subtype /CIDFontType0 /BaseFont /${name} ` +
+            "/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> " +
+            "/FontDescriptor 7 0 R /DW 1000 /W [65 [50]] >>",
+          `<< /Type /FontDescriptor /FontName /${name} /Flags 4 /FontBBox [0 0 0 0] ` +
+            "/ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 700 /StemV 80 >>",
+        ]
+      );
+      await expectFilteredCropMatches(data, [90, 65, 150, 105]);
+    });
+
     it("re-uses the operator list in the renderer worker", async function () {
       if (isNodeJS) {
         pending("Worker rendering is not supported in Node.js.");
@@ -11780,10 +12081,7 @@ have written that much by now. So, here’s to squashing bugs.`);
     }
 
     function buildFontPdf(fonts, content = "BT /F1 60 Tf 10 50 Td (A) Tj ET") {
-      return buildSinglePagePdf(
-        "/MediaBox [0 0 200 200] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R",
-        [streamObject(content), ...fonts]
-      );
+      return buildPdfWithFont(content, fonts);
     }
 
     async function getFonts(pdfPage, opList) {

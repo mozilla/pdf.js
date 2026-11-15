@@ -46,7 +46,6 @@
     "obj_bin_transform_spec.js",
     "operator_bboxes_spec.js",
     "operator_list_spec.js",
-    "operator_list_dependencies_spec.js",
     "parser_spec.js",
     "pattern_spec.js",
     "pdf.worker_spec.js",
