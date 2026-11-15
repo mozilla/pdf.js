@@ -449,7 +449,7 @@ class FunctionBasedShading extends BaseShading {
     // Transform the four domain corners to find the user-space bounding box.
     const [x0, x1, y0, y1] = this.domain;
     this.bounds = BBOX_INIT.slice();
-    Util.axialAlignedBoundingBox([x0, y0, x1, y1], this.matrix, this.bounds);
+    Util.transformedRectBoundingBox(x0, y0, x1, y1, this.matrix, this.bounds);
     this.cs = cs;
     this.fn = fn;
   }
