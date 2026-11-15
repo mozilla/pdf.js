@@ -275,7 +275,8 @@ function getAscentRatio(
     // already carries that flip. The d1 bounds are more reliable than the
     // FontBBox (bug 1245391).
     const bounds = BBOX_INIT.slice();
-    Util.axialAlignedBoundingBox(glyphBBox ?? bbox, fontMatrix, bounds);
+    const [x0, y0, x1, y1] = glyphBBox ?? bbox;
+    Util.transformedRectBoundingBox(x0, y0, x1, y1, fontMatrix, bounds);
     bbox = bounds;
   }
   const [, yMin, , yMax] = bbox;
