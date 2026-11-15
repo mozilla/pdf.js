@@ -497,6 +497,7 @@ class Page {
     pageProxyId = null,
     annotationStorage = null,
     modifiedIds = null,
+    recordOperations = false,
     recordDependencies = false,
   }) {
     const contentStreamPromise = this.getContentStream();
@@ -586,7 +587,7 @@ class Page {
       );
       const opList = new OperatorList(intent, sink, this.evaluatorOptions);
       if (
-        intent & RenderingIntentFlag.DISPLAY &&
+        (recordOperations || intent & RenderingIntentFlag.DISPLAY) &&
         !(intent & RenderingIntentFlag.OPLIST)
       ) {
         opList.enableBBoxes(this.view, recordDependencies);
