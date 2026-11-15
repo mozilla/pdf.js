@@ -94,11 +94,10 @@ import { XfaLayerBuilder } from "./xfa_layer_builder.js";
  * @property {boolean} [enableSelectionRendering] - When enabled, renders text
  *   selections in the draw layer.
  *   The default value is `true`.
- * @property {boolean} [enableOptimizedPartialRendering] - When enabled, PDF
- *   rendering will keep track of which areas of the page each PDF operation
- *   affects. Then, when rendering a partial page (if `enableDetailCanvas` is
- *   enabled), it will only run through the operations that affect that portion.
- *   The default value is `false`.
+ * @property {boolean} [enableOptimizedPartialRendering] - When enabled,
+ *   rendering a partial page (if `enableDetailCanvas` is enabled) will
+ *   only run through the operations that affect that portion.
+ *   The default value is `true`.
  * @property {object} [pageColors] - Overwrites background and foreground colors
  *   with user defined ones in order to improve readability in high contrast
  *   mode.
