@@ -63,6 +63,13 @@
     font-variant-ligatures: none;
   }
 
+  [data-vertical] {
+    writing-mode: vertical-rl;
+    /* Sideways glyphs retain the generated font's fractional advances. */
+    text-orientation: sideways;
+    cursor: vertical-text;
+  }
+
   > :not(.markedContent),
   .markedContent span:not(.markedContent) {
     z-index: 1;

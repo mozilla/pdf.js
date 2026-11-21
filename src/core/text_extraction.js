@@ -704,23 +704,24 @@ function getBidiRun(run, unmirrored, onMirror) {
 function layoutRun({ run, item: fullItem, text, unmirrored }, font, items) {
   const { glyphs, scale, vertical } = run;
   const last = glyphs.length - 1;
-  const tolerance = POSITION_TOLERANCE / scale;
   const visualText = text.join("");
   if (!hasSimpleGlyphOrder(fullItem, text, visualText)) {
     items.push(fullItem);
     return;
   }
-  if (unmirrored) {
+  const fontSize = vertical ? fullItem.width : fullItem.height;
+  if (unmirrored || (vertical && !fontSize)) {
     items.push(widthFittedItem(fullItem, font, visualText));
     return;
   }
   // If a glyph cannot be measured, only split at the wide gaps.
-  const fit = !vertical && measureGlyphGaps(glyphs, font, tolerance);
+  const tolerance = POSITION_TOLERANCE / scale;
+  const fit = measureGlyphGaps(glyphs, font, tolerance);
 
   const { dir } = fullItem;
   const rtl = dir === "rtl";
   const start = items.length;
-  const minSpacing = (1000 * MIN_CSS_SPACING) / fullItem.height;
+  const minSpacing = (1000 * MIN_CSS_SPACING) / fontSize;
 
   const getSpacing = (first, end) =>
     fitSpacing({ glyphs, first, last: end, tolerance }, minSpacing, font);
@@ -938,7 +939,14 @@ function compactSpaces(items, getMetrics) {
   let previous, previousText;
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
-    if (item.str === " " && item.dir !== "ttb" && !item.hasEOL) {
+    const { str } = item;
+    if (str === " " && item.dir === "ttb") {
+      // The native columns fit the space advance to the gap.
+      const spaceAdvance = getMetrics(item.fontName)?.spaceAdvance;
+      if (spaceAdvance > 0) {
+        item.textLayerAdvance = spaceAdvance / 1000;
+      }
+    } else if (str === " " && !item.hasEOL) {
       const next = items[i + 1];
       const rtl = item.dir === "rtl";
       const attach = (before, after) =>
@@ -965,7 +973,7 @@ function compactSpaces(items, getMetrics) {
       }
     }
     previous = item;
-    if (item.str !== undefined) {
+    if (str !== undefined) {
       previousText = item;
     }
   }

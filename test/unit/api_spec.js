@@ -5583,6 +5583,7 @@ page 1 / 3`);
           new FontTestData(textLayerFont.data).getAdvance(0x3042)
         ).toBeCloseTo(1000, 0);
         expect(item.dir).toBe("ttb");
+        expect(item.letterSpacing).toBe(0);
         expect(item.height).toBeCloseTo(
           5 * Math.hypot(...item.transform.slice(2, 4)),
           1
@@ -5602,8 +5603,13 @@ page 1 / 3`);
         });
 
         const { items } = await pdfPage.getTextContent();
-        expect(items.map(item => item.str).join("")).toEqual("あい うえお あ");
-        const [first, rotated] = items;
+        expect(items.map(item => item.str)).toEqual([
+          "あい う",
+          "えお",
+          " ",
+          "あ",
+        ]);
+        const [first, rotated, space, last] = items;
         expect(first.dir).toBe("ttb");
         expect(first.hasEOL).toBeTrue();
         expect(first.transform).toEqual(
@@ -5611,13 +5617,13 @@ page 1 / 3`);
         );
         expect(first.width).toBe(10);
         expect(first.height).toBeCloseTo(65, 6);
+        expect(first.letterSpacing).toBeCloseTo(0.1, 3);
+        expect(first.wordSpacing).toBeCloseTo(-0.55, 3);
         expect(rotated.transform).toEqual(
           new Float32Array([0, 10, -20, 0, 22, 80])
         );
         // The large TJ gap splits the rotated column at x = 60.
         expect(rotated.height).toBeCloseTo(38, 6);
-        const [, , space, last] = items;
-        expect(space.str).toBe(" ");
         expect(space.dir).toBe("ttb");
         expect(space.transform).toEqual(
           new Float32Array([0, 10, -20, 0, 60, 80])

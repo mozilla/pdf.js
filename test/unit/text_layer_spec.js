@@ -14,12 +14,19 @@
  */
 
 import { AbortException, isNodeJS } from "../../src/shared/util.js";
-import { buildGetDocumentParams, buildTextPdf } from "./test_utils.js";
+import {
+  buildGetDocumentParams,
+  buildTextPdf,
+  buildVerticalTextPdf,
+  CMAP_URL,
+} from "./test_utils.js";
 import { DEFAULT_FONT_SIZE, TextLayer } from "../../src/display/text_layer.js";
 import { buildTextLayerFont } from "../../src/core/text_layer_font.js";
+import { EventBus } from "../../web/event_utils.js";
 import { getDocument } from "../../src/display/api.js";
 import { OutputScale } from "../../src/display/output_scale.js";
 import { PageViewport } from "../../src/display/page_viewport.js";
+import { TextHighlighter } from "../../web/text_highlighter.js";
 
 function getTextLayout({ textDivs }) {
   return textDivs.map(({ style: { fontSize, transform } }) => ({
@@ -537,6 +544,168 @@ describe("textLayer", function () {
       container.remove();
       await loadingTask.destroy();
     }
+  });
+
+  describe("vertical text", function () {
+    let loadingTask, container, textLayer, range;
+
+    async function renderTextLayer(content, textOptions) {
+      loadingTask = getDocument({
+        data: buildVerticalTextPdf(content),
+        cMapUrl: CMAP_URL,
+        useWorkerFetch: false,
+      });
+      const page = await (await loadingTask.promise).getPage(1);
+      range = document.createRange();
+      container = createTextLayerContainer();
+      textLayer = new TextLayer({
+        textContentSource: page.streamTextContent(textOptions),
+        container,
+        viewport: page.getViewport({ scale: 1 }),
+      });
+      await textLayer.render();
+    }
+
+    afterEach(async function () {
+      textLayer?.cancel();
+      container?.remove();
+      await loadingTask?.destroy();
+      range = textLayer = container = loadingTask = null;
+    });
+
+    function getTextRect(span, start = 0, end = span.textContent.length) {
+      const node = span.firstChild;
+      range.setStart(node, start);
+      range.setEnd(node, end);
+      return range.getBoundingClientRect();
+    }
+
+    function getGlyphRects(span) {
+      let offset = 0;
+      return Array.from(span.textContent, char => {
+        const start = offset;
+        offset += char.length;
+        return getTextRect(span, start, offset);
+      });
+    }
+
+    it("keeps vertical columns aligned without measuring on canvas", async function () {
+      TextLayer.cleanup();
+      const getContext = spyOn(
+        HTMLCanvasElement.prototype,
+        "getContext"
+      ).and.callThrough();
+      const measureText = spyOn(
+        CanvasRenderingContext2D.prototype,
+        "measureText"
+      ).and.callThrough();
+      const fontSize = 9.2126;
+      await renderTextLayer(
+        "BT /F1 10 Tf 1 0 -.5 2 40 180 Tm <30423044> Tj " +
+          `/F1 ${fontSize} Tf 1 0 0 1 120 180 Tm <${"3042".repeat(20)}> Tj ET`
+      );
+
+      const [skewed, long] = textLayer.textDivs;
+      const { writingMode, textOrientation } = getComputedStyle(long);
+      expect(writingMode).toBe("vertical-rl");
+      expect(textOrientation).toBe("sideways");
+
+      const matrix = getTextMatrix(skewed);
+      const size = parseFloat(skewed.style.fontSize);
+      expect(matrix.a * size).toBeCloseTo(10, 5);
+      expect(matrix.b * size).toBeCloseTo(0, 5);
+      expect(matrix.c * size).toBeCloseTo(5, 5);
+      expect(matrix.d * size).toBeCloseTo(20, 5);
+
+      const advance = 0.9 * fontSize;
+      for (const zoom of [1, 4 / 3, 2, 3]) {
+        container.style.setProperty("--total-scale-factor", zoom);
+        const origin = long.getBoundingClientRect().top;
+        for (const [i, rect] of getGlyphRects(long).entries()) {
+          const offset = (rect.top - origin) / zoom;
+          expect(offset)
+            .withContext(`glyph ${i} at zoom ${zoom}`)
+            .toBeCloseTo(i * advance, 0);
+        }
+      }
+      expect(getContext).not.toHaveBeenCalled();
+      expect(measureText).not.toHaveBeenCalled();
+    });
+
+    it("uses the PDF vertical advances and kerning for selection", async function () {
+      // An 18 px advance, 1 px character spacing and a -3 px pair adjustment.
+      await renderTextLayer(
+        "BT /F1 20 Tf -1 Tc 40 180 Td [<3042> -150 <30443042> -150 <304430fcff11>] TJ ET",
+        { enableNormalization: false }
+      );
+      expect(textLayer.textContentItemsStr).toEqual(["あいあいー１"]);
+      const { left, top } = container.getBoundingClientRect();
+      const rects = getGlyphRects(textLayer.textDivs[0]);
+      for (const [i, expectedTop] of [20, 36, 55, 71, 90, 109].entries()) {
+        expect(rects[i].top - top).toBeCloseTo(expectedTop, 0);
+        expect(rects[i].left - left).toBeCloseTo(30, 0);
+        expect(rects[i].width).toBeCloseTo(20, 0);
+      }
+    });
+
+    it("fits a lone space in a rotated column to its gap", async function () {
+      await renderTextLayer(
+        "BT /F1 20 Tf 50 Tz -2 Tc 0 1 -1 0 20 80 Tm [100 <3048304a> 800 <3042>] TJ ET"
+      );
+      const { textDivs, textContentItemsStr } = textLayer;
+      const index = textContentItemsStr.indexOf(" ");
+      const origin = container.getBoundingClientRect().left;
+      const space = getTextRect(textDivs[index]);
+      expect(space.left - origin).toBeCloseTo(60, 0);
+      expect(space.width).toBeCloseTo(18, 0);
+      expect(getTextRect(textDivs[index + 1]).left - origin).toBeCloseTo(78, 0);
+    });
+
+    it("measures vertical spans without fitted spacing or a known advance", async function () {
+      const measureText = spyOn(
+        CanvasRenderingContext2D.prototype,
+        "measureText"
+      ).and.callThrough();
+      await renderTextLayer(
+        "BT /F1 20 Tf 50 Tz 40 180 Td <304226053046> Tj ET"
+      );
+      expect(measureText).toHaveBeenCalledOnceWith("あ★う");
+      const origin = container.getBoundingClientRect().top;
+      for (const [i, rect] of getGlyphRects(textLayer.textDivs[0]).entries()) {
+        expect(rect.top - origin).toBeCloseTo(20 + i * 18, 0);
+      }
+    });
+
+    it("keeps vertical writing when find highlights span boundaries", async function () {
+      await renderTextLayer(
+        "BT /F1 20 Tf 120 180 Td <30423044> Tj " +
+          "-40 0 Td <30463048> Tj -40 0 Td <304a304b> Tj ET"
+      );
+      const { textDivs, textContentItemsStr } = textLayer;
+      const middle = textDivs[1];
+      const highlighter = new TextHighlighter({
+        findController: {
+          highlightMatches: true,
+          pageMatches: [[1]],
+          pageMatchesLength: [[2 * textContentItemsStr[0].length]],
+          selected: { pageIdx: 0, matchIdx: 0 },
+          state: { highlightAll: false },
+          scrollMatchIntoView() {},
+        },
+        eventBus: new EventBus(),
+        pageIndex: 0,
+      });
+      highlighter.setTextMapping(textDivs, textContentItemsStr);
+      highlighter.enable();
+      try {
+        expect(middle.classList.contains("selected")).toBeTrue();
+        expect(getComputedStyle(middle).writingMode).toBe("vertical-rl");
+      } finally {
+        highlighter.disable();
+      }
+      expect(middle.classList.contains("highlight")).toBeFalse();
+      expect(getComputedStyle(middle).writingMode).toBe("vertical-rl");
+    });
   });
 
   it("measures the text with the correct font after computing the ascent", async function () {
