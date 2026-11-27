@@ -207,7 +207,7 @@ function selectKerningPairs(samples, ligaturePairs) {
       (count >= 2 ||
         (value < 0 && value >= -MAX_SINGLE_KERNING) ||
         ligaturePairs?.has(key)) &&
-      count >= MIN_KERNING_SHARE * counts.values().reduce((a, b) => a + b, 0)
+      count >= MIN_KERNING_SHARE * Math.sumPrecise(counts.values())
     ) {
       candidates.push({ key, value, count });
     }

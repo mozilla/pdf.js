@@ -99,12 +99,16 @@ function hasSameAxes(left, right) {
   );
 }
 
-function hasReflectedBaseline({ transform: [a, b, c, d], vertical }) {
-  return !vertical && d > 0 && a * d - b * c < 0;
+function hasReflectedBaseline({ transform, vertical }) {
+  const d = transform[3];
+  return (
+    !vertical && d > 0 && transform[0] * d - transform[1] * transform[2] < 0
+  );
 }
 
 function unmirrorTransform(transform, width) {
-  const [a, b] = transform;
+  const a = transform[0];
+  const b = transform[1];
   // Move the origin along the baseline, then reverse the baseline direction.
   const scale = width / Math.hypot(a, b);
   transform[0] = -a;
