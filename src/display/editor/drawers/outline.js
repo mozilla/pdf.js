@@ -84,6 +84,15 @@ class Outline {
   }
 
   /**
+   * Set the outline's annotation rotation.
+   * @param {number} _rotation
+   * @returns {object | null} SVG properties to update.
+   */
+  setRotation(_rotation) {
+    return null;
+  }
+
+  /**
    * @param {Array<number>} _pageTranslation
    * @param {Array<number>} _pageDimensions
    * @returns {Float32Array|null}

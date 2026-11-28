@@ -951,7 +951,7 @@ class AnnotationEditorLayer {
    */
   findNewParent(editor, x, y) {
     const layer = this.#uiManager.findParent(x, y);
-    if (layer === null || layer === this) {
+    if (layer === null || layer === this || !editor.canFitOnPage(layer)) {
       return false;
     }
     layer.changeParent(editor);

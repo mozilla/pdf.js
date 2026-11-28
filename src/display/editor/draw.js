@@ -747,6 +747,16 @@ class DrawingEditor extends AnnotationEditor {
     }
   }
 
+  /** @inheritdoc */
+  _setRotation(rotation) {
+    super._setRotation(rotation);
+    const properties = this._drawOutlines.setRotation(rotation);
+    if (this._drawId === null) {
+      return;
+    }
+    this.parent.drawLayer.updateProperties(this._drawId, properties);
+  }
+
   /**
    * @inheritdoc
    * @param {number} [parentRotation] - The parent rotation to apply.

@@ -739,6 +739,24 @@ class InkDrawOutline extends Outline {
     };
   }
 
+  /** @inheritdoc */
+  setRotation(rotation) {
+    if ((rotation - this.#rotation) % 180 !== 0) {
+      // A quarter turn swaps the page dimensions used to normalize the path.
+      const ratio = this.#parentWidth / this.#parentHeight;
+      const [sx, sy] =
+        this.#rotation % 180 === 0 ? [ratio, 1 / ratio] : [1 / ratio, ratio];
+      this.#transformLines(0, 0, sx, sy);
+      const bbox = this.#bbox;
+      bbox[0] *= sx;
+      bbox[1] *= sy;
+      bbox[2] *= sx;
+      bbox[3] *= sy;
+    }
+    this.#rotation = rotation;
+    return this.#getPathProperties();
+  }
+
   #transformLines(tx, ty, sx = 1, sy = 1) {
     if (tx === 0 && ty === 0 && sx === 1 && sy === 1) {
       return;
@@ -887,30 +905,23 @@ class InkDrawOutline extends Outline {
     return this.#getPathProperties();
   }
 
-  getPathTranslatedSVGProperties([newX, newY], parentDimensions) {
-    const [newParentWidth, newParentHeight] = parentDimensions;
-    const bbox = this.#bbox;
-    const tx = newX - bbox[0];
-    const ty = newY - bbox[1];
-
-    if (
-      this.#parentWidth === newParentWidth &&
-      this.#parentHeight === newParentHeight
-    ) {
-      // We don't change the parent dimensions so it's a simple translation.
-      this.#transformLines(tx, ty);
-    } else {
-      const sx = this.#parentWidth / newParentWidth;
-      const sy = this.#parentHeight / newParentHeight;
-      this.#parentWidth = newParentWidth;
-      this.#parentHeight = newParentHeight;
-
-      this.#transformLines(tx, ty, sx, sy);
-      bbox[2] *= sx;
-      bbox[3] *= sy;
+  getPathTranslatedSVGProperties([newX, newY], [width, height]) {
+    let sx = this.#parentWidth / width;
+    let sy = this.#parentHeight / height;
+    if (this.#rotation % 180 !== 0) {
+      // At 90 or 270 degrees, swap the page width and height ratios.
+      [sx, sy] = [sy, sx];
     }
+    const bbox = this.#bbox;
+    const tx = newX - bbox[0] * sx;
+    const ty = newY - bbox[1] * sy;
+    this.#transformLines(tx, ty, sx, sy);
+    this.#parentWidth = width;
+    this.#parentHeight = height;
     bbox[0] = newX;
     bbox[1] = newY;
+    bbox[2] *= sx;
+    bbox[3] *= sy;
 
     return this.#getPathProperties();
   }

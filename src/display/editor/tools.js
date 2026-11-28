@@ -2885,8 +2885,8 @@ class AnnotationEditorUIManager {
 
   /**
    * Drag the set of selected editors.
-   * @param {number} tx
-   * @param {number} ty
+   * @param {number} tx - x-translation in screen coordinates.
+   * @param {number} ty - y-translation in screen coordinates.
    */
   dragSelectedEditors(tx, ty) {
     if (!this.#draggingEditors) {

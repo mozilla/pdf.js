@@ -21,11 +21,68 @@ import {
   InkDrawOutline,
   InkDrawOutliner,
 } from "../../src/display/editor/drawers/inkdraw.js";
+import { AnnotationEditor } from "../../src/display/editor/editor.js";
 import { FeatureTest } from "../../src/shared/util.js";
 import { InputSmoother } from "../../src/display/editor/drawers/input_smoother.js";
 import { SignatureExtractor } from "../../src/display/editor/drawers/signaturedraw.js";
 
 describe("editor", function () {
+  const rotations = [0, 90, 180, 270];
+
+  function createParent(pageIndex, rotation, pageWidth, pageHeight) {
+    return {
+      pageIndex,
+      pageDimensions: [pageWidth, pageHeight],
+      viewport: {
+        rotation,
+        rawDims: { pageWidth, pageHeight, pageX: 0, pageY: 0 },
+      },
+      detach() {},
+    };
+  }
+
+  function createEditor(Editor) {
+    const uiManager = {
+      viewParameters: { rotation: 0, realScale: 1 },
+      removeShouldRescale() {},
+      _eventBus: { dispatch() {} },
+    };
+    const editor = new Editor({
+      parent: createParent(0, 0, 600, 800),
+      uiManager,
+      x: 0,
+      y: 0,
+    });
+    editor.div = {
+      style: { width: "20%", height: "20%" },
+      setAttribute() {},
+      remove() {},
+    };
+    return { editor, viewParameters: uiManager.viewParameters };
+  }
+
+  function expectCoordinates(actual, expected, precision = 3, context = "") {
+    expect(actual.length).withContext(context).toEqual(expected.length);
+    for (const [index, value] of expected.entries()) {
+      expect(actual[index])
+        .withContext(`${context} [${index}]`)
+        .toBeCloseTo(value, precision);
+    }
+  }
+
+  it("must preserve editor dimensions across page sizes", function () {
+    class TestEditor extends AnnotationEditor {}
+    const { editor } = createEditor(TestEditor);
+    editor.x = editor.y = 0.5;
+    editor.width = editor.height = 0.2;
+
+    editor.setParent(createParent(1, 90, 800, 600));
+    const moved = editor.serialize();
+    expect(moved.rotation).toEqual(90);
+    const [left, bottom, right, top] = moved.rect;
+    expectCoordinates([right - left, top - bottom], [160, 120], 6);
+  });
+
   describe("Command Manager", function () {
     it("should check undo/redo", function () {
       const manager = new CommandManager(4);
@@ -380,6 +437,75 @@ describe("editor", function () {
         thickness: 1,
       });
       expect(getLastPoint(outline.toSVGPath())).toEqual([4000, 10000]);
+    });
+
+    function screenVector([x1, y1, x2, y2], rotation) {
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      switch (rotation) {
+        case 90:
+          return [dy, dx];
+        case 180:
+          return [-dx, dy];
+        case 270:
+          return [-dy, -dx];
+        default:
+          return [dx, -dy];
+      }
+    }
+
+    it("must preserve geometry between different page sizes and rotations", function () {
+      for (const sourceRotation of rotations) {
+        for (const targetRotation of rotations) {
+          const context = `${sourceRotation} -> ${targetRotation}`;
+          const outline = InkDrawOutline.deserialize(0, 0, 600, 800, 0, {
+            paths: { points: [new Float32Array([100, 200, 220, 360])] },
+            rotation: sourceRotation,
+            thickness: 0,
+          });
+          const originalBox = outline.box.slice();
+          const originalPage = [0, 0, 600, 800];
+          const original = outline.serialize(originalPage, true);
+
+          outline.setRotation(targetRotation);
+          outline.getPathTranslatedSVGProperties([0.3, 0.4], [800, 600]);
+          const moved = outline.serialize([30, 40, 800, 600], true);
+          expectCoordinates(
+            screenVector(moved.points[0], targetRotation),
+            screenVector(original.points[0], sourceRotation),
+            3,
+            `${context}, moved vector`
+          );
+          const [x1, y1, x2, y2] = moved.points[0];
+          expectCoordinates(
+            moved.rect,
+            [
+              Math.min(x1, x2),
+              Math.min(y1, y2),
+              Math.max(x1, x2),
+              Math.max(y1, y2),
+            ],
+            3,
+            `${context}, moved rect`
+          );
+
+          outline.setRotation(sourceRotation);
+          outline.getPathTranslatedSVGProperties(originalBox, [600, 800]);
+          const restored = outline.serialize(originalPage, true);
+          expectCoordinates(
+            restored.points[0],
+            original.points[0],
+            3,
+            `${context}, restored points`
+          );
+          expectCoordinates(
+            restored.rect,
+            original.rect,
+            3,
+            `${context}, restored rect`
+          );
+        }
+      }
     });
 
     it("must keep the other lines when the last one is removed", function () {

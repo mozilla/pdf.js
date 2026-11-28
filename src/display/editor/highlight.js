@@ -198,6 +198,11 @@ class HighlightEditor extends DrawingEditor {
   }
 
   /** @inheritdoc */
+  get _canChangeRotation() {
+    return false;
+  }
+
+  /** @inheritdoc */
   get _drawRotation() {
     // Text uses page coordinates; freehand uses editor rotation.
     return this._drawOutlines?.isFree ? this.rotation : 0;

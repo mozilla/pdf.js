@@ -191,8 +191,7 @@ class AnnotationEditor {
     } = this.parent.viewport;
 
     this.rotation = rotation;
-    this.pageRotation =
-      (360 + rotation - this._uiManager.viewParameters.rotation) % 360;
+    this.pageRotation = this.#getPageRotation(rotation);
     this.pageDimensions = [pageWidth, pageHeight];
     this.pageTranslation = [pageX, pageY];
 
@@ -386,22 +385,115 @@ class AnnotationEditor {
   }
 
   setParent(parent) {
-    if (parent !== null) {
-      this.pageIndex = parent.pageIndex;
-      this.pageDimensions = parent.pageDimensions;
-    } else {
+    if (!parent) {
       // The editor is being removed from the DOM, so we need to stop resizing.
       this.#stopResizing();
 
       // Remove the fake annotation in the annotation layer.
       this.#fakeAnnotation?.remove();
       this.#fakeAnnotation = null;
+      this.parent = null;
+      return;
     }
+
     this.parent = parent;
+    const {
+      rotation,
+      rawDims: { pageX, pageY },
+    } = parent.viewport;
+    this.#updatePage(
+      parent.pageIndex,
+      parent.pageDimensions,
+      [pageX, pageY],
+      this.#getPageRotation(rotation)
+    );
+  }
+
+  #getPageRotation(viewportRotation) {
+    return (
+      (360 + viewportRotation - this._uiManager.viewParameters.rotation) % 360
+    );
+  }
+
+  #updatePage(pageIndex, pageDimensions, pageTranslation, pageRotation) {
+    const [oldWidth, oldHeight] = this.pageDimensions;
+    const [width, height] = pageDimensions;
+    const dimensionsChanged = oldWidth !== width || oldHeight !== height;
+    const rotationChanged = this.pageRotation !== pageRotation;
+    const rotation = this._positionRotationOnPage(pageRotation);
+    this.pageIndex = pageIndex;
+    this.pageDimensions = pageDimensions;
+    this.pageTranslation = pageTranslation;
+    this.pageRotation = pageRotation;
+
+    if (dimensionsChanged) {
+      // Keep the size in PDF units.
+      this.width *= oldWidth / width;
+      this.height *= oldHeight / height;
+    }
+    if (!this.div) {
+      return;
+    }
+    // Keep free text sized by its content.
+    if (dimensionsChanged && this.div.style.width) {
+      this.setDims();
+    }
+    if (rotationChanged && this._canChangeRotation) {
+      this._setRotation(rotation);
+    }
+    if (dimensionsChanged || rotationChanged) {
+      this.#setMaxDimensions();
+    }
+    if (rotationChanged) {
+      this.rotate(this.parentRotation);
+    }
+  }
+
+  /**
+   * @returns {boolean} Whether the editor can rotate to stay upright.
+   */
+  get _canChangeRotation() {
+    return true;
   }
 
   get _positionRotation() {
     return this.rotation;
+  }
+
+  _positionRotationOnPage(pageRotation) {
+    return this._canChangeRotation
+      ? (360 + this._positionRotation + pageRotation - this.pageRotation) % 360
+      : this._positionRotation;
+  }
+
+  canFitOnPage(parent) {
+    const rotation = this._positionRotationOnPage(
+      this.#getPageRotation(parent.viewport.rotation)
+    );
+    let [width, height] = parent.pageDimensions;
+    if (rotation % 180 !== 0) {
+      [width, height] = [height, width];
+    }
+    const [pageWidth, pageHeight] = this.pageDimensions;
+    return (
+      this.width * pageWidth <= width && this.height * pageHeight <= height
+    );
+  }
+
+  _setRotation(rotation) {
+    this.rotation = rotation;
+    this.div.setAttribute("data-editor-rotation", (360 - rotation) % 360);
+  }
+
+  #setMaxDimensions() {
+    const { style } = this.div;
+    if (this._positionRotation % 180 === 0) {
+      style.maxWidth = style.maxHeight = "";
+      return;
+    }
+    const [parentWidth, parentHeight] = this.parentDimensions;
+    style.maxWidth = `${((100 * parentHeight) / parentWidth).toFixed(2)}%`;
+    style.maxHeight = `${((100 * parentWidth) / parentHeight).toFixed(2)}%`;
   }
 
   /**
@@ -535,43 +627,29 @@ class AnnotationEditor {
     this._onTranslated();
   }
 
+  /**
+   * Drag the editor by a delta in screen coordinates.
+   * @param {number} tx
+   * @param {number} ty
+   */
   drag(tx, ty) {
     this.#initialRect ||= [this.x, this.y, this.width, this.height];
-    const {
-      div,
-      parentDimensions: [parentWidth, parentHeight],
-    } = this;
-    this.x += tx / parentWidth;
-    this.y += ty / parentHeight;
+    const [width, height] = this.parentDimensions;
+    const [dx, dy] = this.screenToPageTranslation(tx, ty);
+    this.x += dx / width;
+    this.y += dy / height;
+    // A selected editor can outlive its page layer.
     if (this.parent && (this.x < 0 || this.x > 1 || this.y < 0 || this.y > 1)) {
-      // It's possible to not have a parent: for example, when the user is
-      // dragging all the selected editors but this one on a page which has been
-      // destroyed.
-      // It's why we need to check for it. In such a situation, it isn't really
-      // a problem to not find a new parent: it's something which is related to
-      // what the user is seeing, hence it depends on how pages are layed out.
-
       // The DOM still has the editor's previous position.
-      const { x, y } = div.getBoundingClientRect();
-      const [dx, dy] = this.pageTranslationToScreen(tx, ty);
-      if (this.parent.findNewParent(this, x + dx, y + dy)) {
-        this.x -= Math.floor(this.x);
-        this.y -= Math.floor(this.y);
+      const { x, y } = this.div.getBoundingClientRect();
+      const [screenX, screenY] = this.#pageToScreenPoint(this.x, this.y);
+      if (this.parent.findNewParent(this, x + tx, y + ty)) {
+        [this.x, this.y] = this.#screenToPagePoint(screenX, screenY);
       }
     }
 
-    // The editor can be moved wherever the user wants, so we don't need to fix
-    // the position: it'll be done when the user will release the mouse button.
-
-    let { x, y } = this;
-    const [bx, by] = this.getBaseTranslation();
-    x += bx;
-    y += by;
-
-    const { style } = div;
-    style.left = `${(100 * x).toFixed(2)}%`;
-    style.top = `${(100 * y).toFixed(2)}%`;
-
+    // Let the editor cross page boundaries during the drag.
+    this.#setPosition();
     this._onTranslating();
   }
 
@@ -702,12 +780,43 @@ class AnnotationEditor {
   }
 
   setPosition() {
+    this.#setPosition();
+    this.moveInDOM();
+  }
+
+  #setPosition() {
     const { style } = this.div;
     const [bx, by] = this.getBaseTranslation();
     style.left = `${(100 * (this.x + bx)).toFixed(2)}%`;
     style.top = `${(100 * (this.y + by)).toFixed(2)}%`;
+  }
 
-    this.moveInDOM();
+  /**
+   * Convert normalized, unrotated page coordinates to client coordinates.
+   * @param {number} x
+   * @param {number} y
+   * @returns {Array<number>}
+   */
+  #pageToScreenPoint(x, y) {
+    const { x: left, y: top, width, height } = this.parentBoundingClientRect;
+    // Rotate normalized coordinates around the page center.
+    [x, y] = this.pageTranslationToScreen(x - 0.5, y - 0.5);
+    return [left + (x + 0.5) * width, top + (y + 0.5) * height];
+  }
+
+  /**
+   * Convert client coordinates to normalized, unrotated page coordinates.
+   * @param {number} x
+   * @param {number} y
+   * @returns {Array<number>}
+   */
+  #screenToPagePoint(x, y) {
+    const { x: left, y: top, width, height } = this.parentBoundingClientRect;
+    [x, y] = this.screenToPageTranslation(
+      (x - left) / width - 0.5,
+      (y - top) / height - 0.5
+    );
+    return [x + 0.5, y + 0.5];
   }
 
   static _rotatePoint(x, y, angle) {
@@ -1370,15 +1479,7 @@ class AnnotationEditor {
     this.setInForeground();
     this.#addFocusListeners();
 
-    const [parentWidth, parentHeight] = this.parentDimensions;
-    if (this.parentRotation % 180 !== 0) {
-      div.style.maxWidth = `${((100 * parentHeight) / parentWidth).toFixed(
-        2
-      )}%`;
-      div.style.maxHeight = `${((100 * parentWidth) / parentHeight).toFixed(
-        2
-      )}%`;
-    }
+    this.#setMaxDimensions();
 
     const [tx, ty] = this.getInitialTranslation();
     this.translate(tx, ty);
@@ -1540,10 +1641,8 @@ class AnnotationEditor {
             stopEvent(e);
             return;
           }
-          const [tx, ty] = this.screenToPageTranslation(
-            x - this.#prevDragX,
-            y - this.#prevDragY
-          );
+          const tx = x - this.#prevDragX;
+          const ty = y - this.#prevDragY;
           this.#prevDragX = x;
           this.#prevDragY = y;
           this._uiManager.dragSelectedEditors(tx, ty);
