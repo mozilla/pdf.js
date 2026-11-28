@@ -21,6 +21,11 @@ class Outline {
   /** @type {Outline|null} Optional hover/selection outline drawn separately. */
   focusOutline = null;
 
+  /** @type {number} Inner margin in PDF units. */
+  get innerMargin() {
+    return 0;
+  }
+
   /**
    * @abstract
    * @returns {string} The SVG path of the outline.

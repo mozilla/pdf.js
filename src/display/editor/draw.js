@@ -808,6 +808,35 @@ class DrawingEditor extends AnnotationEditor {
     }
   }
 
+  /** @inheritdoc */
+  get dragState() {
+    return {
+      ...super.dragState,
+      innerMargin: this._drawOutlines.innerMargin,
+    };
+  }
+
+  /** @inheritdoc */
+  _setParentAndPosition(parent, state, fixPosition) {
+    if (!this.parent) {
+      // Catch up on zoom changes missed while detached.
+      this.#updateScale();
+    }
+    // Adjust for padding changes to restore the path's PDF position.
+    const marginDelta = state.innerMargin - this._drawOutlines.innerMargin;
+    const [dx, dy] = DrawingEditor._rotatePoint(
+      marginDelta,
+      marginDelta,
+      this._positionRotationOnPage(state.pageRotation)
+    );
+    const [width, height] = state.pageDimensions;
+    super._setParentAndPosition(
+      parent,
+      { ...state, x: state.x + dx / width, y: state.y + dy / height },
+      fixPosition
+    );
+  }
+
   onScaleChanging() {
     if (!this.parent) {
       return;

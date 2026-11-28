@@ -1714,12 +1714,46 @@ class AnnotationEditor {
     }, 0);
   }
 
-  _setParentAndPosition(parent, x, y) {
-    parent.changeParent(this);
+  get dragState() {
+    return {
+      x: this.x,
+      y: this.y,
+      pageIndex: this.pageIndex,
+      pageDimensions: this.pageDimensions,
+      pageTranslation: this.pageTranslation,
+      pageRotation: this.pageRotation,
+    };
+  }
+
+  _setParentAndPosition(parent, state, fixPosition = false) {
+    const { x, y, pageIndex, pageDimensions, pageTranslation, pageRotation } =
+      state;
+    if (parent) {
+      parent.changeParent(this);
+    } else {
+      // Restore page geometry for serialization while the layer is absent.
+      this.parent?.detach(this);
+      this.setParent(null);
+      this.div.remove();
+      this.isAttachedToDOM = false;
+      this.#updatePage(
+        pageIndex,
+        pageDimensions,
+        pageTranslation,
+        pageRotation
+      );
+    }
     this.x = x;
     this.y = y;
-    this.fixAndSetPosition();
+    if (fixPosition) {
+      this.fixAndSetPosition();
+    } else {
+      this.setPosition();
+    }
     this._onTranslated();
+    if (parent && !this.isAttachedToDOM) {
+      parent.addOrRebuild(this);
+    }
   }
 
   /**

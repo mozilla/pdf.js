@@ -23,7 +23,9 @@ import {
 } from "../../src/display/editor/drawers/inkdraw.js";
 import { AnnotationEditor } from "../../src/display/editor/editor.js";
 import { FeatureTest } from "../../src/shared/util.js";
+import { InkEditor } from "../../src/display/editor/ink.js";
 import { InputSmoother } from "../../src/display/editor/drawers/input_smoother.js";
+import { SignatureEditor } from "../../src/display/editor/signature.js";
 import { SignatureExtractor } from "../../src/display/editor/drawers/signaturedraw.js";
 
 describe("editor", function () {
@@ -70,17 +72,72 @@ describe("editor", function () {
     }
   }
 
-  it("must preserve editor dimensions across page sizes", function () {
+  it("must restore detached drawing paths after moving to a rotated page and zooming", function () {
+    for (const Editor of [InkEditor, SignatureEditor]) {
+      for (const rotation of rotations) {
+        for (const scale of [0.25, 0.5, 2]) {
+          const context = `${Editor.name}, rotation ${rotation}, zoom ${scale}`;
+          const { editor, viewParameters } = createEditor(Editor);
+          editor._drawOutlines = InkDrawOutline.deserialize(0, 0, 600, 800, 3, {
+            // At 0.25x, padding extends past the left page edge.
+            paths: { points: [new Float32Array([8, 400, 128, 560])] },
+            rotation: 0,
+            thickness: 2,
+          });
+          [editor.x, editor.y, editor.width, editor.height] =
+            editor._drawOutlines.box;
+          const getPoints = () => editor.serializeDraw(true).points[0];
+          const original = { state: editor.dragState, points: getPoints() };
+          editor.setParent(null);
+
+          editor._setParentAndPosition(null, {
+            ...original.state,
+            x: 0.5,
+            y: 0.5,
+            pageIndex: 1,
+            pageDimensions: [800, 600],
+            pageRotation: rotation,
+          });
+          const moved = { state: editor.dragState, points: getPoints() };
+          const [x1, y1, x2, y2] = moved.points;
+          expectCoordinates(
+            [Math.abs(x2 - x1), Math.abs(y2 - y1)],
+            rotation % 180 === 0 ? [120, 160] : [160, 120],
+            3,
+            `${context}, moved size`
+          );
+
+          for (const [zoom, { state, points }, name] of [
+            [scale, original, "undo"],
+            [1 / scale, moved, "redo"],
+          ]) {
+            viewParameters.realScale = zoom;
+            editor._setParentAndPosition(null, state);
+            expectCoordinates(getPoints(), points, 3, `${context}, ${name}`);
+          }
+        }
+      }
+    }
+  });
+
+  it("must preserve editor dimensions across page sizes and detached undo/redo", function () {
     class TestEditor extends AnnotationEditor {}
     const { editor } = createEditor(TestEditor);
     editor.x = editor.y = 0.5;
     editor.width = editor.height = 0.2;
+    const original = { state: editor.dragState, ...editor.serialize() };
 
     editor.setParent(createParent(1, 90, 800, 600));
-    const moved = editor.serialize();
-    expect(moved.rotation).toEqual(90);
+    const moved = { state: editor.dragState, ...editor.serialize() };
     const [left, bottom, right, top] = moved.rect;
     expectCoordinates([right - left, top - bottom], [160, 120], 6);
+
+    for (const { state, rect, rotation } of [original, moved]) {
+      editor._setParentAndPosition(null, state);
+      const actual = editor.serialize();
+      expect(actual.rotation).toEqual(rotation);
+      expectCoordinates(actual.rect, rect, 6);
+    }
   });
 
   describe("Command Manager", function () {

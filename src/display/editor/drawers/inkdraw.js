@@ -411,6 +411,11 @@ class InkDrawOutline extends Outline {
     return this.#thickness;
   }
 
+  /** @inheritdoc */
+  get innerMargin() {
+    return this.#innerMargin / this.#parentScale;
+  }
+
   setLastElement(element) {
     this.#lines.push(element);
     return {

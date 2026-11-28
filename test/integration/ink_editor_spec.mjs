@@ -2141,7 +2141,23 @@ describe("Drag a drawing from a rotated page to a non-rotated one", () => {
     await closePages(pages);
   });
 
-  it("must stay upright when it's dragged", async () => {
+  function getDrawing(page) {
+    return page.evaluate(() => {
+      const { map } =
+        window.PDFViewerApplication.pdfDocument.annotationStorage.serializable;
+      const [{ pageIndex, rotation, rect, paths }] = map.values();
+      // Return plain arrays so page.evaluate preserves the path coordinates.
+      return {
+        pageIndex,
+        rotation,
+        rect,
+        lines: paths.lines.map(line => Array.from(line)),
+        points: paths.points.map(points => Array.from(points)),
+      };
+    });
+  }
+
+  it("must stay upright and undo/redo moves with unloaded pages", async () => {
     await Promise.all(
       pages.map(async ([browserName, page]) => {
         const expectRect = (actual, expected) => {
@@ -2159,6 +2175,42 @@ describe("Drag a drawing from a rotated page to a non-rotated one", () => {
           );
           return rect;
         };
+        const expectDrawing = async (expected, checkRect = true) => {
+          const actual = await getDrawing(page);
+          expect([actual.pageIndex, actual.rotation])
+            .withContext(browserName)
+            .toEqual([expected.pageIndex, expected.rotation]);
+          const expectCoordinates = (coordinates, values, precision) => {
+            expect(coordinates.length).toEqual(values.length);
+            for (const [index, value] of values.entries()) {
+              const match = expect(coordinates[index]).withContext(browserName);
+              if (Number.isFinite(value)) {
+                match.toBeCloseTo(value, precision);
+              } else {
+                match.toEqual(value);
+              }
+            }
+          };
+          if (checkRect) {
+            expectCoordinates(actual.rect, expected.rect, 4);
+          }
+          for (const key of ["lines", "points"]) {
+            expect(actual[key].length).toEqual(expected[key].length);
+            for (const [index, path] of expected[key].entries()) {
+              expectCoordinates(actual[key][index], path, 3);
+            }
+          }
+        };
+        const resetPage = pageIndex =>
+          page.evaluate(index => {
+            const { pdfViewer } = window.PDFViewerApplication;
+            pdfViewer.renderingQueue.renderHighestPriority = () => {};
+            pdfViewer.getPageView(index).reset();
+          }, pageIndex);
+        const zoomBy = factor =>
+          page.evaluate(scale => {
+            window.PDFViewerApplication.pdfViewer.currentScale *= scale;
+          }, factor);
 
         const layer = await getRect(page, `${source} .annotationEditorLayer`);
         const x = layer.x + layer.width / 2;
@@ -2167,6 +2219,7 @@ describe("Drag a drawing from a rotated page to a non-rotated one", () => {
         await commit(page);
 
         const originalRect = await getRect(page, editor);
+        const original = await getDrawing(page);
         await dragAndDrop(page, editor, [[20, -200]], 20);
         const movedRect = await getAlignedRect();
         expectRect(movedRect, {
@@ -2174,6 +2227,7 @@ describe("Drag a drawing from a rotated page to a non-rotated one", () => {
           x: originalRect.x + 20,
           y: originalRect.y - 200,
         });
+        const moved = await getDrawing(page);
 
         // The next drag should still follow the pointer.
         await dragAndDrop(page, editor, [[40, 20]], 5);
@@ -2181,6 +2235,27 @@ describe("Drag a drawing from a rotated page to a non-rotated one", () => {
           x: movedRect.x + 40,
           y: movedRect.y + 20,
         });
+
+        await resetPage(1);
+        await kbUndo(page);
+        await expectDrawing(moved);
+        await kbUndo(page);
+        await expectDrawing(original);
+        await kbRedo(page);
+        expectRect(await getAlignedRect(), movedRect);
+
+        await kbUndo(page);
+        await resetPage(0);
+        await kbRedo(page);
+        await expectDrawing(moved);
+
+        // Compare paths only, since zoom can change the padded bounds.
+        await zoomBy(2);
+        await kbUndo(page);
+        await expectDrawing(original, /* checkRect = */ false);
+        await zoomBy(0.25);
+        await kbRedo(page);
+        await expectDrawing(moved, /* checkRect = */ false);
       })
     );
   });
