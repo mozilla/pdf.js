@@ -400,6 +400,10 @@ class AnnotationEditor {
     this.parent = parent;
   }
 
+  get _positionRotation() {
+    return this.rotation;
+  }
+
   /**
    * onfocus callback.
    */
@@ -499,7 +503,7 @@ class AnnotationEditor {
     this.x += x / width;
     this.y += y / height;
 
-    this._onTranslating(this.x, this.y);
+    this._onTranslating();
 
     this.fixAndSetPosition();
   }
@@ -528,7 +532,7 @@ class AnnotationEditor {
   }
 
   translationDone() {
-    this._onTranslated(this.x, this.y);
+    this._onTranslated();
   }
 
   drag(tx, ty) {
@@ -568,22 +572,18 @@ class AnnotationEditor {
     style.left = `${(100 * x).toFixed(2)}%`;
     style.top = `${(100 * y).toFixed(2)}%`;
 
-    this._onTranslating(x, y);
+    this._onTranslating();
   }
 
   /**
    * Called when the editor is being translated.
-   * @param {number} x - in page coordinates.
-   * @param {number} y - in page coordinates.
    */
-  _onTranslating(x, y) {}
+  _onTranslating() {}
 
   /**
    * Called when the editor has been translated.
-   * @param {number} x - in page coordinates.
-   * @param {number} y - in page coordinates.
    */
-  _onTranslated(x, y) {}
+  _onTranslated() {}
 
   get _hasBeenMoved() {
     return (
@@ -610,18 +610,12 @@ class AnnotationEditor {
   getBaseTranslation() {
     const [parentWidth, parentHeight] = this.parentDimensions;
     const { _borderLineWidth } = AnnotationEditor;
-    const x = _borderLineWidth / parentWidth;
-    const y = _borderLineWidth / parentHeight;
-    switch (this.rotation) {
-      case 90:
-        return [-x, y];
-      case 180:
-        return [x, y];
-      case 270:
-        return [x, -y];
-      default:
-        return [-x, -y];
-    }
+    const [dx, dy] = AnnotationEditor._rotatePoint(
+      -_borderLineWidth,
+      -_borderLineWidth,
+      this.rotation
+    );
+    return [dx / parentWidth, dy / parentHeight];
   }
 
   /**
@@ -634,10 +628,12 @@ class AnnotationEditor {
 
   /**
    * Fix the position of the editor in order to keep it inside its parent page.
-   * @param {number} [rotation] - the rotation of the page.
    */
-  fixAndSetPosition(rotation = this.rotation) {
-    const [pageWidth, pageHeight] = this.pageDimensions;
+  fixAndSetPosition() {
+    const {
+      _positionRotation: rotation,
+      pageDimensions: [pageWidth, pageHeight],
+    } = this;
     let { x, y, width, height } = this;
     width *= pageWidth;
     height *= pageHeight;
@@ -674,7 +670,7 @@ class AnnotationEditor {
         height = heightWithToolbar;
         ty = top;
       }
-      [tx, ty] = AnnotationEditor.#rotatePoint(tx, ty, rotation);
+      [tx, ty] = AnnotationEditor._rotatePoint(tx, ty, rotation);
       x += tx;
       y += ty;
     }
@@ -714,7 +710,7 @@ class AnnotationEditor {
     this.moveInDOM();
   }
 
-  static #rotatePoint(x, y, angle) {
+  static _rotatePoint(x, y, angle) {
     switch (angle) {
       case 90:
         return [y, -x];
@@ -733,7 +729,7 @@ class AnnotationEditor {
    * @param {number} y
    */
   screenToPageTranslation(x, y) {
-    return AnnotationEditor.#rotatePoint(x, y, this.parentRotation);
+    return AnnotationEditor._rotatePoint(x, y, this.parentRotation);
   }
 
   /**
@@ -742,7 +738,7 @@ class AnnotationEditor {
    * @param {number} y
    */
   pageTranslationToScreen(x, y) {
-    return AnnotationEditor.#rotatePoint(x, y, 360 - this.parentRotation);
+    return AnnotationEditor._rotatePoint(x, y, 360 - this.parentRotation);
   }
 
   #getRotationMatrix(rotation) {

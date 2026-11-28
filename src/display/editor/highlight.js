@@ -310,11 +310,6 @@ class HighlightEditor extends DrawingEditor {
   }
 
   /** @inheritdoc */
-  fixAndSetPosition() {
-    return super.fixAndSetPosition(this._drawRotation);
-  }
-
-  /** @inheritdoc */
   getRect(tx, ty) {
     return super.getRect(tx, ty, this._drawRotation);
   }

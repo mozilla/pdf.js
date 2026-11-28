@@ -739,6 +739,23 @@ class InkDrawOutline extends Outline {
     };
   }
 
+  #transformLines(tx, ty, sx = 1, sy = 1) {
+    if (tx === 0 && ty === 0 && sx === 1 && sy === 1) {
+      return;
+    }
+    for (const { line, points } of this.#lines) {
+      Outline._rescale(line, tx, ty, sx, sy, line);
+      Outline._rescale(points, tx, ty, sx, sy, points);
+    }
+  }
+
+  #getPathProperties() {
+    const properties = this.defaultProperties;
+    properties.path.d = this.toSVGPath();
+    properties.path.transform = this.rotationTransform || null;
+    return properties;
+  }
+
   get viewBox() {
     return this.#bbox.map(Outline.svgRound).join(" ");
   }
@@ -848,20 +865,8 @@ class InkDrawOutline extends Outline {
       // Center the path in the new bounding box.
       const tx = newX + newWidth / 2 - (x + width / 2);
       const ty = newY + newHeight / 2 - (y + height / 2);
-      for (const { line, points } of this.#lines) {
-        Outline._translate(line, tx, ty, line);
-        Outline._translate(points, tx, ty, points);
-      }
-      return {
-        root: {
-          viewBox: this.viewBox,
-        },
-        path: {
-          "transform-origin": `${Outline.svgRound(newX)} ${Outline.svgRound(newY)}`,
-          transform: this.rotationTransform || null,
-          d: this.toSVGPath(),
-        },
-      };
+      this.#transformLines(tx, ty);
+      return this.#getPathProperties();
     }
 
     // We compute the following transform:
@@ -877,23 +882,9 @@ class InkDrawOutline extends Outline {
     const tx = -s1x * (x + marginX) + newX + marginX;
     const ty = -s1y * (y + marginY) + newY + marginY;
 
-    if (s1x !== 1 || s1y !== 1 || tx !== 0 || ty !== 0) {
-      for (const { line, points } of this.#lines) {
-        Outline._rescale(line, tx, ty, s1x, s1y, line);
-        Outline._rescale(points, tx, ty, s1x, s1y, points);
-      }
-    }
+    this.#transformLines(tx, ty, s1x, s1y);
 
-    return {
-      root: {
-        viewBox: this.viewBox,
-      },
-      path: {
-        "transform-origin": `${Outline.svgRound(newX)} ${Outline.svgRound(newY)}`,
-        transform: this.rotationTransform || null,
-        d: this.toSVGPath(),
-      },
-    };
+    return this.#getPathProperties();
   }
 
   getPathTranslatedSVGProperties([newX, newY], parentDimensions) {
@@ -907,52 +898,30 @@ class InkDrawOutline extends Outline {
       this.#parentHeight === newParentHeight
     ) {
       // We don't change the parent dimensions so it's a simple translation.
-      for (const { line, points } of this.#lines) {
-        Outline._translate(line, tx, ty, line);
-        Outline._translate(points, tx, ty, points);
-      }
+      this.#transformLines(tx, ty);
     } else {
       const sx = this.#parentWidth / newParentWidth;
       const sy = this.#parentHeight / newParentHeight;
       this.#parentWidth = newParentWidth;
       this.#parentHeight = newParentHeight;
 
-      for (const { line, points } of this.#lines) {
-        Outline._rescale(line, tx, ty, sx, sy, line);
-        Outline._rescale(points, tx, ty, sx, sy, points);
-      }
+      this.#transformLines(tx, ty, sx, sy);
       bbox[2] *= sx;
       bbox[3] *= sy;
     }
     bbox[0] = newX;
     bbox[1] = newY;
 
-    return {
-      root: {
-        viewBox: this.viewBox,
-      },
-      path: {
-        d: this.toSVGPath(),
-        "transform-origin": `${Outline.svgRound(newX)} ${Outline.svgRound(newY)}`,
-      },
-    };
+    return this.#getPathProperties();
   }
 
   get defaultSVGProperties() {
-    const bbox = this.#bbox;
     return {
-      root: {
-        viewBox: this.viewBox,
-      },
+      ...this.#getPathProperties(),
       rootClass: {
         draw: true,
       },
-      path: {
-        d: this.toSVGPath(),
-        "transform-origin": `${Outline.svgRound(bbox[0])} ${Outline.svgRound(bbox[1])}`,
-        transform: this.rotationTransform || null,
-      },
-      bbox,
+      bbox: this.#bbox,
     };
   }
 }

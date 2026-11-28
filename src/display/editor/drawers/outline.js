@@ -164,15 +164,6 @@ class Outline {
     return dest;
   }
 
-  static _translate(src, tx, ty, dest) {
-    dest ||= new Float32Array(src.length);
-    for (let i = 0, ii = src.length; i < ii; i += 2) {
-      dest[i] = tx + src[i];
-      dest[i + 1] = ty + src[i + 1];
-    }
-    return dest;
-  }
-
   static svgRound(x) {
     // 0.1234 will be 1234 and this way we economize 2 bytes per number.
     // Of course, it makes sense only when the viewBox is [0 0 10000 10000].
