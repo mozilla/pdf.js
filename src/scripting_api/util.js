@@ -162,7 +162,7 @@ class Util {
             if (decPart === "1") {
               intPart += Math.sign(arg);
             }
-            decPart = cFlags & HASH ? "." : "";
+            decPart = cFlags & HASH ? decimalSep : "";
           }
         }
 

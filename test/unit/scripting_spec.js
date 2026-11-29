@@ -1478,6 +1478,30 @@ describe("Scripting", function () {
         expect(value).toEqual("Decimal number: -0.50");
       });
 
+      it("should use the selected decimal separator with the alternate form", async () => {
+        for (const [separator, decimal] of [
+          [0, "."],
+          [1, "."],
+          [2, ","],
+          [3, ","],
+          [4, "."],
+        ]) {
+          for (const precision of ["", ".0"]) {
+            const value = await myeval(
+              `util.printf("%,${separator}#${precision}f", 1)`
+            );
+            expect(value).toEqual(`1${decimal}`);
+          }
+
+          for (const number of [1.6, -1.6]) {
+            const value = await myeval(
+              `util.printf("%,${separator}#.0f", ${number})`
+            );
+            expect(value).toEqual(`${Math.round(number)}${decimal}`);
+          }
+        }
+      });
+
       it("should print a string with no argument", async () => {
         const value = await myeval(`util.printf("hello world")`);
         expect(value).toEqual("hello world");
