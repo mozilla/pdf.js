@@ -359,9 +359,19 @@ class PDFOutlineViewer extends BaseTreeViewer {
           const [destRef] = explicitDest;
 
           if (destRef && typeof destRef === "object") {
-            // The page reference must be available, since the current method
-            // won't be invoked until all pages have been loaded.
             pageNumber = pdfDocument.cachedPageNumber(destRef);
+
+            if (!pageNumber) {
+              // Fetch the page reference if it's not yet available.
+              // This could occur e.g. if pages are initialized lazily.
+              try {
+                pageNumber = (await pdfDocument.getPageIndex(destRef)) + 1;
+              } catch {}
+
+              if (pdfDocument !== this._pdfDocument) {
+                return null; // The document was closed while the pageIndex resolved.
+              }
+            }
           } else if (Number.isInteger(destRef)) {
             pageNumber = destRef + 1;
           }
