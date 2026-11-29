@@ -21,6 +21,11 @@ class Outline {
   /** @type {Outline|null} Optional hover/selection outline drawn separately. */
   focusOutline = null;
 
+  /** @type {number} Inner margin in PDF units. */
+  get innerMargin() {
+    return 0;
+  }
+
   /**
    * @abstract
    * @returns {string} The SVG path of the outline.
@@ -80,6 +85,15 @@ class Outline {
    * @returns {Array<number>|Float32Array|null} The new bounding box, if any.
    */
   updateParentDimensions(_dimensions, _scale) {
+    return null;
+  }
+
+  /**
+   * Set the outline's annotation rotation.
+   * @param {number} _rotation
+   * @returns {object | null} SVG properties to update.
+   */
+  setRotation(_rotation) {
     return null;
   }
 
@@ -160,15 +174,6 @@ class Outline {
     for (let i = 0, ii = src.length; i < ii; i += 2) {
       dest[i] = tx + src[i + 1] * sx;
       dest[i + 1] = ty + src[i] * sy;
-    }
-    return dest;
-  }
-
-  static _translate(src, tx, ty, dest) {
-    dest ||= new Float32Array(src.length);
-    for (let i = 0, ii = src.length; i < ii; i += 2) {
-      dest[i] = tx + src[i];
-      dest[i + 1] = ty + src[i + 1];
     }
     return dest;
   }

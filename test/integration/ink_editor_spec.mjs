@@ -23,6 +23,7 @@ import {
   getAnnotationSelector,
   getEditors,
   getEditorSelector,
+  getFirstSerialized,
   getRect,
   getSerialized,
   isCanvasMonochrome,
@@ -2113,6 +2114,177 @@ describe("Rebuild ink after zooming and rotating an unloaded page", () => {
         expect(transform)
           .withContext(browserName)
           .toMatch(/^matrix\(0 [\d.]+ -/);
+      })
+    );
+  });
+});
+
+describe("Drag a drawing from a rotated page to a non-rotated one", () => {
+  const source = '.page[data-page-number="2"]';
+  const destination = '.page[data-page-number="1"]';
+  const editor = getEditorSelector(0);
+  let pages;
+
+  beforeEach(async () => {
+    pages = await loadAndWait(
+      "rotation.pdf",
+      `${source} .annotationEditorLayer`,
+      50,
+      null,
+      null,
+      { width: 1000, height: 900 }
+    );
+    await Promise.all(pages.map(([, page]) => switchToInk(page)));
+  });
+
+  afterEach(async () => {
+    await closePages(pages);
+  });
+
+  function getDrawing(page) {
+    return page.evaluate(() => {
+      const { map } =
+        window.PDFViewerApplication.pdfDocument.annotationStorage.serializable;
+      const [{ pageIndex, rotation, rect, paths }] = map.values();
+      // Return plain arrays so page.evaluate preserves the path coordinates.
+      return {
+        pageIndex,
+        rotation,
+        rect,
+        lines: paths.lines.map(line => Array.from(line)),
+        points: paths.points.map(points => Array.from(points)),
+      };
+    });
+  }
+
+  it("must stay upright and undo/redo moves with unloaded pages", async () => {
+    await Promise.all(
+      pages.map(async ([browserName, page]) => {
+        const expectRect = (actual, expected) => {
+          for (const [property, value] of Object.entries(expected)) {
+            expect(Math.abs(actual[property] - value))
+              .withContext(`${browserName} ${property}`)
+              .toBeLessThanOrEqual(1);
+          }
+        };
+        const getAlignedRect = async () => {
+          const rect = await getRect(page, `${destination} ${editor}`);
+          expectRect(
+            rect,
+            await getRect(page, `${destination} .canvasWrapper svg.draw`)
+          );
+          return rect;
+        };
+        const expectDrawing = async (expected, checkRect = true) => {
+          const actual = await getDrawing(page);
+          expect([actual.pageIndex, actual.rotation])
+            .withContext(browserName)
+            .toEqual([expected.pageIndex, expected.rotation]);
+          const expectCoordinates = (coordinates, values, precision) => {
+            expect(coordinates.length).toEqual(values.length);
+            for (const [index, value] of values.entries()) {
+              const match = expect(coordinates[index]).withContext(browserName);
+              if (Number.isFinite(value)) {
+                match.toBeCloseTo(value, precision);
+              } else {
+                match.toEqual(value);
+              }
+            }
+          };
+          if (checkRect) {
+            expectCoordinates(actual.rect, expected.rect, 4);
+          }
+          for (const key of ["lines", "points"]) {
+            expect(actual[key].length).toEqual(expected[key].length);
+            for (const [index, path] of expected[key].entries()) {
+              expectCoordinates(actual[key][index], path, 3);
+            }
+          }
+        };
+        const resetPage = pageIndex =>
+          page.evaluate(index => {
+            const { pdfViewer } = window.PDFViewerApplication;
+            pdfViewer.renderingQueue.renderHighestPriority = () => {};
+            pdfViewer.getPageView(index).reset();
+          }, pageIndex);
+        const zoomBy = factor =>
+          page.evaluate(scale => {
+            window.PDFViewerApplication.pdfViewer.currentScale *= scale;
+          }, factor);
+
+        const layer = await getRect(page, `${source} .annotationEditorLayer`);
+        const x = layer.x + layer.width / 2;
+        const y = layer.y + 60;
+        await drawLine(page, x, y, x + 60, y + 30);
+        await commit(page);
+
+        const originalRect = await getRect(page, editor);
+        const original = await getDrawing(page);
+        await dragAndDrop(page, editor, [[20, -200]], 20);
+        const movedRect = await getAlignedRect();
+        expectRect(movedRect, {
+          ...originalRect,
+          x: originalRect.x + 20,
+          y: originalRect.y - 200,
+        });
+        const moved = await getDrawing(page);
+
+        // The next drag should still follow the pointer.
+        await dragAndDrop(page, editor, [[40, 20]], 5);
+        expectRect(await getAlignedRect(), {
+          x: movedRect.x + 40,
+          y: movedRect.y + 20,
+        });
+
+        await resetPage(1);
+        await kbUndo(page);
+        await expectDrawing(moved);
+        await kbUndo(page);
+        await expectDrawing(original);
+        await kbRedo(page);
+        expectRect(await getAlignedRect(), movedRect);
+
+        await kbUndo(page);
+        await resetPage(0);
+        await kbRedo(page);
+        await expectDrawing(moved);
+
+        // Compare paths only, since zoom can change the padded bounds.
+        await zoomBy(2);
+        await kbUndo(page);
+        await expectDrawing(original, /* checkRect = */ false);
+        await zoomBy(0.25);
+        await kbRedo(page);
+        await expectDrawing(moved, /* checkRect = */ false);
+      })
+    );
+  });
+
+  it("must keep a drawing on its page when it is too wide for the destination", async () => {
+    await Promise.all(
+      pages.map(async ([browserName, page]) => {
+        const { x, y, width } = await getRect(
+          page,
+          `${source} .annotationEditorLayer`
+        );
+        await drawLine(page, x + 35, y + 60, x + width - 35, y + 90);
+        await commit(page);
+
+        const original = await getRect(page, editor);
+        const target = await getRect(
+          page,
+          `${destination} .annotationEditorLayer`
+        );
+        expect(original.width)
+          .withContext(browserName)
+          .toBeGreaterThan(target.width);
+
+        await dragAndDrop(page, editor, [[45, -200]], 20);
+        const { pageIndex } = await getFirstSerialized(page);
+        expect(pageIndex).withContext(browserName).toEqual(1);
+        expect((await getRect(page, `${source} ${editor}`)).width)
+          .withContext(browserName)
+          .toBeCloseTo(original.width, 0);
       })
     );
   });

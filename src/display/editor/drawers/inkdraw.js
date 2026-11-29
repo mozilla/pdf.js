@@ -411,6 +411,11 @@ class InkDrawOutline extends Outline {
     return this.#thickness;
   }
 
+  /** @inheritdoc */
+  get innerMargin() {
+    return this.#innerMargin / this.#parentScale;
+  }
+
   setLastElement(element) {
     this.#lines.push(element);
     return {
@@ -739,6 +744,41 @@ class InkDrawOutline extends Outline {
     };
   }
 
+  /** @inheritdoc */
+  setRotation(rotation) {
+    if ((rotation - this.#rotation) % 180 !== 0) {
+      // A quarter turn swaps the page dimensions used to normalize the path.
+      const ratio = this.#parentWidth / this.#parentHeight;
+      const [sx, sy] =
+        this.#rotation % 180 === 0 ? [ratio, 1 / ratio] : [1 / ratio, ratio];
+      this.#transformLines(0, 0, sx, sy);
+      const bbox = this.#bbox;
+      bbox[0] *= sx;
+      bbox[1] *= sy;
+      bbox[2] *= sx;
+      bbox[3] *= sy;
+    }
+    this.#rotation = rotation;
+    return this.#getPathProperties();
+  }
+
+  #transformLines(tx, ty, sx = 1, sy = 1) {
+    if (tx === 0 && ty === 0 && sx === 1 && sy === 1) {
+      return;
+    }
+    for (const { line, points } of this.#lines) {
+      Outline._rescale(line, tx, ty, sx, sy, line);
+      Outline._rescale(points, tx, ty, sx, sy, points);
+    }
+  }
+
+  #getPathProperties() {
+    const properties = this.defaultProperties;
+    properties.path.d = this.toSVGPath();
+    properties.path.transform = this.rotationTransform || null;
+    return properties;
+  }
+
   get viewBox() {
     return this.#bbox.map(Outline.svgRound).join(" ");
   }
@@ -848,20 +888,8 @@ class InkDrawOutline extends Outline {
       // Center the path in the new bounding box.
       const tx = newX + newWidth / 2 - (x + width / 2);
       const ty = newY + newHeight / 2 - (y + height / 2);
-      for (const { line, points } of this.#lines) {
-        Outline._translate(line, tx, ty, line);
-        Outline._translate(points, tx, ty, points);
-      }
-      return {
-        root: {
-          viewBox: this.viewBox,
-        },
-        path: {
-          "transform-origin": `${Outline.svgRound(newX)} ${Outline.svgRound(newY)}`,
-          transform: this.rotationTransform || null,
-          d: this.toSVGPath(),
-        },
-      };
+      this.#transformLines(tx, ty);
+      return this.#getPathProperties();
     }
 
     // We compute the following transform:
@@ -877,82 +905,39 @@ class InkDrawOutline extends Outline {
     const tx = -s1x * (x + marginX) + newX + marginX;
     const ty = -s1y * (y + marginY) + newY + marginY;
 
-    if (s1x !== 1 || s1y !== 1 || tx !== 0 || ty !== 0) {
-      for (const { line, points } of this.#lines) {
-        Outline._rescale(line, tx, ty, s1x, s1y, line);
-        Outline._rescale(points, tx, ty, s1x, s1y, points);
-      }
-    }
+    this.#transformLines(tx, ty, s1x, s1y);
 
-    return {
-      root: {
-        viewBox: this.viewBox,
-      },
-      path: {
-        "transform-origin": `${Outline.svgRound(newX)} ${Outline.svgRound(newY)}`,
-        transform: this.rotationTransform || null,
-        d: this.toSVGPath(),
-      },
-    };
+    return this.#getPathProperties();
   }
 
-  getPathTranslatedSVGProperties([newX, newY], parentDimensions) {
-    const [newParentWidth, newParentHeight] = parentDimensions;
-    const bbox = this.#bbox;
-    const tx = newX - bbox[0];
-    const ty = newY - bbox[1];
-
-    if (
-      this.#parentWidth === newParentWidth &&
-      this.#parentHeight === newParentHeight
-    ) {
-      // We don't change the parent dimensions so it's a simple translation.
-      for (const { line, points } of this.#lines) {
-        Outline._translate(line, tx, ty, line);
-        Outline._translate(points, tx, ty, points);
-      }
-    } else {
-      const sx = this.#parentWidth / newParentWidth;
-      const sy = this.#parentHeight / newParentHeight;
-      this.#parentWidth = newParentWidth;
-      this.#parentHeight = newParentHeight;
-
-      for (const { line, points } of this.#lines) {
-        Outline._rescale(line, tx, ty, sx, sy, line);
-        Outline._rescale(points, tx, ty, sx, sy, points);
-      }
-      bbox[2] *= sx;
-      bbox[3] *= sy;
+  getPathTranslatedSVGProperties([newX, newY], [width, height]) {
+    let sx = this.#parentWidth / width;
+    let sy = this.#parentHeight / height;
+    if (this.#rotation % 180 !== 0) {
+      // At 90 or 270 degrees, swap the page width and height ratios.
+      [sx, sy] = [sy, sx];
     }
+    const bbox = this.#bbox;
+    const tx = newX - bbox[0] * sx;
+    const ty = newY - bbox[1] * sy;
+    this.#transformLines(tx, ty, sx, sy);
+    this.#parentWidth = width;
+    this.#parentHeight = height;
     bbox[0] = newX;
     bbox[1] = newY;
+    bbox[2] *= sx;
+    bbox[3] *= sy;
 
-    return {
-      root: {
-        viewBox: this.viewBox,
-      },
-      path: {
-        d: this.toSVGPath(),
-        "transform-origin": `${Outline.svgRound(newX)} ${Outline.svgRound(newY)}`,
-      },
-    };
+    return this.#getPathProperties();
   }
 
   get defaultSVGProperties() {
-    const bbox = this.#bbox;
     return {
-      root: {
-        viewBox: this.viewBox,
-      },
+      ...this.#getPathProperties(),
       rootClass: {
         draw: true,
       },
-      path: {
-        d: this.toSVGPath(),
-        "transform-origin": `${Outline.svgRound(bbox[0])} ${Outline.svgRound(bbox[1])}`,
-        transform: this.rotationTransform || null,
-      },
-      bbox,
+      bbox: this.#bbox,
     };
   }
 }

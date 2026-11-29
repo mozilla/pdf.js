@@ -2812,14 +2812,7 @@ class AnnotationEditorUIManager {
     this.disableUserSelect(true);
     this.#draggingEditors = new Map();
     for (const editor of this.#selectedEditors) {
-      this.#draggingEditors.set(editor, {
-        savedX: editor.x,
-        savedY: editor.y,
-        savedPageIndex: editor.pageIndex,
-        newX: 0,
-        newY: 0,
-        newPageIndex: -1,
-      });
+      this.#draggingEditors.set(editor, editor.dragState);
     }
   }
 
@@ -2832,52 +2825,44 @@ class AnnotationEditorUIManager {
       return false;
     }
     this.disableUserSelect(false);
-    const map = this.#draggingEditors;
+    const beforeDrag = this.#draggingEditors;
     this.#draggingEditors = null;
-    let mustBeAddedInUndoStack = false;
-
-    for (const [{ x, y, pageIndex }, value] of map) {
-      value.newX = x;
-      value.newY = y;
-      value.newPageIndex = pageIndex;
-      mustBeAddedInUndoStack ||=
-        x !== value.savedX ||
-        y !== value.savedY ||
-        pageIndex !== value.savedPageIndex;
-    }
-
-    if (!mustBeAddedInUndoStack) {
-      return false;
-    }
-
-    const move = (editor, x, y, pageIndex) => {
+    const move = (editor, state, fixPosition) => {
       if (this.#allEditors.has(editor.id)) {
         // The editor can be undone/redone on a page which is not visible (and
         // which potentially has no annotation editor layer), hence we need to
         // use the pageIndex instead of the parent.
-        const parent = this.#allLayers.get(pageIndex);
-        if (parent) {
-          editor._setParentAndPosition(parent, x, y);
-        } else {
-          editor.pageIndex = pageIndex;
-          editor.x = x;
-          editor.y = y;
-        }
+        const parent = this.#allLayers.get(state.pageIndex);
+        editor._setParentAndPosition(parent, state, fixPosition);
       }
     };
 
+    const moves = [];
+    for (const [editor, before] of beforeDrag) {
+      if (
+        editor.x === before.x &&
+        editor.y === before.y &&
+        editor.pageIndex === before.pageIndex
+      ) {
+        continue;
+      }
+      // Clamp the drop before saving it for redo.
+      move(editor, editor.dragState, /* fixPosition = */ true);
+      moves.push({ editor, before, after: editor.dragState });
+    }
+    if (moves.length === 0) {
+      return false;
+    }
+
+    const restore = key => {
+      for (const moveEntry of moves) {
+        move(moveEntry.editor, moveEntry[key]);
+      }
+    };
     this.addCommands({
-      cmd: () => {
-        for (const [editor, { newX, newY, newPageIndex }] of map) {
-          move(editor, newX, newY, newPageIndex);
-        }
-      },
-      undo: () => {
-        for (const [editor, { savedX, savedY, savedPageIndex }] of map) {
-          move(editor, savedX, savedY, savedPageIndex);
-        }
-      },
-      mustExec: true,
+      cmd: () => restore("after"),
+      undo: () => restore("before"),
+      mustExec: false,
     });
 
     return true;
@@ -2885,8 +2870,8 @@ class AnnotationEditorUIManager {
 
   /**
    * Drag the set of selected editors.
-   * @param {number} tx
-   * @param {number} ty
+   * @param {number} tx - x-translation in screen coordinates.
+   * @param {number} ty - y-translation in screen coordinates.
    */
   dragSelectedEditors(tx, ty) {
     if (!this.#draggingEditors) {

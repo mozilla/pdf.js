@@ -577,6 +577,7 @@ class AnnotationEditorLayer {
     this.changeParent(editor);
     this.#uiManager.addEditor(editor);
     this.attach(editor);
+    const needsRender = !editor.div;
 
     if (!editor.isAttachedToDOM) {
       const div = editor.render();
@@ -584,8 +585,12 @@ class AnnotationEditorLayer {
       editor.isAttachedToDOM = true;
     }
 
-    // The editor will be correctly moved into the DOM (see fixAndSetPosition).
-    editor.fixAndSetPosition();
+    // Reattach existing editors without clamping their position.
+    if (needsRender) {
+      editor.fixAndSetPosition();
+    } else {
+      editor.setPosition();
+    }
     editor.onceAdded(/* focus = */ !this.#isEnabling);
     this.#uiManager.addToAnnotationStorage(editor);
     editor._reportTelemetry(editor.telemetryInitialData);
@@ -951,7 +956,7 @@ class AnnotationEditorLayer {
    */
   findNewParent(editor, x, y) {
     const layer = this.#uiManager.findParent(x, y);
-    if (layer === null || layer === this) {
+    if (layer === null || layer === this || !editor.canFitOnPage(layer)) {
       return false;
     }
     layer.changeParent(editor);
