@@ -36,28 +36,46 @@
   --resizer-border-radius: 2px;
   --editorFreeText-editing-cursor: text;
   --editorInk-editing-cursor: url(images/cursor-editorInk.svg) 0 16, pointer;
-  --editorHighlight-editing-cursor:
-    url(images/cursor-editorTextHighlight.svg) 24 24, text;
-  --editorFreeHighlight-editing-cursor:
-    url(images/cursor-editorFreeHighlight.svg) 1 18, pointer;
 
   --new-alt-text-warning-image: url(images/altText_warning.svg);
 }
 
 .textLayer {
+  /* Keep the floating toolbar size independent of PDF zoom. */
+  > .editToolbar {
+    zoom: calc(1 / var(--layer-zoom));
+  }
+
   &.highlighting {
-    cursor: var(--editorFreeHighlight-editing-cursor);
+    --highlight-cursor-resolution: 1dppx;
 
-    &:not(.free) span {
-      cursor: var(--editorHighlight-editing-cursor);
-
-      &[role="img"] {
-        cursor: var(--editorFreeHighlight-editing-cursor);
-      }
+    /* Cancel Firefox's CSS zoom adjustment to the cursor image resolution.
+       https://searchfox.org/firefox-main/rev/f6fd4acd62d41edb115e8ba4c55660d241a67d5d/layout/style/nsStyleStruct.cpp#1778-1780 */
+    @supports (-moz-appearance: none) {
+      --highlight-cursor-resolution: calc(var(--layer-zoom) * 1dppx);
     }
 
-    &.free span {
+    --editorFreeHighlight-editing-cursor:
+      image-set(
+          url(images/cursor-editorFreeHighlight.svg)
+            var(--highlight-cursor-resolution)
+        )
+        1 18,
+      pointer;
+
+    &,
+    & span {
       cursor: var(--editorFreeHighlight-editing-cursor);
+    }
+
+    &:not(.free) span:not([role="img"]) {
+      cursor:
+        image-set(
+            url(images/cursor-editorTextHighlight.svg)
+              var(--highlight-cursor-resolution)
+          )
+          24 24,
+        text;
     }
   }
 }

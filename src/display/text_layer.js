@@ -62,6 +62,8 @@ class TextLayer {
 
   #container = null;
 
+  #ctx = null;
+
   #disableProcessItems = false;
 
   #fontInspectorEnabled = !!globalThis.FontInspector?.enabled;
@@ -71,8 +73,6 @@ class TextLayer {
   #imagesHandler = null;
 
   #lang = null;
-
-  #layoutTextParams = null;
 
   #hasTextLayerFonts = false;
 
@@ -137,13 +137,8 @@ class TextLayer {
 
     this.#imagesHandler = images;
 
-    this.#scale = viewport.scale * this.#pixelRatio;
+    this.#scale = viewport.scale * viewport.userUnit;
     this.#rotation = viewport.rotation;
-    this.#layoutTextParams = {
-      div: null,
-      properties: null,
-      ctx: null,
-    };
     const { pageWidth, pageHeight, pageX, pageY } = viewport.rawDims;
     this.#transform = new Float32Array([
       1,
@@ -157,7 +152,6 @@ class TextLayer {
     this.#pageHeight = pageHeight;
 
     TextLayer.#ensureMinFontSizeComputed();
-    container.style.setProperty("--min-font-size", TextLayer.#minFontSize);
 
     setLayerDimensions(container, viewport);
 
@@ -165,7 +159,7 @@ class TextLayer {
     this.#capability.promise
       .finally(() => {
         TextLayer.#pendingTextLayers.delete(this);
-        this.#layoutTextParams = null;
+        this.#ctx = null;
         this.#styleCache = null;
       })
       .catch(noopFn);
@@ -259,17 +253,14 @@ class TextLayer {
    * @returns {undefined}
    */
   update({ viewport }) {
-    const scale = viewport.scale * OutputScale.pixelRatio;
     const rotation = viewport.rotation;
 
     if (rotation !== this.#rotation) {
       this.#rotation = rotation;
       setLayerDimensions(this.#rootContainer, { rotation });
     }
-    if (scale !== this.#scale) {
-      this.#scale = scale;
-      this.#pixelRatio = OutputScale.pixelRatio;
-    }
+    this.#scale = viewport.scale * viewport.userUnit;
+    this.#pixelRatio = OutputScale.pixelRatio;
   }
 
   /**
@@ -354,11 +345,6 @@ class TextLayer {
     if (this.#disableProcessItems) {
       return;
     }
-    this.#layoutTextParams.ctx ??= TextLayer.#getCtx(
-      this.#ownerDocument,
-      this.#lang
-    );
-
     const textDivs = this.#textDivs,
       textContentItemsStr = this.#textContentItemsStr;
 
@@ -398,30 +384,15 @@ class TextLayer {
   }
 
   #appendText(geom) {
-    // Initialize all used properties to keep the caches monomorphic.
     const textDiv = this.#ownerDocument.createElement("span");
-    const isSpace = geom.str === " ";
-    const textDivProperties = {
-      angle: 0,
-      canvasWidth: 0,
-      hasText: geom.str !== "",
-      hasEOL: geom.hasEOL,
-      fontSize: 0,
-      fontAdvance: 0,
-      scaleX: 1,
-    };
     this.#textDivs.push(textDiv);
 
-    Util.transform(this.#transform, geom.transform, TX);
-    let angle = Math.atan2(TX[1], TX[0]);
-    const style = this.#styleCache[geom.fontName];
-    if (style.vertical) {
-      angle += Math.PI / 2;
-    }
-
-    const { textLayerFont } = style;
+    const { str, fontName } = geom;
+    const style = this.#styleCache[fontName];
+    const { textLayerFont, vertical } = style;
     let fontFamily,
       ascent,
+      fontAdvance = 0,
       advanceScale = 1;
     const hasTextLayerFont =
       textLayerFont &&
@@ -430,8 +401,7 @@ class TextLayer {
       fontFamily = textLayerFont.name;
       ascent = textLayerFont.ascent;
       advanceScale = textLayerFont.advanceScale;
-      textDivProperties.fontAdvance =
-        (geom.textLayerAdvance ?? 0) / advanceScale;
+      fontAdvance = (geom.textLayerAdvance ?? 0) / advanceScale;
     } else {
       fontFamily =
         (this.#fontInspectorEnabled && style.fontSubstitution) ||
@@ -439,124 +409,121 @@ class TextLayer {
       // Workaround for bug 1922063.
       fontFamily = TextLayer.fontFamilyMap.get(fontFamily) || fontFamily;
     }
+    Util.transform(this.#transform, geom.transform, TX);
+    const baselineLength = Math.hypot(TX[0], TX[1]);
     const fontHeight = Math.hypot(TX[2], TX[3]);
-    const fontAscent =
-      fontHeight *
-      (ascent ??
-        TextLayer.#getAscent(fontFamily, style, this.#layoutTextParams.ctx));
-
-    let left, top;
-    if (angle === 0) {
-      left = TX[4];
-      top = TX[5] - fontAscent;
-    } else {
-      left = TX[4] + fontAscent * Math.sin(angle);
-      top = TX[5] - fontAscent * Math.cos(angle);
+    const baselineX = baselineLength ? TX[0] / baselineLength : 1;
+    const baselineY = baselineLength ? TX[1] / baselineLength : 0;
+    const a = vertical ? -baselineY : baselineX;
+    const b = vertical ? baselineX : baselineY;
+    // Negating the second axis of TX gives a non-mirrored CSS basis only
+    // when TX has a negative determinant.
+    const isMirrored = TX[0] * TX[3] >= TX[1] * TX[2];
+    let c = -b,
+      d = a;
+    if (!vertical && !isMirrored) {
+      c = -TX[2] / fontHeight;
+      d = -TX[3] / fontHeight;
     }
 
+    const fontAscent =
+      fontHeight *
+      (ascent ?? TextLayer.#getAscent(fontFamily, style, this.#getCtx()));
+
+    const left = TX[4] - fontAscent * c;
+    const top = TX[5] - fontAscent * d;
+
     const divStyle = textDiv.style;
-    // Setting the style properties individually, rather than all at once,
-    // should be OK since the `textDiv` isn't appended to the document yet.
+    // Percentages align span origins with the rounded canvas box.
     divStyle.left = `${((100 * left) / this.#pageWidth).toFixed(3)}%`;
     divStyle.top = `${((100 * top) / this.#pageHeight).toFixed(3)}%`;
-    // The text is laid out with the rounded value, hence keep it around in
-    // order to measure the text with the very same size, see `#layout`.
-    const roundedFontHeight = Math.round(fontHeight * 100) / 100;
-    divStyle.setProperty("--font-height", `${roundedFontHeight}px`);
+    const fontSize = Math.round(fontHeight * 100) / 100;
+    // Increase the CSS font size to compensate for the browser minimum and
+    // undo the multiplier in the span transform.
+    const fontSizeScale = TextLayer.#minFontSize;
+    divStyle.fontSize = `${fontSize * fontSizeScale}px`;
     divStyle.fontFamily = fontFamily;
-
-    textDivProperties.fontSize = roundedFontHeight;
 
     // Keeps screen readers from pausing on every new text span.
     textDiv.setAttribute("role", "presentation");
 
-    textDiv.textContent = geom.str;
+    textDiv.textContent = str;
     // geom.dir may be 'ttb' for vertical texts.
     textDiv.dir = geom.dir;
 
     // `fontName` is only used by the FontInspector, and we only use `dataset`
     // here to make the font name available in the debugger.
     if (this.#fontInspectorEnabled) {
-      textDiv.dataset.fontName =
-        style.fontSubstitutionLoadedName || geom.fontName;
+      textDiv.dataset.fontName = style.fontSubstitutionLoadedName || fontName;
     }
-    if (angle !== 0) {
-      textDivProperties.angle = angle * (180 / Math.PI);
-    }
-    // Different PDF glyphs can map to the same character. The generated font
-    // has one advance for it, so even an isolated glyph may need width fitting.
-    let shouldScaleText =
-      geom.str.length > 1 ||
-      (hasTextLayerFont && (!isSpace || advanceScale !== 1));
-    const scaleX = geom.transform[0],
-      scaleY = geom.transform[3];
-    if (!shouldScaleText && !isSpace && scaleX !== scaleY) {
-      // When the horizontal/vertical scaling differs significantly, also scale
-      // even single-char text to improve highlighting (fixes issue11713.pdf).
-      const absScaleX = Math.abs(scaleX),
-        absScaleY = Math.abs(scaleY);
-      shouldScaleText =
-        Math.max(absScaleX, absScaleY) > 1.5 * Math.min(absScaleX, absScaleY);
-    }
-    if (shouldScaleText) {
-      textDivProperties.canvasWidth = style.vertical ? geom.height : geom.width;
-      if (!textDivProperties.canvasWidth && textDivProperties.fontAdvance > 0) {
-        textDivProperties.scaleX = 0;
+    if (str) {
+      // Different PDF glyphs can map to one character in the generated font
+      // and share a single advance.
+      // Also fit single non-space glyphs when horizontal and vertical scaling
+      // differ significantly, to improve highlighting (see issue11713.pdf).
+      const shouldFitWidth =
+        str.length > 1 ||
+        (str === " "
+          ? hasTextLayerFont && advanceScale !== 1
+          : hasTextLayerFont ||
+            Math.max(baselineLength, fontHeight) >
+              1.5 * Math.min(baselineLength, fontHeight));
+      const scaleX = shouldFitWidth
+        ? this.#getWidthScale(
+            str,
+            fontFamily,
+            fontSize,
+            vertical ? geom.height : geom.width,
+            fontAdvance
+          )
+        : 1;
+      if (
+        a !== 1 ||
+        b !== 0 ||
+        c !== 0 ||
+        d !== 1 ||
+        scaleX !== 1 ||
+        fontSizeScale !== 1
+      ) {
+        const sx = scaleX / fontSizeScale;
+        divStyle.transform = `matrix(${a * sx},${b * sx},${c / fontSizeScale},${d / fontSizeScale},0,0)`;
       }
-    }
-
-    // Finally, layout and append the text to the DOM.
-    this.#layoutTextParams.div = textDiv;
-    this.#layoutTextParams.properties = textDivProperties;
-    this.#layout(this.#layoutTextParams);
-
-    if (textDivProperties.hasText) {
       this.#container.append(textDiv);
     }
-    if (textDivProperties.hasEOL) {
+    if (geom.hasEOL) {
       const br = this.#ownerDocument.createElement("br");
       br.setAttribute("role", "presentation");
       this.#container.append(br);
     }
   }
 
-  #layout(params) {
-    const { div, properties, ctx } = params;
-    const { style } = div;
-    const { canvasWidth, fontSize, fontAdvance } = properties;
-    let { scaleX } = properties;
+  #getWidthScale(text, fontFamily, fontSize, targetWidth, fontAdvance) {
+    if (targetWidth === 0) {
+      return fontAdvance > 0 ? 0 : 1;
+    }
+    if (fontSize === 0) {
+      return 1;
+    }
 
-    if (canvasWidth !== 0 && fontSize !== 0 && properties.hasText) {
-      let width = fontAdvance * fontSize;
-      if (!width) {
-        // Firefox quantizes canvas font sizes after dividing by the
-        // device-pixel ratio. Measure at a quantized size, then rescale the
-        // width.
-        const pixelRatio = this.#pixelRatio;
-        const measuredSize =
-          TextLayer.#quantizeFontSize((fontSize * this.#scale) / pixelRatio) *
-          pixelRatio;
-
-        // Match the layer's kerning setting on the shared measurement canvas.
-        const kerning = this.#hasTextLayerFonts ? "normal" : "auto";
-        if (ctx.fontKerning !== kerning) {
-          ctx.fontKerning = kerning;
-        }
-        TextLayer.#ensureCtxFont(ctx, measuredSize, style.fontFamily);
-        width =
-          (ctx.measureText(div.textContent).width * fontSize) / measuredSize;
+    let width = fontAdvance * fontSize;
+    if (!width) {
+      // Firefox quantizes canvas font sizes in CSS pixels.
+      const measuredSize =
+        TextLayer.#quantizeFontSize(fontSize * this.#scale) * this.#pixelRatio;
+      const ctx = this.#getCtx();
+      // Text layers sharing this canvas can use different kerning modes.
+      const kerning = this.#hasTextLayerFonts ? "normal" : "auto";
+      if (ctx.fontKerning !== kerning) {
+        ctx.fontKerning = kerning;
       }
+      TextLayer.#ensureCtxFont(ctx, measuredSize, fontFamily);
+      width = (ctx.measureText(text).width * fontSize) / measuredSize;
+    }
 
-      if (width > 0) {
-        scaleX = canvasWidth / width;
-      }
-    }
-    if (scaleX !== 1) {
-      style.setProperty("--scale-x", scaleX);
-    }
-    if (properties.angle !== 0) {
-      style.setProperty("--rotate", `${properties.angle}deg`);
-    }
+    // The endpoint tolerance is an absolute distance in page units.
+    return width > 0 && Math.abs(targetWidth - width) > 0.01
+      ? targetWidth / width
+      : 1;
   }
 
   /**
@@ -575,12 +542,17 @@ class TextLayer {
     this.#canvasContexts.clear();
   }
 
-  static #getCtx(ownerDocument, lang = null) {
-    const contexts = this.#canvasContexts.getOrInsertComputed(
+  #getCtx() {
+    if (this.#ctx) {
+      return this.#ctx;
+    }
+    const ownerDocument = this.#ownerDocument;
+    const lang = this.#lang || "";
+    const contexts = TextLayer.#canvasContexts.getOrInsertComputed(
       ownerDocument,
       makeMap
     );
-    let ctx = contexts.get((lang ||= ""));
+    let ctx = contexts.get(lang);
     if (!ctx) {
       // We don't use an OffscreenCanvas here because we use serif/sans serif
       // fonts with it and they depends on the locale.
@@ -606,13 +578,13 @@ class TextLayer {
 
       // Also, initialize state for the `#ensureCtxFont` method.
       // Resizing the canvas resets ctx.font but leaves this cache stale.
-      this.#canvasCtxFonts.set(ctx, {
+      TextLayer.#canvasCtxFonts.set(ctx, {
         size: 0,
         family: "",
         ascents: new Map(),
       });
     }
-    return ctx;
+    return (this.#ctx = ctx);
   }
 
   // Match Firefox's 7-bit `QuantizeFontSize` implementation:

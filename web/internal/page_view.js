@@ -644,19 +644,12 @@ class PageView {
     this.#textLayerEl = null;
   }
 
-  async #buildTextLayer(scale) {
+  async #buildTextLayer(viewport) {
     const container = document.createElement("div");
     container.className = "textLayer";
-    // --total-scale-factor is required by text_layer_builder.css to compute
-    // font sizes. setLayerDimensions (called inside TextLayer) consumes it but
-    // never sets it, so we must provide it here.
-    container.style.setProperty("--total-scale-factor", scale);
-    container.style.setProperty("--scale-round-x", "1px");
-    container.style.setProperty("--scale-round-y", "1px");
     document.getElementById("canvas-wrapper").append(container);
     this.#textLayerEl = container;
 
-    const viewport = this.#renderedPage.getViewport({ scale });
     const textLayer = new TextLayer({
       textContentSource: this.#renderedPage.streamTextContent(),
       container,
@@ -766,19 +759,19 @@ class PageView {
       oldCanvas.replaceWith(newCanvas);
     }
 
-    // In text-only mode, overlay the text layer on the finished canvas.
-    // If a layer already exists (e.g. after a zoom/resize), rescale it in place
-    // by updating the CSS variable and calling update() — no rebuild needed.
-    // If the filter is now off, discard any existing layer.
     if (this.#textFilter) {
+      const textViewport = viewport.clone({ scale });
+      document
+        .getElementById("canvas-wrapper")
+        .style.setProperty(
+          "--total-scale-factor",
+          scale * textViewport.userUnit
+        );
       if (this.#textLayerInstance) {
-        this.#textLayerEl.style.setProperty("--total-scale-factor", scale);
-        this.#textLayerInstance.update({
-          viewport: this.#renderedPage.getViewport({ scale }),
-        });
+        this.#textLayerInstance.update({ viewport: textViewport });
         this.#textLayerEl.style.visibility = "";
       } else {
-        await this.#buildTextLayer(scale);
+        await this.#buildTextLayer(textViewport);
       }
     } else {
       this.#cancelTextLayer();

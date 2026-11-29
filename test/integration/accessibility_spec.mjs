@@ -245,7 +245,7 @@ describe("accessibility", () => {
     let pages;
 
     beforeEach(async () => {
-      pages = await loadAndWait("bug1708040.pdf", ".structTree");
+      pages = await loadAndWait("bug1708040.pdf", ".structTree", 150);
     });
 
     afterEach(async () => {
@@ -268,14 +268,39 @@ describe("accessibility", () => {
 
           expect(spanId).withContext(`In ${browserName}`).not.toBeNull();
 
-          const ariaLabel = await page.evaluate(id => {
-            const img = document.querySelector(`#${id} > span[role="img"]`);
-            return img.getAttribute("aria-label");
-          }, spanId);
+          const { ariaLabel, bounds } = await page.$eval(
+            `#${spanId} > span[role="img"]`,
+            img => {
+              const rect = img.getBoundingClientRect();
+              const { canvas, viewport } =
+                window.PDFViewerApplication.pdfViewer.getPageView(0);
+              const { left, top, width, height } =
+                canvas.getBoundingClientRect();
+              // The displayed canvas dimensions are rounded.
+              const toPdfPoint = (x, y) =>
+                viewport.convertToPdfPoint(
+                  ((x - left) * viewport.width) / width,
+                  ((y - top) * viewport.height) / height
+                );
+              return {
+                ariaLabel: img.getAttribute("aria-label"),
+                bounds: [
+                  ...toPdfPoint(rect.left, rect.bottom),
+                  ...toPdfPoint(rect.right, rect.top),
+                ],
+              };
+            }
+          );
 
           expect(ariaLabel)
             .withContext(`In ${browserName}`)
             .toEqual("A logo of a fox and a globe");
+          const bbox = [72, 287.782, 456, 695.032];
+          for (const [i, edge] of bounds.entries()) {
+            expect(edge)
+              .withContext(`In ${browserName}`)
+              .toBeCloseTo(bbox[i], 1);
+          }
         })
       );
     });

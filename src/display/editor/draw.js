@@ -922,6 +922,15 @@ class DrawingEditor extends AnnotationEditor {
   }
 
   /**
+   * @param {AnnotationEditorLayer} _parent
+   * @param {HTMLElement} target
+   * @returns {DOMRect} Drawing bounds in viewport coordinates.
+   */
+  static _getDrawingBox(_parent, target) {
+    return target.getBoundingClientRect();
+  }
+
+  /**
    * @param {PointerEvent} event
    * @param {PointerEvent} [referenceEvent]
    * @returns {Array<number>}
@@ -984,7 +993,7 @@ class DrawingEditor extends AnnotationEditor {
       y: boxY,
       width: parentWidth,
       height: parentHeight,
-    } = target.getBoundingClientRect();
+    } = this._getDrawingBox(parent, target);
 
     const ac = (DrawingEditor.#currentDrawingAC = new AbortController());
     const signal = parent.combinedSignal(ac);
