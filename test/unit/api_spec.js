@@ -5239,10 +5239,10 @@ page 1 / 3`);
         transform: new Float32Array([18, 0, 0, 18, 441.81, 708.45]),
         width: jasmine.any(Number),
         hasEOL: false,
-        textLayerAdvance: jasmine.any(Number),
+        letterSpacing: 0,
+        wordSpacing: 0,
       });
       expect(items[0].width).toBeCloseTo(77.49, 4);
-      expect(items[0].textLayerAdvance * 18).toBeCloseTo(77.49, 2);
       expect(styles[fontName]).toEqual({
         fontFamily: "serif",
         ascent: 0.683,
@@ -5338,6 +5338,7 @@ page 1 / 3`);
       const item = items[index + 1];
       expect(item.str).toMatch(/^\u0131ve implementation, inner loops/);
       expect(item.transform[4]).toBeCloseTo(69.6272, 4);
+      expect(item.letterSpacing).toBeDefined();
       expect(items[index].hasEOL).toBeFalse();
 
       await loadingTask.destroy();
@@ -5383,6 +5384,7 @@ page 1 / 3`);
         const [item] = items;
         expect(item.str).toEqual("A\u0301V");
         expect(item.width).toBeCloseTo(24.68, 2);
+        expect(item.letterSpacing).toBe(0);
         const font = new FontTestData(styles[item.fontName].textLayerFont.data);
         font.expectKerningPairs([["A", "V", -100]]);
       });
@@ -5396,9 +5398,11 @@ page 1 / 3`);
 
         const { items, styles } = await pdfPage.getTextContent();
 
-        expect(items.map(({ str, dir }) => [str, dir])).toEqual([
-          ["\u05d0\u05d1\u05d0", "rtl"],
-          ["\u05d1\u05d0", "rtl"],
+        expect(
+          items.map(({ str, dir, letterSpacing }) => [str, dir, letterSpacing])
+        ).toEqual([
+          ["\u05d0\u05d1\u05d0", "rtl", 0],
+          ["\u05d1\u05d0", "rtl", 0],
         ]);
         const font = new FontTestData(
           styles[items[0].fontName].textLayerFont.data
@@ -5420,6 +5424,58 @@ page 1 / 3`);
         );
         expect(font.getAdvance(0x20)).toBeCloseTo(300, 0);
         expect(font.getAdvance(0x41)).toBeCloseTo(667, 0);
+      });
+
+      it("splits a span with two letter spacings at a word boundary", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 8 Tf 10 150 Td (Lorem ipsum dolor sit ) Tj " +
+            "0.8 Tc (amet consectetur) Tj ET"
+        );
+
+        const { items } = await pdfPage.getTextContent();
+
+        expect(
+          items.map(({ str, letterSpacing }) => [str, letterSpacing])
+        ).toEqual([
+          ["Lorem ipsum dolor sit", 0],
+          [" ", undefined],
+          ["amet consectetur", jasmine.any(Number)],
+        ]);
+        expect(items[2].letterSpacing).toBeCloseTo(0.1, 3);
+      });
+
+      it("splits at wide gaps a span whose glyphs cannot be measured", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 10 Tf 10 150 Td [(Cell \\200x) -3000 (Other cell)] TJ ET",
+          "/Encoding << /BaseEncoding /WinAnsiEncoding " +
+            "/Differences [128 /acutecomb] >>"
+        );
+
+        const { items } = await pdfPage.getTextContent();
+
+        expect(items.map(item => item.str)).toEqual([
+          "Cell ́x",
+          " ",
+          "Other cell",
+        ]);
+      });
+
+      it("measures a split RTL span which cannot be fitted in visual order", async function () {
+        const widths = [250, ...new Array(95).fill(0), 500, 500, 0];
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td [(\\200) 100 (\\201) -3000 (\\200 \\202\\201)] TJ ET",
+          `/FirstChar 32 /LastChar 130 /Widths [${widths.join(" ")}] ` +
+            "/Encoding << /BaseEncoding /WinAnsiEncoding " +
+            "/Differences [128 /afii57664 /afii57665 /afii57799] >>"
+        );
+
+        const { items } = await pdfPage.getTextContent();
+
+        const item = items.find(({ str }) => str === "בא");
+        expect(item.letterSpacing).toBeUndefined();
+        // The kerned pair is 900 units wide.
+        expect(item.width).toBeCloseTo(18, 2);
+        expect(item.textLayerAdvance * 20).toBeCloseTo(18, 2);
       });
 
       it("gets text content, with the fonts of the text layer for a vertical text", async function () {

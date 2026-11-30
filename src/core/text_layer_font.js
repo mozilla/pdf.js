@@ -83,10 +83,11 @@ function getAdvanceCodePoints(text) {
 /**
  * @param {string} text
  * @param {object} metrics - See `TextLayerFonts.getMetrics`.
+ * @param {number[]} [codePoints] - Receives the code points that advance.
  * @returns {number} The advance of the text shaped by the browser, in 1/1000
  *   em, or NaN if a character is missing.
  */
-function getTextAdvance(text, metrics) {
+function getTextAdvance(text, metrics, codePoints) {
   const { advances, kerning } = metrics;
   let width = 0,
     prev = -1;
@@ -98,6 +99,7 @@ function getTextAdvance(text, metrics) {
       continue;
     }
     const codePoint = getAdvanceCodePoint(char);
+    codePoints?.push(codePoint);
     width += advances.get(codePoint);
     if (prev >= 0) {
       width += kerning.get(getKerningKey(prev, codePoint)) ?? 0;
@@ -760,7 +762,12 @@ class TextLayerFonts {
     for (const [key, value] of kerning) {
       kerning.set(key, quantize(value));
     }
-    return { advances, kerning, advanceScale };
+    return {
+      advances,
+      kerning,
+      advanceScale,
+      spaceAdvance: advances.get(0x20),
+    };
   }
 
   /**
@@ -798,6 +805,7 @@ class TextLayerFonts {
 
 export {
   buildTextLayerFont,
+  getKerningKey,
   getTextAdvance,
   isZeroWidth,
   roundTextGap,

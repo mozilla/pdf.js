@@ -1230,8 +1230,10 @@ class PDFDocumentProxy {
  * @property {string} fontName - Font name used by PDF.js for converted font.
  * @property {boolean} hasEOL - Indicating if the text content is followed by a
  *   line-break.
+ * @property {number} [letterSpacing] - Additional letter spacing, in em.
+ * @property {number} [wordSpacing] - Additional word spacing, in em.
  * @property {number} [textLayerAdvance] - Advance of the text in the generated
- *   font, in em.
+ *   font, without the letter and word spacing, in em.
  */
 
 /**

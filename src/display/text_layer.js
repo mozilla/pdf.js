@@ -53,6 +53,7 @@ import { setLayerDimensions } from "./dom_utils.js";
 
 const MAX_TEXT_DIVS_TO_RENDER = 100000;
 const DEFAULT_FONT_SIZE = 30;
+const SPACING_PROPERTIES = ["letterSpacing", "wordSpacing"];
 
 // Used in the `#appendText` method.
 const TX = new Float32Array(6);
@@ -392,7 +393,6 @@ class TextLayer {
     const { textLayerFont, vertical } = style;
     let fontFamily,
       ascent,
-      fontAdvance = 0,
       advanceScale = 1;
     const hasTextLayerFont =
       textLayerFont &&
@@ -401,7 +401,6 @@ class TextLayer {
       fontFamily = textLayerFont.name;
       ascent = textLayerFont.ascent;
       advanceScale = textLayerFont.advanceScale;
-      fontAdvance = (geom.textLayerAdvance ?? 0) / advanceScale;
     } else {
       fontFamily =
         (this.#fontInspectorEnabled && style.fontSubstitution) ||
@@ -412,6 +411,8 @@ class TextLayer {
     Util.transform(this.#transform, geom.transform, TX);
     const baselineLength = Math.hypot(TX[0], TX[1]);
     const fontHeight = Math.hypot(TX[2], TX[3]);
+    const useGlyphSpacing =
+      hasTextLayerFont && !vertical && geom.letterSpacing !== undefined;
     const baselineX = baselineLength ? TX[0] / baselineLength : 1;
     const baselineY = baselineLength ? TX[1] / baselineLength : 0;
     const a = vertical ? -baselineY : baselineX;
@@ -437,12 +438,25 @@ class TextLayer {
     // Percentages align span origins with the rounded canvas box.
     divStyle.left = `${((100 * left) / this.#pageWidth).toFixed(3)}%`;
     divStyle.top = `${((100 * top) / this.#pageHeight).toFixed(3)}%`;
-    const fontSize = Math.round(fontHeight * 100) / 100;
+    // Keep the relative precision of small fitted spans.
+    const fontSize = useGlyphSpacing
+      ? Number(fontHeight.toPrecision(5))
+      : Math.round(fontHeight * 100) / 100;
     // Increase the CSS font size to compensate for the browser minimum and
     // undo the multiplier in the span transform.
     const fontSizeScale = TextLayer.#minFontSize;
     divStyle.fontSize = `${fontSize * fontSizeScale}px`;
     divStyle.fontFamily = fontFamily;
+    if (useGlyphSpacing) {
+      // Round in page units before compensating for the font advance scale.
+      const spacingScale = fontSizeScale / (1000 * advanceScale);
+      for (const property of SPACING_PROPERTIES) {
+        const spacing = Math.round((geom[property] ?? 0) * fontSize * 1000);
+        if (spacing) {
+          divStyle[property] = `${spacing * spacingScale}px`;
+        }
+      }
+    }
 
     // Keeps screen readers from pausing on every new text span.
     textDiv.setAttribute("role", "presentation");
@@ -461,22 +475,27 @@ class TextLayer {
       // and share a single advance.
       // Also fit single non-space glyphs when horizontal and vertical scaling
       // differ significantly, to improve highlighting (see issue11713.pdf).
-      const shouldFitWidth =
+      let scaleX = 1;
+      if (useGlyphSpacing) {
+        if (fontHeight > 0) {
+          scaleX = (baselineLength / fontHeight) * advanceScale;
+        }
+      } else if (
         str.length > 1 ||
         (str === " "
-          ? hasTextLayerFont && advanceScale !== 1
+          ? advanceScale !== 1
           : hasTextLayerFont ||
             Math.max(baselineLength, fontHeight) >
-              1.5 * Math.min(baselineLength, fontHeight));
-      const scaleX = shouldFitWidth
-        ? this.#getWidthScale(
-            str,
-            fontFamily,
-            fontSize,
-            vertical ? geom.height : geom.width,
-            fontAdvance
-          )
-        : 1;
+              1.5 * Math.min(baselineLength, fontHeight))
+      ) {
+        scaleX = this.#getWidthScale(
+          str,
+          fontFamily,
+          fontSize,
+          vertical ? geom.height : geom.width,
+          hasTextLayerFont ? (geom.textLayerAdvance ?? 0) / advanceScale : 0
+        );
+      }
       if (
         a !== 1 ||
         b !== 0 ||

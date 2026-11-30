@@ -15,6 +15,7 @@
 
 import { AbortException, TEXT_CONTENT_CHUNK_SIZE } from "../shared/util.js";
 import {
+  getKerningKey,
   getTextAdvance,
   isZeroWidth,
   roundTextGap,
@@ -30,6 +31,8 @@ const SIMPLE_TEXT =
 const SIMPLE_RTL_TEXT =
   /^[ \ufb50-\ufdff\ufe70-\ufefc\p{sc=Hebr}\p{Mn}\p{P}]+$/u;
 const MIN_SPACE_GAP = 30;
+// Firefox rounds spacing below this size to zero at 100% zoom.
+const MIN_CSS_SPACING = 1 / 160;
 const MAX_GLYPH_OVERLAP = 200;
 const MAX_INLINE_SPACE = 600; // thousandths of an em
 // In page units, how far the cursor can move back before the previous glyph's
@@ -477,7 +480,7 @@ function makeTextItem(
   );
 }
 
-function getTextParts(glyphs, first, last) {
+function getSpanText(glyphs, first, last, rtl) {
   const text = [glyphs[first].unicode];
   for (let i = first + 1; i <= last; i++) {
     const { space, unicode } = glyphs[i];
@@ -486,7 +489,7 @@ function getTextParts(glyphs, first, last) {
     }
     text.push(unicode);
   }
-  return text;
+  return (rtl ? text.reverse() : text).join("");
 }
 
 // Contextual shaping and mixed bidi need browser measurement.
@@ -515,15 +518,105 @@ function widthFittedItem(item, metrics, visualText) {
   return item;
 }
 
-function makeSpan(run, first, last, dir, metrics) {
-  const parts = getTextParts(run.glyphs, first, last);
-  const visualText = parts.join("");
-  const str = dir === "rtl" ? parts.reverse().join("") : visualText;
-  return widthFittedItem(
-    makeTextItem(run, first, last, str, dir),
-    metrics,
-    visualText
-  );
+// Check every glyph origin since many small gaps can add up.
+function spacingFits(
+  { glyphs, first, last, tolerance },
+  { letterSpacing, spaceWidth }
+) {
+  let error = 0;
+  for (let i = first + 1; i <= last; i++) {
+    const { space, delta, letterCount } = glyphs[i];
+    const gapError =
+      letterCount * letterSpacing + (space ? spaceWidth : 0) - delta;
+    // Averaging an unusual word gap across the line shifts the next word,
+    // even when later gaps bring the accumulated error back within tolerance.
+    // Split when it differs by more than half the budget.
+    if (space && Math.abs(gapError) > tolerance / 2) {
+      return false;
+    }
+    error += gapError;
+    if (Math.abs(error) > tolerance) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function fitSpacing(span, minSpacing, font) {
+  const { glyphs, first, last } = span;
+  const { spaceAdvance } = font;
+  let letters = 0,
+    spaces = 0,
+    letterDelta = 0,
+    wordDelta = 0,
+    wordLetters = 0;
+  for (let i = first + 1; i <= last; i++) {
+    const { space, delta, letterCount } = glyphs[i];
+    if (space) {
+      spaces++;
+      wordDelta += delta;
+      wordLetters += letterCount;
+    } else {
+      letters += letterCount;
+      letterDelta += delta;
+    }
+  }
+  const letterSpacing = letters ? letterDelta / letters : 0;
+  const spaceWidth = spaces
+    ? (wordDelta - wordLetters * letterSpacing) / spaces
+    : spaceAdvance;
+  const exact = { letterSpacing, spaceWidth };
+  const rounded = {
+    letterSpacing: Math.abs(letterSpacing) < minSpacing ? 0 : letterSpacing,
+    spaceWidth:
+      Math.abs(spaceWidth - spaceAdvance) < minSpacing
+        ? spaceAdvance
+        : spaceWidth,
+  };
+  if (spacingFits(span, rounded)) {
+    return rounded;
+  }
+  if (
+    (rounded.letterSpacing !== letterSpacing ||
+      rounded.spaceWidth !== spaceWidth) &&
+    spacingFits(span, exact)
+  ) {
+    return exact;
+  }
+  return null;
+}
+
+// Compute the spacing the browser needs on top of the generated font's
+// advances to reach each glyph's position in the PDF.
+function measureGlyphGaps(glyphs, font) {
+  const { kerning } = font;
+  const codePoints = [];
+  let previous, previousWidth, previousLastCodePoint, previousLength;
+  for (const glyph of glyphs) {
+    const { space, unicode } = glyph;
+    codePoints.length = 0;
+    const width = getTextAdvance(unicode, font, codePoints);
+    if (
+      !codePoints.length ||
+      !Number.isFinite(width) ||
+      unicode.includes(" ")
+    ) {
+      return false;
+    }
+    if (previous) {
+      const kern = space
+        ? 0
+        : (kerning.get(getKerningKey(previousLastCodePoint, codePoints[0])) ??
+          0);
+      glyph.delta = glyph.offset - previous.offset - previousWidth - kern;
+      glyph.letterCount = previousLength + Number(space);
+    }
+    previous = glyph;
+    previousWidth = width;
+    previousLastCodePoint = codePoints.at(-1);
+    previousLength = codePoints.length;
+  }
+  return true;
 }
 
 function getBidiRun(run, unmirrored, onMirror) {
@@ -550,44 +643,131 @@ function getBidiRun(run, unmirrored, onMirror) {
   };
 }
 
-function layoutRun({ run, item, text, unmirrored }, metrics, items) {
+function layoutRun({ run, item: fullItem, text, unmirrored }, font, items) {
+  const { glyphs, scale, vertical } = run;
+  const last = glyphs.length - 1;
+  const tolerance = POSITION_TOLERANCE / scale;
   const visualText = text.join("");
-  if (!hasSimpleGlyphOrder(item, text, visualText)) {
-    items.push(item);
+  if (!hasSimpleGlyphOrder(fullItem, text, visualText)) {
+    items.push(fullItem);
     return;
   }
-  const { glyphs } = run;
-  const { dir } = item;
+  if (unmirrored) {
+    items.push(widthFittedItem(fullItem, font, visualText));
+    return;
+  }
+  // If a glyph cannot be measured, only split at the wide gaps.
+  const fit = !vertical && measureGlyphGaps(glyphs, font);
+
+  const { dir } = fullItem;
+  const rtl = dir === "rtl";
   const start = items.length;
-  let first = 0;
-  // A wide gap, e.g. between two table cells, starts a new span.
-  for (let i = 1; !unmirrored && i < glyphs.length; i++) {
-    const left = glyphs[i - 1];
-    const gap = glyphs[i].space ? getGap(left, glyphs[i]) : 0;
-    if (gap > MAX_INLINE_SPACE) {
+  const minSpacing = (1000 * MIN_CSS_SPACING) / fullItem.height;
+
+  const getSpacing = (first, end) =>
+    fitSpacing({ glyphs, first, last: end, tolerance }, minSpacing, font);
+
+  // Find a fitting prefix of what remains, preferably ending at a word
+  // boundary. Galloping and a loop keep many short spans cheap and shallow.
+  function appendFitted(first, end) {
+    let fails = end;
+    while (first <= end) {
+      let fits = first;
+      for (let step = 1; fits + step < fails; step *= 2) {
+        if (!getSpacing(first, fits + step)) {
+          fails = fits + step;
+          break;
+        }
+        fits += step;
+      }
+      while (fails - fits > 1) {
+        const middle = (fits + fails) >> 1;
+        if (getSpacing(first, middle)) {
+          fits = middle;
+        } else {
+          fails = middle;
+        }
+      }
+      let split = fits;
+      for (let i = fits; fits < end && i >= first; i--) {
+        if (glyphs[i + 1].space) {
+          if (i === fits || getSpacing(first, i)) {
+            split = i;
+          }
+          break;
+        }
+      }
+      emit(first, split, getSpacing(first, split));
+      first = split + 1;
+      fails = end + 1;
+    }
+  }
+
+  function append(first, end) {
+    const spacing = fit ? getSpacing(first, end) : undefined;
+    if (spacing === null) {
+      appendFitted(first, end);
+    } else {
+      emit(first, end, spacing);
+    }
+  }
+
+  function emit(first, end, spacing) {
+    const item =
+      first === 0 && end === last
+        ? fullItem
+        : makeTextItem(
+            run,
+            first,
+            end,
+            getSpanText(glyphs, first, end, rtl),
+            dir
+          );
+    if (spacing) {
+      const { letterSpacing, spaceWidth } = spacing;
+      item.letterSpacing = letterSpacing / 1000;
+      item.wordSpacing = (spaceWidth - font.spaceAdvance) / 1000;
+    } else {
+      widthFittedItem(
+        item,
+        font,
+        item === fullItem ? visualText : getSpanText(glyphs, first, end, false)
+      );
+    }
+
+    // Emit the measured gap at the start of each fitted span, whichever
+    // constraint caused the split.
+    if (first > 0 && glyphs[first].space) {
+      const left = glyphs[first - 1];
       items.push(
-        makeSpan(run, first, i - 1, dir, metrics),
         makeSpaceItem(
           run.transform,
           left.offset + left.advance,
-          gap * run.scale,
+          getGap(left, glyphs[first]) * scale,
           run.fontName,
           dir
         )
       );
+    }
+    items.push(item);
+  }
+  let first = 0;
+  for (let i = 1; i <= last; i++) {
+    const left = glyphs[i - 1],
+      right = glyphs[i];
+    if (right.space && getGap(left, right) > MAX_INLINE_SPACE) {
+      append(first, i - 1);
       first = i;
     }
   }
-  if (first === 0) {
-    items.push(widthFittedItem(item, metrics, visualText));
-    return;
-  }
-  items.push(makeSpan(run, first, glyphs.length - 1, dir, metrics));
-  if (dir === "rtl") {
-    for (let i = start, j = items.length - 1; i < j; i++, j--) {
-      const tmp = items[i];
-      items[i] = items[j];
-      items[j] = tmp;
+  append(first, last);
+  if (rtl) {
+    // Only reverse the items contributed by this run.
+    let end = items.length - 1;
+    for (let i = start; i < end; i++, end--) {
+      const item = items[i];
+      items[i] = items[end];
+      items[end] = item;
     }
   }
 }
