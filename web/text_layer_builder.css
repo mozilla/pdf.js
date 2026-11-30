@@ -49,8 +49,13 @@
   }
 
   /* Show the glyph boxes of the text layer fonts, see `#textLayer=visible`. */
+  &.debugFonts {
+    /* Blend the glyphs with the page so they show on any background. */
+    mix-blend-mode: difference;
+  }
+
   &.debugFonts :is(span, br) {
-    color: red;
+    color: cyan;
   }
 
   &.textLayerFonts {

@@ -1640,7 +1640,7 @@ describe("Text layer", () => {
           );
           expect(color)
             .withContext(browserName)
-            .toEqual(debug ? "rgb(255, 0, 0)" : "rgba(0, 0, 0, 0)");
+            .toEqual(debug ? "rgb(0, 255, 255)" : "rgba(0, 0, 0, 0)");
           expect(/^"?g_d\d+_tf\d+"?$/.test(fontFamily))
             .withContext(`${browserName}: ${fontFamily}`)
             .toBeTrue();

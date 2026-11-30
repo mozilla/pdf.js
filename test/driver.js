@@ -1255,12 +1255,11 @@ class Driver {
               // if text layer is present, compose it on top of the page
               if (textLayerCanvas) {
                 if (task.type === "text") {
+                  // Blend the glyphs with the page so they show on any color.
                   ctx.save();
-                  ctx.globalCompositeOperation = "screen";
-                  ctx.fillStyle = "rgb(128, 255, 128)"; // making it green
-                  ctx.fillRect(0, 0, pixelWidth, pixelHeight);
-                  ctx.restore();
+                  ctx.globalCompositeOperation = "difference";
                   ctx.drawImage(textLayerCanvas, 0, 0);
+                  ctx.restore();
                 } else if (task.type === "highlight") {
                   ctx.save();
                   ctx.globalCompositeOperation = "multiply";
