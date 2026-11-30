@@ -13967,6 +13967,13 @@
     "useWasm": false
   },
   {
+    "id": "issue22630",
+    "file": "pdfs/issue22630.pdf",
+    "md5": "ae55d40dd3dd41592a831aea708de827",
+    "rounds": 1,
+    "type": "eq"
+  },
+  {
     "id": "jbig2_bitmap_symbol_textbottomright",
     "file": "pdfs/bitmap-symbol-textbottomright.pdf",
     "md5": "e8354ea479cc578aaf62f5105dffb848",
