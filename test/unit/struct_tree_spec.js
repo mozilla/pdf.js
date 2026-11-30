@@ -487,6 +487,50 @@ describe("struct tree", function () {
     await loadingTask.destroy();
   });
 
+  it("keeps page and nested Form text associated with their structure owners", async function () {
+    const loadingTask = getDocument(
+      buildGetDocumentParams("structure_page_and_form_mcid.pdf")
+    );
+    const pdfDoc = await loadingTask.promise;
+
+    // The pages inherit the same resources. Page 2 uses MCID 0 in both its
+    // content stream and a Form. Page 1 paints a tagged Form through a wrapper.
+    for (const [pageNumber, expected] of [
+      [
+        2,
+        [
+          ["P", ["Intro on page two"]],
+          ["H2", ["Second heading"]],
+        ],
+      ],
+      [1, [["H1", ["First heading"]]]],
+    ]) {
+      const page = await pdfDoc.getPage(pageNumber);
+      const tree = await page.getStructTree();
+      const { items } = await page.getTextContent();
+
+      // Each marked-content span in this fixture contains one text item.
+      const textById = new Map();
+      let id;
+      for (const item of items) {
+        if (item.type === "beginMarkedContentProps") {
+          id = item.id;
+        } else if (item.type === "endMarkedContent") {
+          id = null;
+        } else if (item.str) {
+          textById.set(id, (textById.get(id) ?? "") + item.str);
+        }
+      }
+      const owners = tree.children[0].children.map(({ role, children }) => [
+        role,
+        children.map(child => textById.get(child.id)),
+      ]);
+      expect(owners).toEqual(expected);
+    }
+
+    await loadingTask.destroy();
+  });
+
   it("preserves annotation order beside form content after saving", async function () {
     let loadingTask = getDocument(
       buildGetDocumentParams("structure_form_xobject_mcid.pdf")
