@@ -946,10 +946,16 @@ class PartialEvaluator {
     operatorList,
     task,
     localTilingPatternCache,
-    seenRefs
+    seenRefs,
+    baseTransform
   ) {
     // Create an IR of the pattern code.
     const tilingOpList = new CheckedOperatorList();
+    const matrix = lookupMatrix(patternDict.getArray("Matrix"), null);
+    const initialState = new EvalState();
+    initialState.ctm = matrix
+      ? Util.transform(baseTransform, matrix)
+      : baseTransform;
     // Merge the available resources, to prevent issues when the patternDict
     // is missing some /Resources entries (fixes issue6541.pdf).
     const patternResources = Dict.merge({
@@ -962,6 +968,7 @@ class PartialEvaluator {
       task,
       resources: patternResources,
       operatorList: tilingOpList,
+      initialState,
       prevRefs: seenRefs,
     })
       .then(function () {
@@ -1624,7 +1631,8 @@ class PartialEvaluator {
             operatorList,
             task,
             localTilingPatternCache,
-            seenRefs
+            seenRefs,
+            baseTransform
           );
         } else if (typeNum === PatternType.SHADING) {
           const shading = dict.get("Shading");
