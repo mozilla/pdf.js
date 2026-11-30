@@ -334,8 +334,8 @@ class TextLayer {
   }
 
   /**
-   * @type {Array<string>} Strings that correspond to the `str` property of
-   *   the text items of the textContent input.
+   * @type {Array<string>} Strings rendered for the text items of the
+   *   textContent input.
    *   This is output and will initially be set to an empty array
    */
   get textContentItemsStr() {
@@ -346,13 +346,10 @@ class TextLayer {
     if (this.#disableProcessItems) {
       return;
     }
-    const textDivs = this.#textDivs,
-      textContentItemsStr = this.#textContentItemsStr;
-
     for (const item of items) {
       // No point in rendering many divs as it would make the browser
       // unusable even after the divs are rendered.
-      if (textDivs.length > MAX_TEXT_DIVS_TO_RENDER) {
+      if (this.#textDivs.length > MAX_TEXT_DIVS_TO_RENDER) {
         warn("Ignoring additional textDivs for performance reasons.");
 
         this.#disableProcessItems = true; // Avoid multiple warnings for one page.
@@ -379,7 +376,6 @@ class TextLayer {
         }
         continue;
       }
-      textContentItemsStr.push(item.str);
       this.#appendText(item);
     }
   }
@@ -388,7 +384,7 @@ class TextLayer {
     const textDiv = this.#ownerDocument.createElement("span");
     this.#textDivs.push(textDiv);
 
-    const { str, fontName } = geom;
+    const { str: extractedText, fontName } = geom;
     const style = this.#styleCache[fontName];
     const { textLayerFont, vertical } = style;
     let fontFamily,
@@ -461,6 +457,12 @@ class TextLayer {
     // Keeps screen readers from pausing on every new text span.
     textDiv.setAttribute("role", "presentation");
 
+    // Find uses the rendered string to restore highlighting. Each substituted
+    // space is one code unit, so offsets still match the extracted text.
+    const str = useGlyphSpacing
+      ? (geom.textLayerStr ?? extractedText)
+      : extractedText;
+    this.#textContentItemsStr.push(str);
     textDiv.textContent = str;
     // geom.dir may be 'ttb' for vertical texts.
     textDiv.dir = geom.dir;

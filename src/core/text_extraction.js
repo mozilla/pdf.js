@@ -18,6 +18,7 @@ import {
   getKerningKey,
   getTextAdvance,
   isZeroWidth,
+  reserveFixedSpace,
   roundTextGap,
   TextLayerFonts,
 } from "./text_layer_font.js";
@@ -480,12 +481,12 @@ function makeTextItem(
   );
 }
 
-function getSpanText(glyphs, first, last, rtl) {
+function getSpanText(glyphs, first, last, rtl, fixedSpaces) {
   const text = [glyphs[first].unicode];
   for (let i = first + 1; i <= last; i++) {
     const { space, unicode } = glyphs[i];
     if (space) {
-      text.push(" ");
+      text.push(fixedSpaces?.get(i)?.char ?? " ");
     }
     text.push(unicode);
   }
@@ -521,16 +522,18 @@ function widthFittedItem(item, metrics, visualText) {
 // Check every glyph origin since many small gaps can add up.
 function spacingFits(
   { glyphs, first, last, tolerance },
-  { letterSpacing, spaceWidth }
+  { letterSpacing, spaceWidth, fixedSpaces }
 ) {
   let error = 0;
   for (let i = first + 1; i <= last; i++) {
     const { space, delta, letterCount } = glyphs[i];
     const gapError =
-      letterCount * letterSpacing + (space ? spaceWidth : 0) - delta;
+      letterCount * letterSpacing +
+      (space ? (fixedSpaces?.get(i)?.advance ?? spaceWidth) : 0) -
+      delta;
     // Averaging an unusual word gap across the line shifts the next word,
     // even when later gaps bring the accumulated error back within tolerance.
-    // Split when it differs by more than half the budget.
+    // Give it a fixed-width space when it differs by more than half the budget.
     if (space && Math.abs(gapError) > tolerance / 2) {
       return false;
     }
@@ -583,7 +586,51 @@ function fitSpacing(span, minSpacing, font) {
   ) {
     return exact;
   }
-  return null;
+  if (spaces <= 1) {
+    return null;
+  }
+  return (
+    (rounded.letterSpacing !== letterSpacing &&
+      fitUnevenSpaces(span, rounded.letterSpacing, minSpacing, font)) ||
+    fitUnevenSpaces(span, letterSpacing, minSpacing, font)
+  );
+}
+
+function fitUnevenSpaces(span, letterSpacing, minSpacing, font) {
+  const { glyphs, first, last, tolerance } = span;
+  const { spaceAdvance } = font;
+  const gaps = [];
+  for (let i = first + 1; i <= last; i++) {
+    const { space, delta, letterCount } = glyphs[i];
+    if (space) {
+      gaps.push(delta - letterCount * letterSpacing);
+    }
+  }
+  gaps.sort((a, b) => a - b);
+  let spaceWidth = gaps[Math.floor(gaps.length / 2)];
+  if (Math.abs(spaceWidth - spaceAdvance) < minSpacing) {
+    spaceWidth = spaceAdvance;
+  }
+  const fixedSpaces = new Map();
+  const addedAdvances = new Map();
+  const spaceTolerance = tolerance / 2;
+  for (let i = first + 1; i <= last; i++) {
+    const { space, delta, letterCount } = glyphs[i];
+    if (!space) {
+      continue;
+    }
+    const gap = delta - letterCount * letterSpacing;
+    if (Math.abs(gap - spaceWidth) <= spaceTolerance) {
+      continue;
+    }
+    const fixed = reserveFixedSpace(gap, font, spaceTolerance, addedAdvances);
+    if (!fixed) {
+      return null;
+    }
+    fixedSpaces.set(i, fixed);
+  }
+  const spacing = { letterSpacing, spaceWidth, fixedSpaces };
+  return spacingFits(span, spacing) ? spacing : null;
 }
 
 // Compute the spacing the browser needs on top of the generated font's
@@ -734,9 +781,15 @@ function layoutRun({ run, item: fullItem, text, unmirrored }, font, items) {
             dir
           );
     if (spacing) {
-      const { letterSpacing, spaceWidth } = spacing;
+      const { letterSpacing, spaceWidth, fixedSpaces } = spacing;
       item.letterSpacing = letterSpacing / 1000;
       item.wordSpacing = (spaceWidth - font.spaceAdvance) / 1000;
+      if (fixedSpaces?.size) {
+        for (const { char, advance: width } of fixedSpaces.values()) {
+          font.advances.set(char.charCodeAt(0), width);
+        }
+        item.textLayerStr = getSpanText(glyphs, first, end, rtl, fixedSpaces);
+      }
     } else if (advance) {
       item.textLayerAdvance = advance;
     } else {
@@ -938,7 +991,8 @@ class TextExtraction {
     if (!fonts || this.#sink.isCancelled) {
       return;
     }
-    // The spans and the fonts use the same metrics.
+    // Fit all spans before serializing the fonts, since fitting can add
+    // fixed-width space glyphs to their advances.
     const metrics = new Map();
     const computeMetrics = font => fonts.getMetrics(font);
     const getFontMetrics = font =>

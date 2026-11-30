@@ -507,10 +507,11 @@ describe("textLayer", function () {
     });
   });
 
-  it("positions glyphs with kerning and letter spacing", async function () {
+  it("positions glyphs with kerning, letter spacing and uneven word spacing", async function () {
     const content =
       "BT /F1 20.00100012 Tf 10 150 Td 1 Tc 3 Tw [(A) 80 (VA) 80 (VA) 80 (V B)] TJ " +
-      "0 -60 Td 80 Tz 0.001 Tc -0.001 Tw (AB CD) Tj ET";
+      "0 -30 Td 0 Tc [(A) -350 (B) -350 (A) -550 (B)] TJ " +
+      "0 -30 Td 80 Tz 0.001 Tc -0.001 Tw (AB CD) Tj ET";
     const loadingTask = getDocument({ data: buildTextPdf(content) });
     const container = createTextLayerContainer();
     let textLayer;
@@ -529,7 +530,7 @@ describe("textLayer", function () {
       );
       expect(
         textContentItemsStr.map(str => str.replaceAll(/\s/gu, " "))
-      ).toEqual(["AVAVAV B", "AB CD"]);
+      ).toEqual(["AVAVAV B", "A B A B", "AB CD"]);
       expect(container.classList.contains("textLayerFonts")).toBeTrue();
       const fittedStyle = getComputedStyle(textDivs[0]);
       expect(fittedStyle.transform).toBe("none");
@@ -537,6 +538,7 @@ describe("textLayer", function () {
 
       const expectedX = [
         [10, 22.74, 37.08, 49.82, 64.16, 76.9, 100.8],
+        [10, 30.34, 50.68, 75.02],
         [10, 20.673, 35.795, 47.348],
       ];
       const range = document.createRange();

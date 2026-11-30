@@ -5371,6 +5371,21 @@ page 1 / 3`);
         );
       }
 
+      function expectSpaceWidths(item, styles, widths) {
+        const { data, advanceScale } = styles[item.fontName].textLayerFont;
+        const font = new FontTestData(data);
+        const rendered = item.textLayerStr ?? item.str;
+        expect(rendered.replaceAll(/\s/gu, " ")).toBe(item.str);
+        const spaces = rendered.match(/\s/gu) ?? [];
+        expect(spaces.length).toBe(widths.length);
+        for (let i = 0; i < spaces.length; i++) {
+          const char = spaces[i];
+          const advance = font.getAdvance(char.codePointAt(0)) * advanceScale;
+          const spacing = char === " " ? item.wordSpacing * 1000 : 0;
+          expect(Math.abs(advance + spacing - widths[i])).toBeLessThan(3);
+        }
+      }
+
       it("fits alternate glyph widths for the same Unicode character", async function () {
         const pdfPage = await loadTextPage(
           "BT /F1 20 Tf 10 150 Td <808180818081> Tj 0 -30 Td <8283> Tj ET",
@@ -5453,6 +5468,22 @@ page 1 / 3`);
         );
         expect(font.getAdvance(0x20)).toBeCloseTo(300, 0);
         expect(font.getAdvance(0x41)).toBeCloseTo(667, 0);
+      });
+
+      it("fits exceptional word gaps with fixed-width spaces in the text layer", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 10 Tf 10 150 Td [(A ) -75 (B C D E F G H)] TJ ET"
+        );
+
+        const { items, styles } = await pdfPage.getTextContent();
+
+        expect(items.map(item => item.str)).toEqual(["A B C D E F G H"]);
+        // Helvetica's 278-unit space has 75 extra units before B.
+        expectSpaceWidths(
+          items[0],
+          styles,
+          [353, 278, 278, 278, 278, 278, 278]
+        );
       });
 
       it("splits a span with two letter spacings at a word boundary", async function () {
