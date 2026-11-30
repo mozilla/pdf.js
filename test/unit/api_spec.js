@@ -5362,18 +5362,44 @@ page 1 / 3`);
 
       function fontEncoding(glyphs) {
         const firstChar = 128;
-        const names = Object.keys(glyphs);
+        const names = glyphs.map(glyph => glyph[0]);
+        const widths = glyphs.map(glyph => glyph[1]);
         return (
           `/FirstChar ${firstChar} /LastChar ${firstChar + names.length - 1} ` +
-          `/Widths [${Object.values(glyphs).join(" ")}] /Encoding << /BaseEncoding /WinAnsiEncoding ` +
+          `/Widths [${widths.join(" ")}] /Encoding << /BaseEncoding /WinAnsiEncoding ` +
           `/Differences [${firstChar} /${names.join(" /")}] >>`
         );
       }
 
+      it("fits alternate glyph widths for the same Unicode character", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td <808180818081> Tj 0 -30 Td <8283> Tj ET",
+          fontEncoding([
+            ["A", 500],
+            ["B", 550],
+            ["A", 600],
+            ["B", 450],
+          ])
+        );
+
+        const { items } = await pdfPage.getTextContent();
+        expect(items.map(item => item.str)).toEqual(["ABABAB", "A", "B"]);
+        const a = items[1],
+          b = items[2];
+        expect(a.width).toBeCloseTo(12);
+        expect(b.width).toBeCloseTo(9);
+        expect(a.textLayerAdvance).toBeCloseTo(0.5, 3);
+        expect(b.textLayerAdvance).toBeCloseTo(0.55, 3);
+      });
+
       it("kerns across a combining mark in the text layer", async function () {
         const pdfPage = await loadTextPage(
           "BT /F1 20 Tf 10 150 Td [(\\200\\201) 100 (\\202)] TJ ET",
-          fontEncoding({ A: 667, acutecomb: 0, V: 667 })
+          fontEncoding([
+            ["A", 667],
+            ["acutecomb", 0],
+            ["V", 667],
+          ])
         );
 
         const { items, styles } = await pdfPage.getTextContent({
@@ -5393,7 +5419,10 @@ page 1 / 3`);
         const pdfPage = await loadTextPage(
           "BT /F1 20 Tf 10 150 Td [(\\200) 100 (\\201\\200)] TJ " +
             "0 -40 Td [(\\200) 100 (\\201)] TJ ET",
-          fontEncoding({ afii57664: 500, afii57665: 500 })
+          fontEncoding([
+            ["afii57664", 500],
+            ["afii57665", 500],
+          ])
         );
 
         const { items, styles } = await pdfPage.getTextContent();

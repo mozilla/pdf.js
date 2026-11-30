@@ -588,7 +588,7 @@ function fitSpacing(span, minSpacing, font) {
 
 // Compute the spacing the browser needs on top of the generated font's
 // advances to reach each glyph's position in the PDF.
-function measureGlyphGaps(glyphs, font) {
+function measureGlyphGaps(glyphs, font, tolerance) {
   const { kerning } = font;
   const codePoints = [];
   let previous, previousWidth, previousLastCodePoint, previousLength;
@@ -602,6 +602,15 @@ function measureGlyphGaps(glyphs, font) {
       unicode.includes(" ")
     ) {
       return false;
+    }
+    // A PDF font may draw the same character with two different widths.
+    // Letter spacing can fit the next origin but cannot size the glyph itself.
+    if (
+      codePoints.length === 1 &&
+      width > 0 &&
+      Math.abs(width - glyph.advance) > tolerance
+    ) {
+      glyph.textLayerAdvance = width / 1000;
     }
     if (previous) {
       const kern = space
@@ -657,7 +666,7 @@ function layoutRun({ run, item: fullItem, text, unmirrored }, font, items) {
     return;
   }
   // If a glyph cannot be measured, only split at the wide gaps.
-  const fit = !vertical && measureGlyphGaps(glyphs, font);
+  const fit = !vertical && measureGlyphGaps(glyphs, font, tolerance);
 
   const { dir } = fullItem;
   const rtl = dir === "rtl";
@@ -704,15 +713,16 @@ function layoutRun({ run, item: fullItem, text, unmirrored }, font, items) {
   }
 
   function append(first, end) {
-    const spacing = fit ? getSpacing(first, end) : undefined;
+    const advance = fit && first === end && glyphs[first].textLayerAdvance;
+    const spacing = fit && !advance ? getSpacing(first, end) : undefined;
     if (spacing === null) {
       appendFitted(first, end);
     } else {
-      emit(first, end, spacing);
+      emit(first, end, spacing, advance);
     }
   }
 
-  function emit(first, end, spacing) {
+  function emit(first, end, spacing, advance) {
     const item =
       first === 0 && end === last
         ? fullItem
@@ -727,6 +737,8 @@ function layoutRun({ run, item: fullItem, text, unmirrored }, font, items) {
       const { letterSpacing, spaceWidth } = spacing;
       item.letterSpacing = letterSpacing / 1000;
       item.wordSpacing = (spaceWidth - font.spaceAdvance) / 1000;
+    } else if (advance) {
+      item.textLayerAdvance = advance;
     } else {
       widthFittedItem(
         item,
@@ -755,7 +767,10 @@ function layoutRun({ run, item: fullItem, text, unmirrored }, font, items) {
   for (let i = 1; i <= last; i++) {
     const left = glyphs[i - 1],
       right = glyphs[i];
-    if (right.space && getGap(left, right) > MAX_INLINE_SPACE) {
+    if (
+      (fit && (left.textLayerAdvance || right.textLayerAdvance)) ||
+      (right.space && getGap(left, right) > MAX_INLINE_SPACE)
+    ) {
       append(first, i - 1);
       first = i;
     }
