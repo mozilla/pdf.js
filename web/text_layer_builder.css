@@ -14,7 +14,12 @@
  */
 
 .textLayer {
+  --layer-zoom: var(--total-scale-factor, 1);
+  /* Keep highlight decorations and debug borders independent of PDF zoom. */
+  --text-layer-screen-px: calc(1px / var(--layer-zoom));
+
   color-scheme: only light;
+  zoom: var(--layer-zoom);
 
   position: absolute;
   text-align: initial;
@@ -48,14 +53,6 @@
     color: red;
   }
 
-  /* We multiply the font size by --min-font-size, and then scale the text
-   * elements by 1/--min-font-size. This allows us to effectively ignore the
-   * minimum font size enforced by the browser, so that the text layer <span>s
-   * can always match the size of the text in the canvas. */
-  --min-font-size: 1;
-  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
-  --min-font-size-inv: calc(1 / var(--min-font-size));
-
   &.textLayerFonts {
     font-kerning: normal;
     font-variant-ligatures: none;
@@ -64,14 +61,6 @@
   > :not(.markedContent),
   .markedContent span:not(.markedContent) {
     z-index: 1;
-
-    --font-height: 0; /* set by text_layer.js */
-    font-size: calc(var(--text-scale-factor) * var(--font-height));
-
-    --scale-x: 1;
-    --rotate: 0deg;
-    transform: rotate(var(--rotate)) scaleX(var(--scale-x))
-      scale(var(--min-font-size-inv));
   }
 
   .markedContent {
@@ -99,22 +88,24 @@
       );
     }
 
-    margin: -1px;
-    padding: 1px;
+    --highlight-radius: calc(4 * var(--text-layer-screen-px));
+
+    margin: calc(-1 * var(--text-layer-screen-px));
+    padding: var(--text-layer-screen-px);
     background-color: var(--highlight-color);
     backdrop-filter: var(--highlight-backdrop-filter);
-    border-radius: 4px;
+    border-radius: var(--highlight-radius);
 
     &.appended {
       position: initial;
     }
 
     &.begin {
-      border-radius: 4px 0 0 4px;
+      border-radius: var(--highlight-radius) 0 0 var(--highlight-radius);
     }
 
     &.end {
-      border-radius: 0 4px 4px 0;
+      border-radius: 0 var(--highlight-radius) var(--highlight-radius) 0;
     }
 
     &.middle {
@@ -125,7 +116,7 @@
       --highlight-color: var(--highlight-selected-bg-color);
 
       backdrop-filter: var(--highlight-selected-backdrop-filter);
-      scroll-margin-top: 50px;
+      scroll-margin-top: calc(50 * var(--text-layer-screen-px));
     }
   }
 
@@ -133,7 +124,7 @@
   &.textLayerFonts .highlight {
     margin: 0;
     padding: 0;
-    box-shadow: 0 0 0 1px var(--highlight-color);
+    box-shadow: 0 0 0 var(--text-layer-screen-px) var(--highlight-color);
   }
 
   ::selection {

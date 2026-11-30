@@ -315,6 +315,8 @@ function getColorValues(colors) {
 }
 
 /**
+ * Set layer dimensions using CSS scale variables. Set `--layer-zoom` to `1`
+ * for unzoomed layers.
  * @param {HTMLDivElement} div
  * @param {PageViewport} viewport
  * @param {boolean} mustFlip
@@ -330,8 +332,11 @@ function setLayerDimensions(
     const { pageWidth, pageHeight } = viewport.rawDims;
     const { style } = div;
 
-    const widthStr = `round(down, var(--total-scale-factor) * ${pageWidth}px, var(--scale-round-x))`,
-      heightStr = `round(down, var(--total-scale-factor) * ${pageHeight}px, var(--scale-round-y))`;
+    // Round before dividing by the layer zoom to match the displayed canvas.
+    const dimension = (size, axis) =>
+      `calc(round(down, var(--total-scale-factor) * ${size}px, var(--scale-round-${axis})) / var(--layer-zoom))`;
+    const widthStr = dimension(pageWidth, "x");
+    const heightStr = dimension(pageHeight, "y");
 
     if (!mustFlip || viewport.rotation % 180 === 0) {
       style.width = widthStr;

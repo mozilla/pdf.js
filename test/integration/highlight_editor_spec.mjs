@@ -1445,7 +1445,7 @@ describe("Highlight Editor", () => {
       pages = await loadAndWait(
         "tracemonkey.pdf",
         ".annotationEditorLayer",
-        null,
+        60,
         null,
         { locale: "ar" }
       );
@@ -1468,13 +1468,29 @@ describe("Highlight Editor", () => {
             delay: 100,
           });
 
-          const toolbarRect = await getRect(page, ".textLayer .editToolbar");
+          const toolbar = await page.waitForSelector(
+            ".textLayer .editToolbar",
+            { visible: true }
+          );
+          const {
+            left,
+            height: actualHeight,
+            offsetHeight,
+          } = await toolbar.evaluate(el => {
+            const rect = el.getBoundingClientRect();
+            return {
+              left: rect.left,
+              height: rect.height,
+              offsetHeight: el.offsetHeight,
+            };
+          });
+          expect(actualHeight)
+            .withContext(`Toolbar height in ${browserName}`)
+            .toBeCloseTo(offsetHeight, 0);
 
           // In RTL, the left edge of the toolbar is aligned on the left edge
           // of the selection (bug 2060032).
-          expect(toolbarRect.x)
-            .withContext(`In ${browserName}`)
-            .toBeCloseTo(x, 0);
+          expect(left).withContext(`In ${browserName}`).toBeCloseTo(x, 0);
         })
       );
     });

@@ -421,6 +421,16 @@ class HighlightEditor extends DrawingEditor {
   }
 
   /** @inheritdoc */
+  static _getDrawingBox(parent) {
+    // Safari before 26.4 and Chrome before 128 can omit CSS zoom from
+    // getBoundingClientRect. Use the annotation editor layer's client rect
+    // instead of the zoomed text layer's rect.
+    // https://bugs.webkit.org/show_bug.cgi?id=300474
+    // https://crbug.com/967097
+    return parent.div.getBoundingClientRect();
+  }
+
+  /** @inheritdoc */
   static _getPointerCoords({ x, y }) {
     // Child-relative offsets don't match the text layer's client box.
     return [x, y];

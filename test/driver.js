@@ -250,6 +250,7 @@ class Rasterize {
     return [
       ":root {",
       "  --scale-round-x: 1px; --scale-round-y: 1px;",
+      "  --layer-zoom: 1;",
       `  --scale-factor: ${scale};`,
       `  --user-unit: ${userUnit};`,
       `  --total-scale-factor: ${scale * userUnit};`,
