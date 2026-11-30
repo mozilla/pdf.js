@@ -696,10 +696,27 @@ class MeshShading extends BaseShading {
     this.colors = [];
     this.figures = [];
 
+    const bitsPerCoordinate = dict.get("BitsPerCoordinate"),
+      bitsPerComponent = dict.get("BitsPerComponent"),
+      bitsPerFlag = dict.get("BitsPerFlag");
+
+    if (![1, 2, 4, 8, 12, 16, 24, 32].includes(bitsPerCoordinate)) {
+      throw new FormatError(`Invalid /BitsPerCoordinate: ${bitsPerCoordinate}`);
+    }
+    if (![1, 2, 4, 8, 12, 16].includes(bitsPerComponent)) {
+      throw new FormatError(`Invalid /BitsPerComponent: ${bitsPerComponent}`);
+    }
+    if (
+      this.shadingType !== ShadingType.LATTICE_FORM_MESH &&
+      ![2, 4, 8].includes(bitsPerFlag)
+    ) {
+      throw new FormatError(`Invalid /BitsPerFlag: ${bitsPerFlag}`);
+    }
+
     const decodeContext = {
-      bitsPerCoordinate: dict.get("BitsPerCoordinate"),
-      bitsPerComponent: dict.get("BitsPerComponent"),
-      bitsPerFlag: dict.get("BitsPerFlag"),
+      bitsPerCoordinate,
+      bitsPerComponent,
+      bitsPerFlag,
       decode: dict.getArray("Decode"),
       colorFn: fn,
       colorSpace: cs,
