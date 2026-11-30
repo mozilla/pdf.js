@@ -609,7 +609,12 @@ class CanvasGraphics {
     objs,
     canvasFactory,
     filterFactory,
-    { optionalContentConfig, markedContentStack = null, pixelRatio },
+    {
+      optionalContentConfig,
+      markedContentStack = null,
+      pixelRatio,
+      enableWebGPU = false,
+    },
     annotationCanvasMap,
     pageColors,
     dependencyTracker,
@@ -657,6 +662,7 @@ class CanvasGraphics {
     this.markedContentStack = markedContentStack || [];
     this.optionalContentConfig = optionalContentConfig;
     this.pixelRatio = pixelRatio;
+    this.enableWebGPU = enableWebGPU;
     this.cachedPatterns = new Map();
     this.annotationCanvasMap = annotationCanvasMap;
     this.viewportScale = 1;
@@ -3206,6 +3212,7 @@ class CanvasGraphics {
               optionalContentConfig: this.optionalContentConfig,
               markedContentStack: this.markedContentStack,
               pixelRatio: this.pixelRatio,
+              enableWebGPU: this.enableWebGPU,
             },
             undefined,
             undefined,

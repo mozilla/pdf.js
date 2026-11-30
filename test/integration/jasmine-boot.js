@@ -54,6 +54,7 @@ async function runTests(results) {
       "text_layer_images_spec.mjs",
       "thumbnail_view_spec.mjs",
       "viewer_spec.mjs",
+      "webgpu_spec.mjs",
     ],
   });
 
