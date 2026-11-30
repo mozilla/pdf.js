@@ -5205,7 +5205,7 @@ describe("api", function () {
     it("gets text content", async function () {
       const { items, styles, lang } = await page.getTextContent();
 
-      expect(items.length).toEqual(12);
+      expect(items.length).toEqual(8);
       expect(Object.keys(styles).length).toEqual(5);
       expect(lang).toEqual("en");
 
@@ -5309,7 +5309,7 @@ page 1 / 3`);
       const { items, styles } = await pdfPage.getTextContent({
         enableNormalization: false,
       });
-      const item = items.find(({ str }) => str === "identi\ufb01es");
+      const item = items.find(({ str }) => str === "identi\ufb01es ");
       const { textLayerFont } = styles[item.fontName];
       expect(textLayerFont.name).toMatch(/^g_d\d+_tf\d+$/);
       expect(textLayerFont.ascent).toBeGreaterThan(0.5);
@@ -5321,7 +5321,10 @@ page 1 / 3`);
         advance += font.getAdvance(char.codePointAt(0));
       }
       const fontSize = Math.hypot(item.transform[2], item.transform[3]);
-      expect((advance * fontSize) / 1000).toBeCloseTo(item.width, 0);
+      expect((advance / 1000 + item.wordSpacing) * fontSize).toBeCloseTo(
+        item.width,
+        0
+      );
 
       await loadingTask.destroy();
     });
@@ -5454,6 +5457,26 @@ page 1 / 3`);
         font.expectKerningPairs([["\u05d0", "\u05d1", -100]]);
       });
 
+      it("fits a trailing space without changing existing word gaps", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td [(A) -900 (B)] TJ " +
+            "0 -30 Td [(A) -250 (B) -900 (C)] TJ ET"
+        );
+
+        const { items, styles } = await pdfPage.getTextContent();
+        expect(items.map(item => item.str)).toEqual(["A ", "B", "A B ", "C"]);
+        function expectGapAt(i, widths) {
+          const { transform, width } = items[i];
+          expectSpaceWidths(items[i], styles, widths);
+          expect(transform[4] + width).toBeCloseTo(
+            items[i + 1].transform[4],
+            6
+          );
+        }
+        expectGapAt(0, [900]);
+        expectGapAt(2, [250, 900]);
+      });
+
       it("gets text content, with the gaps as spaces in the fonts of the text layer", async function () {
         const content =
           "BT /F1 20 Tf 10 150 Td [(A) -300 (B) -300 (A) -400 (B)] TJ ET";
@@ -5497,11 +5520,10 @@ page 1 / 3`);
         expect(
           items.map(({ str, letterSpacing }) => [str, letterSpacing])
         ).toEqual([
-          ["Lorem ipsum dolor sit", 0],
-          [" ", undefined],
+          ["Lorem ipsum dolor sit ", 0],
           ["amet consectetur", jasmine.any(Number)],
         ]);
-        expect(items[2].letterSpacing).toBeCloseTo(0.1, 3);
+        expect(items[1].letterSpacing).toBeCloseTo(0.1, 3);
       });
 
       it("splits at wide gaps a span whose glyphs cannot be measured", async function () {
@@ -6284,7 +6306,7 @@ Caron Broadcasting, Inc., an Ohio corporation (“Lessee”).`)
         enableNormalization: false,
       });
 
-      expect(items.map(i => i.str)).toEqual(["Hello", " ", "World"]);
+      expect(items.map(i => i.str)).toEqual(["Hello ", "World"]);
 
       await loadingTask.destroy();
     });
@@ -6463,12 +6485,13 @@ have written that much by now. So, here’s to squashing bugs.`);
 
       const pdfPage = await (await loadingTask.promise).getPage(1);
       const { items } = await pdfPage.getTextContent();
-      expect(items.map(({ str, transform }) => [str, transform])).toEqual([
-        ["A", new Float32Array([10, 0, 0, 10, x, 50])],
-        [" ", new Float32Array([10, 0, 0, 10, x + 6, 50])],
-        ["B", new Float32Array([10, 0, 0, 10, x + 25, 50])],
-        [" ", new Float32Array([10, 0, 0, 10, x + 25 + 6, 50])],
-        ["C", new Float32Array([10, 0, 0, 10, x + 25 + 25, 50])],
+      // The inferred spaces extend the spans up to the next glyph.
+      expect(
+        items.map(({ str, transform, width }) => [str, transform, width])
+      ).toEqual([
+        ["A ", new Float32Array([10, 0, 0, 10, x, 50]), 25],
+        ["B ", new Float32Array([10, 0, 0, 10, x + 25, 50]), 25],
+        ["C", new Float32Array([10, 0, 0, 10, x + 25 + 25, 50]), 6],
       ]);
 
       await loadingTask.destroy();

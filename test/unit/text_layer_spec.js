@@ -77,70 +77,49 @@ function createSyntheticTextLayer(
 }
 
 describe("textLayer", function () {
+  const basicApiText = [
+    "Table Of Content",
+    "Chapter 1 ",
+    ".......................................................... ",
+    "2",
+    "Paragraph 1.1 ",
+    "...................................................... ",
+    "3",
+    "page 1 / 3",
+  ];
+
   beforeEach(function () {
     if (isNodeJS) {
       pending("document.createElement is not supported in Node.js.");
     }
   });
 
-  it("creates textLayer from ReadableStream", async function () {
+  async function expectBasicApiText(createSource) {
     const loadingTask = getDocument(buildGetDocumentParams("basicapi.pdf"));
-    const pdfDocument = await loadingTask.promise;
-    const page = await pdfDocument.getPage(1);
+    let textLayer;
+    try {
+      const page = await (await loadingTask.promise).getPage(1);
+      textLayer = new TextLayer({
+        textContentSource: await createSource(page),
+        container: document.createElement("div"),
+        viewport: page.getViewport({ scale: 1 }),
+      });
+      await textLayer.render();
+      expect(
+        textLayer.textContentItemsStr.map(str => str.replaceAll(/\s/gu, " "))
+      ).toEqual(basicApiText);
+    } finally {
+      textLayer?.cancel();
+      await loadingTask.destroy();
+    }
+  }
 
-    const textLayer = new TextLayer({
-      textContentSource: page.streamTextContent(),
-      container: document.createElement("div"),
-      viewport: page.getViewport({ scale: 1 }),
-    });
-    await textLayer.render();
-
-    expect(textLayer.textContentItemsStr).toEqual([
-      "Table Of Content",
-      "Chapter 1",
-      " ",
-      "..........................................................",
-      " ",
-      "2",
-      "Paragraph 1.1",
-      " ",
-      "......................................................",
-      " ",
-      "3",
-      "page 1 / 3",
-    ]);
-
-    await loadingTask.destroy();
+  it("creates textLayer from ReadableStream", async function () {
+    await expectBasicApiText(page => page.streamTextContent());
   });
 
   it("creates textLayer from TextContent", async function () {
-    const loadingTask = getDocument(buildGetDocumentParams("basicapi.pdf"));
-    const pdfDocument = await loadingTask.promise;
-    const page = await pdfDocument.getPage(1);
-
-    const textLayer = new TextLayer({
-      textContentSource: await page.getTextContent(),
-      container: document.createElement("div"),
-      viewport: page.getViewport({ scale: 1 }),
-    });
-    await textLayer.render();
-
-    expect(textLayer.textContentItemsStr).toEqual([
-      "Table Of Content",
-      "Chapter 1",
-      " ",
-      "..........................................................",
-      " ",
-      "2",
-      "Paragraph 1.1",
-      " ",
-      "......................................................",
-      " ",
-      "3",
-      "page 1 / 3",
-    ]);
-
-    await loadingTask.destroy();
+    await expectBasicApiText(page => page.getTextContent());
   });
 
   it("creates textLayers in parallel, from ReadableStream", async function () {
@@ -417,12 +396,6 @@ describe("textLayer", function () {
         );
       }
       expect([...names].every(name => hasFont(name))).toBeTrue();
-      const spaces = first.textDivs.filter(
-        ({ textContent: str }) => str === " "
-      );
-      expect(spaces.length).toBeGreaterThan(0);
-      expect(spaces.every(({ style }) => style.transform === "")).toBeTrue();
-
       first.cancel();
       expect([...names].every(name => hasFont(name))).toBeTrue();
       second.cancel();

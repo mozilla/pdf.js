@@ -111,7 +111,7 @@ describe("PDF viewer", () => {
       await closePages(pages);
     });
 
-    async function waitForTextAfterZoom(page, originX, originY, scale, text) {
+    async function zoomAt(page, point, scale) {
       const handlePromise = await createPromise(page, resolve => {
         const callback = e => {
           if (e.pageNumber === 2) {
@@ -134,14 +134,10 @@ describe("PDF viewer", () => {
           });
         },
         scale,
-        [originX, originY]
+        point
       );
 
       await awaitPromise(handlePromise);
-
-      await page.waitForFunction(
-        `document.elementFromPoint(${originX}, ${originY})?.textContent === "${text}"`
-      );
     }
 
     it("supports specifying a custom origin", async () => {
@@ -157,9 +153,26 @@ describe("PDF viewer", () => {
           const rect = await getSpanRectFromText(page, 2, text);
           const originX = rect.x + rect.width / 2;
           const originY = rect.y + rect.height / 2;
+          const origin = [originX, originY];
 
-          await waitForTextAfterZoom(page, originX, originY, 2, text);
-          await waitForTextAfterZoom(page, originX, originY, 0.8, text);
+          for (const scale of [2, 0.8]) {
+            await zoomAt(page, origin, scale);
+
+            const { x, y, width, height } = await getSpanRectFromText(
+              page,
+              2,
+              text
+            );
+            const context = `In ${browserName} after zooming by ${scale}`;
+            expect(originX).withContext(context).toBeGreaterThanOrEqual(x);
+            expect(originX)
+              .withContext(context)
+              .toBeLessThanOrEqual(x + width);
+            expect(originY).withContext(context).toBeGreaterThanOrEqual(y);
+            expect(originY)
+              .withContext(context)
+              .toBeLessThanOrEqual(y + height);
+          }
         })
       );
     });

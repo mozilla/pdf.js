@@ -45,6 +45,8 @@ const MIN_SPACE_THRESHOLD = 102; // thousandths of an em
 const MAX_SPACE_WIDTH = 333; // thousandths of an em
 // For Type 3 fonts, a fraction of the narrower adjacent glyph.
 const TYPE3_SPACE_FACTOR = 0.25;
+// In page units, for the edges of adjacent items.
+const EDGE_TOLERANCE = 1e-3;
 
 // Offsets and advances along the baseline are in thousandths of an em.
 function transformAt(transform, offset, vertical) {
@@ -866,6 +868,109 @@ function intersectRun(intersector, run) {
   }
 }
 
+function attachSpace(space, span, suffix, getMetrics) {
+  if (
+    span?.dir !== space.dir ||
+    span.letterSpacing === undefined ||
+    (suffix && span.hasEOL) ||
+    !hasSameAxes(space.transform, span.transform)
+  ) {
+    return false;
+  }
+  const atRight = suffix !== (space.dir === "rtl");
+  const left = atRight ? span : space;
+  const right = atRight ? space : span;
+  const transform = left.transform;
+  const a = transform[0],
+    b = transform[1];
+  const scale = Math.hypot(a, b);
+  const width = left.width / scale;
+  if (
+    Math.hypot(
+      right.transform[4] - transform[4] - a * width,
+      right.transform[5] - transform[5] - b * width
+    ) > EDGE_TOLERANCE
+  ) {
+    return false;
+  }
+  // A trailing gap includes the spacing after the last glyph and the space.
+  const gap =
+    1000 * (space.width / scale - (atRight ? 2 : 1) * span.letterSpacing);
+  if (gap < 0) {
+    return false;
+  }
+  const font = getMetrics(span.fontName);
+  const wordSpacing = (gap - font.spaceAdvance) / 1000;
+  const rendered = span.textLayerStr ?? span.str;
+  let renderedSpace = " ";
+  if (!rendered.includes(" ")) {
+    span.wordSpacing = wordSpacing;
+  } else if (
+    Math.abs(wordSpacing - span.wordSpacing) * scale >
+    MIN_CSS_SPACING
+  ) {
+    const fixed = reserveFixedSpace(
+      gap,
+      font,
+      (1000 * POSITION_TOLERANCE) / scale
+    );
+    if (!fixed) {
+      return false;
+    }
+    renderedSpace = fixed.char;
+  }
+  span.str = suffix ? span.str + " " : " " + span.str;
+  if (span.textLayerStr || renderedSpace !== " ") {
+    span.textLayerStr = suffix
+      ? rendered + renderedSpace
+      : renderedSpace + rendered;
+  }
+  if (!atRight) {
+    span.transform = space.transform;
+  }
+  span.width += space.width;
+  return true;
+}
+
+// Merge each lone space into an adjacent fitted span of the same direction,
+// preferably in the same marked content as the space.
+function compactSpaces(items, getMetrics) {
+  let previous, previousText;
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (item.str === " " && item.dir !== "ttb" && !item.hasEOL) {
+      const next = items[i + 1];
+      const rtl = item.dir === "rtl";
+      const attach = (before, after) =>
+        rtl
+          ? attachSpace(item, after, false, getMetrics) ||
+            attachSpace(item, before, true, getMetrics)
+          : attachSpace(item, before, true, getMetrics) ||
+            attachSpace(item, after, false, getMetrics);
+      let attached = attach(previous, next);
+      if (!attached) {
+        // Marked-content boundaries can fall between a span and its space.
+        let j = i + 1;
+        while (j < items.length && items[j].str === undefined) {
+          j++;
+        }
+        attached = attach(
+          previous === previousText ? null : previousText,
+          j === i + 1 ? null : items[j]
+        );
+      }
+      if (attached) {
+        items[i] = null;
+        continue;
+      }
+    }
+    previous = item;
+    if (item.str !== undefined) {
+      previousText = item;
+    }
+  }
+}
+
 /**
  * Infers the word spaces of the runs. With the text layer fonts, also infers
  * the font kerning and buffers the page to fit the spans to the advances of
@@ -957,8 +1062,7 @@ class TextExtraction {
     this.#sink?.enqueue({ ...chunk, items: laidOut }, laidOut.length);
   }
 
-  #layoutItems(items, getMetrics) {
-    const result = [];
+  #layoutItems(items, getMetrics, result = []) {
     for (const entry of items) {
       const { run } = entry;
       if (!run) {
@@ -998,21 +1102,30 @@ class TextExtraction {
     const getFontMetrics = font =>
       metrics.getOrInsertComputed(font, computeMetrics);
     const getMetrics = name => getFontMetrics(this.#fonts.get(name));
-    for (const chunk of this.#chunks) {
-      chunk.items = this.#layoutItems(chunk.items, getMetrics);
-    }
+    const items = [];
+    const chunkEnds = this.#chunks.map(chunk => {
+      this.#layoutItems(chunk.items, getMetrics, items);
+      return items.length;
+    });
+    compactSpaces(items, getMetrics);
+
     const textLayerFonts = new Map();
     const build = font => fonts.build(font, getFontMetrics(font));
-    for (const chunk of this.#chunks) {
-      for (const [name, style] of Object.entries(chunk.styles)) {
+    let start = 0;
+    for (let i = 0; i < this.#chunks.length; i++) {
+      const chunk = this.#chunks[i];
+      for (const name of Object.keys(chunk.styles)) {
         const textLayerFont = textLayerFonts.getOrInsertComputed(
           this.#fonts.get(name),
           build
         );
         if (textLayerFont) {
-          style.textLayerFont = textLayerFont;
+          chunk.styles[name].textLayerFont = textLayerFont;
         }
       }
+      const end = chunkEnds[i];
+      chunk.items = items.slice(start, end).filter(Boolean);
+      start = end;
       this.#sink.enqueue(chunk, chunk.items.length);
     }
   }

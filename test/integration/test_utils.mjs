@@ -313,22 +313,22 @@ function getThumbnailSelector(pageNumber) {
 }
 
 async function getSpanRectFromText(page, pageNumber, text) {
-  await page.waitForSelector(
-    `.page[data-page-number="${pageNumber}"] > .textLayer .endOfContent`
-  );
+  const layer = `.page[data-page-number="${pageNumber}"] > .textLayer`;
+  await page.waitForSelector(`${layer} .endOfContent`);
   return page.evaluate(
-    (number, content) => {
-      for (const el of document.querySelectorAll(
-        `.page[data-page-number="${number}"] > .textLayer span:not(:has(> span))`
-      )) {
-        if (el.textContent === content) {
-          const { x, y, width, height } = el.getBoundingClientRect();
-          return { x, y, width, height };
-        }
+    (selector, content) => {
+      const spans = [...document.querySelectorAll(selector)];
+      // A span can also contain the spaces around its text.
+      const span =
+        spans.find(el => el.textContent === content) ??
+        spans.find(el => el.textContent.trim() === content);
+      if (!span) {
+        return null;
       }
-      return null;
+      const { x, y, width, height } = span.getBoundingClientRect();
+      return { x, y, width, height };
     },
-    pageNumber,
+    `${layer} span:not(:has(> span))`,
     text
   );
 }
