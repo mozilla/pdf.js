@@ -507,6 +507,8 @@ async function incrementalUpdate({
   acroFormRef = null,
   acroForm = null,
   xfaData = null,
+  xfaForm = null,
+  xfaFormRef = null,
   useXrefStream = false,
 }) {
   await updateAcroform({
@@ -526,6 +528,13 @@ async function incrementalUpdate({
       xfaDatasetsRef,
       changes,
       xref,
+    });
+  }
+
+  if (xfaForm && xfaFormRef) {
+    const bytes = new TextEncoder().encode(xfaForm);
+    changes.put(xfaFormRef, {
+      data: new Stream(bytes, 0, bytes.length, new Dict(xref)),
     });
   }
 

@@ -1842,6 +1842,15 @@
     "type": "eq"
   },
   {
+    "id": "xfa_issue19561",
+    "file": "pdfs/xfa_issue19561.pdf",
+    "md5": "9522bd7ecf18b47da3feb6ee586f255b",
+    "link": true,
+    "rounds": 1,
+    "enableXfa": true,
+    "type": "eq"
+  },
+  {
     "id": "xfa_issue14315",
     "file": "pdfs/xfa_issue14315.pdf",
     "md5": "e239710875f9dea72fd94c20672a29e1",

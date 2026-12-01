@@ -188,7 +188,7 @@ class XMLParserBase {
               this.onError(XMLParserErrorCode.UnterminatedElement);
               return;
             }
-            this.onEndElement(s.substring(j, q));
+            this.onEndElement(s.substring(j, q), i, q + 1);
             j = q + 1;
             break;
           case "?":
@@ -264,8 +264,14 @@ class XMLParserBase {
               this.onError(XMLParserErrorCode.UnterminatedElement);
               return;
             }
-            this.onBeginElement(content.name, content.attributes, isClosed);
             j += content.parsed + (isClosed ? 2 : 1);
+            this.onBeginElement(
+              content.name,
+              content.attributes,
+              isClosed,
+              i,
+              j
+            );
             break;
         }
       } else {
@@ -488,11 +494,11 @@ class SimpleXMLParser extends XMLParserBase {
       node.attributes = attributes;
     }
     this._currentFragment.push(node);
-    if (isEmpty) {
-      return;
+    if (!isEmpty) {
+      this._stack.push(this._currentFragment);
+      this._currentFragment = node.childNodes;
     }
-    this._stack.push(this._currentFragment);
-    this._currentFragment = node.childNodes;
+    return node;
   }
 
   onEndElement(name) {

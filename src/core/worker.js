@@ -994,12 +994,13 @@ class WorkerMessageHandler {
           })
         : acroForm;
 
-      let xfaData = null;
+      let xfaData = null,
+        xfaForm = null;
       if (isPureXfa) {
-        xfaData = refs[0];
-        if (!xfaData) {
+        if (!refs[0]) {
           return stream.bytes;
         }
+        ({ datasets: xfaData, form: xfaForm } = refs[0]);
       } else if (changes.size === 0) {
         return stream.bytes;
       }
@@ -1014,13 +1015,16 @@ class WorkerMessageHandler {
         changes.values().some(ref => ref.needAppearances);
 
       const xfa = (hasAcroForm && keptAcroForm.get("XFA")) || null;
-      let xfaDatasetsRef = null;
+      let xfaDatasetsRef = null,
+        xfaFormRef = null;
       let hasXfaDatasetsEntry = false;
       if (Array.isArray(xfa)) {
         for (let i = 0, ii = xfa.length; i < ii; i += 2) {
           if (xfa[i] === "datasets") {
             xfaDatasetsRef = xfa[i + 1];
             hasXfaDatasetsEntry = true;
+          } else if (xfa[i] === "form") {
+            xfaFormRef = xfa[i + 1];
           }
         }
         if (xfaDatasetsRef === null) {
@@ -1068,6 +1072,8 @@ class WorkerMessageHandler {
         acroFormRef,
         acroForm: keptAcroForm,
         xfaData,
+        xfaForm,
+        xfaFormRef,
         // Preserve the XRef table/stream format.
         useXrefStream: isDict(xref.topDict, "XRef"),
       }).finally(() => {

@@ -17,6 +17,7 @@ import { $globalData, $toPages } from "./symbol_utils.js";
 import { Binder } from "./bind.js";
 import { DataHandler } from "./data.js";
 import { FontFinder } from "./fonts.js";
+import { FormState } from "./form_state.js";
 import { stripQuotes } from "./utils.js";
 import { warn } from "../../shared/util.js";
 import { XFAParser } from "./parser.js";
@@ -115,12 +116,36 @@ class XFAFactory {
     return pages;
   }
 
-  serializeData(storage) {
-    return this.dataHandler.serialize(storage);
+  async restoreFormState(data) {
+    if (this.form) {
+      try {
+        this.formState = await FormState.restore(data, this.form);
+      } catch (e) {
+        warn(`XFA - cannot restore saved form values: ${e}`);
+      }
+    }
+  }
+
+  async serializeData(storage) {
+    const datasets = this.dataHandler.serialize(storage);
+    return {
+      datasets,
+      form: this.formState
+        ? await this.formState.serialize(datasets, storage)
+        : null,
+    };
   }
 
   static _createDocument(data) {
-    return !data.get("/xdp:xdp") ? data.get("xdp:xdp") : data.values().join("");
+    if (!data.get("/xdp:xdp")) {
+      return data.get("xdp:xdp");
+    }
+    // Parse saved values separately after binding the template and datasets.
+    return data
+      .entries()
+      .filter(([name]) => name !== "form")
+      .map(([, xml]) => xml)
+      .join("");
   }
 }
 

@@ -1272,6 +1272,7 @@ class PDFDocument {
         "xdp:xdp",
         "template",
         "datasets",
+        "form",
         "config",
         "connectionSet",
         "localeSet",
@@ -1346,6 +1347,9 @@ class PDFDocument {
         data.set(key, stringToUTF8String(stream.getString()));
       } catch {
         warn("XFA - Invalid utf-8 string.");
+        if (key === "form") {
+          continue;
+        }
         return null;
       }
     }
@@ -1373,6 +1377,12 @@ class PDFDocument {
         /* webpackChunkName: "xfa" */ "./xfa/factory.js"
       );
       this.xfaFactory = new XFAFactory(data);
+      if (data.has("form")) {
+        const permissions = this.xref.getCatalogObj().get("Perms");
+        if (!(permissions instanceof Dict && permissions.has("DocMDP"))) {
+          await this.xfaFactory.restoreFormState(data);
+        }
+      }
     }
   }
 
