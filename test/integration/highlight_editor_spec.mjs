@@ -1581,6 +1581,57 @@ describe("Highlight Editor", () => {
     });
   });
 
+  describe("Floating highlight button when the page is redrawn", () => {
+    let pages;
+
+    beforeEach(async () => {
+      pages = await loadAndWait("tracemonkey.pdf", ".annotationEditorLayer");
+    });
+
+    afterEach(async () => {
+      await closePages(pages);
+    });
+
+    it("must check that the floating toolbar isn't removed when the page is redrawn", async () => {
+      await Promise.all(
+        pages.map(async ([browserName, page]) => {
+          // Show the floating toolbar by selecting some text.
+          const { x, y, width, height } = await getSpanRectFromText(
+            page,
+            1,
+            "Abstract"
+          );
+          await page.mouse.click(x + width / 2, y + height / 2, {
+            count: 2,
+            delay: 100,
+          });
+          await page.waitForSelector(".editToolbar", { visible: true });
+
+          // Redraw the page the same way as when the window is moved to a
+          // screen with a different pixel ratio.
+          await page.evaluate(() => {
+            window.PDFViewerApplication.pdfViewer.getPageView(0).reset({
+              keepAnnotationLayer: true,
+              keepAnnotationEditorLayer: true,
+              keepXfaLayer: true,
+              keepTextLayer: true,
+              keepCanvasWrapper: true,
+            });
+          });
+
+          // The toolbar must still be present and visible.
+          const toolbar = await page.waitForSelector(".editToolbar", {
+            visible: true,
+          });
+          const onPage = await toolbar.evaluate(el =>
+            el.parentElement.classList.contains("page")
+          );
+          expect(onPage).withContext(`In ${browserName}`).toBeTrue();
+        })
+      );
+    });
+  });
+
   describe("Text layer must have the focus before highlights", () => {
     let pages;
 
