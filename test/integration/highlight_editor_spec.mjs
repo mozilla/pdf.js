@@ -42,6 +42,7 @@ import {
   unselectEditor,
   waitAndClick,
   waitForAnnotationModeChanged,
+  waitForPageRendered,
   waitForPointerUp,
   waitForSelectedEditor,
   waitForSerialized,
@@ -1471,10 +1472,9 @@ describe("Highlight Editor", () => {
             delay: 100,
           });
 
-          const toolbar = await page.waitForSelector(
-            ".textLayer .editToolbar",
-            { visible: true }
-          );
+          const toolbar = await page.waitForSelector(".editToolbar", {
+            visible: true,
+          });
           const {
             left,
             height: actualHeight,
@@ -1494,6 +1494,88 @@ describe("Highlight Editor", () => {
           // In RTL, the left edge of the toolbar is aligned on the left edge
           // of the selection (bug 2060032).
           expect(left).withContext(`In ${browserName}`).toBeCloseTo(x, 0);
+        })
+      );
+    });
+  });
+
+  describe("Floating highlight button after the page has been rotated", () => {
+    let pages;
+
+    beforeEach(async () => {
+      pages = await loadAndWait("tracemonkey.pdf", ".annotationEditorLayer");
+    });
+
+    afterEach(async () => {
+      await closePages(pages);
+    });
+
+    it("must check that the floating toolbar follows the page rotation", async () => {
+      await Promise.all(
+        pages.map(async ([browserName, page]) => {
+          // Wait for the re-render, otherwise the text layer is still being
+          // rebuilt when we read the span position below and we'd get a stale
+          // (zero) rectangle.
+          const handle = await waitForPageRendered(page, 1);
+          await page.evaluate(() => {
+            window.PDFViewerApplication.rotatePages(90);
+          });
+          await page.waitForSelector(
+            ".annotationEditorLayer[data-main-rotation='90']"
+          );
+          await awaitPromise(handle);
+
+          const { x, y, width, height } = await getSpanRectFromText(
+            page,
+            1,
+            "Abstract"
+          );
+          await page.mouse.click(x + width / 2, y + height / 2, {
+            count: 2,
+            delay: 100,
+          });
+
+          const toolbar = await page.waitForSelector(".editToolbar", {
+            visible: true,
+          });
+
+          const { transform, transformOrigin, parentIsPage } =
+            await toolbar.evaluate(el => ({
+              transform: el.style.transform,
+              transformOrigin: el.style.transformOrigin,
+              parentIsPage: el.parentElement.classList.contains("page"),
+            }));
+
+          expect(parentIsPage).withContext(`In ${browserName}`).toBeTrue();
+          expect(transform)
+            .withContext(`In ${browserName}`)
+            .toContain("rotate(90deg)");
+          expect(transform)
+            .withContext(`In ${browserName}`)
+            .toContain("translateY(var(--editor-toolbar-vert-offset))");
+          // In LTR the toolbar is anchored on its top-right corner (the
+          // browser normalizes the "100% 0" we set to e.g. "100% 0px").
+          expect(transformOrigin.startsWith("100%"))
+            .withContext(`In ${browserName}: ${transformOrigin}`)
+            .toBeTrue();
+
+          // The toolbar must stay next to the selected text.
+          const toolbarRect = await toolbar.evaluate(el => {
+            const { left, top, right, bottom } = el.getBoundingClientRect();
+            return { left, top, right, bottom };
+          });
+          const closeToSelection =
+            toolbarRect.right >= x - 60 &&
+            toolbarRect.left <= x + width + 60 &&
+            toolbarRect.bottom >= y - 60 &&
+            toolbarRect.top <= y + height + 60;
+          expect(closeToSelection)
+            .withContext(
+              `In ${browserName}: toolbar ${JSON.stringify(
+                toolbarRect
+              )} vs selection ${JSON.stringify({ x, y, width, height })}`
+            )
+            .toBeTrue();
         })
       );
     });
