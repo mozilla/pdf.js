@@ -772,6 +772,18 @@ function layoutRun({ run, item: fullItem, text, unmirrored }, font, items) {
   }
 
   function emit(first, end, spacing, advance) {
+    if (spacing && first < end && Math.abs(spacing.letterSpacing) > tolerance) {
+      // Browsers apply letter spacing after the visually last glyph. Give
+      // it its own span. The fit already checked every origin in the prefix.
+      spacing.fixedSpaces?.delete(end);
+      emitItem(first, end - 1, spacing);
+      emitItem(end, end, spacing);
+      return;
+    }
+    emitItem(first, end, spacing, advance);
+  }
+
+  function emitItem(first, end, spacing, advance) {
     const item =
       first === 0 && end === last
         ? fullItem
@@ -784,9 +796,10 @@ function layoutRun({ run, item: fullItem, text, unmirrored }, font, items) {
           );
     if (spacing) {
       const { letterSpacing, spaceWidth, fixedSpaces } = spacing;
-      item.letterSpacing = letterSpacing / 1000;
-      item.wordSpacing = (spaceWidth - font.spaceAdvance) / 1000;
-      if (fixedSpaces?.size) {
+      const single = first === end;
+      item.letterSpacing = single ? 0 : letterSpacing / 1000;
+      item.wordSpacing = single ? 0 : (spaceWidth - font.spaceAdvance) / 1000;
+      if (!single && fixedSpaces?.size) {
         for (const { char, advance: width } of fixedSpaces.values()) {
           font.advances.set(char.charCodeAt(0), width);
         }

@@ -480,6 +480,68 @@ describe("textLayer", function () {
     });
   });
 
+  async function expectTrailingGlyph(glyphName, unicode, charSpacing) {
+    const data = buildTextPdf(
+      `BT /F1 20 Tf ${charSpacing} Tc 40 180 Td <80808080> Tj ET`,
+      "/FirstChar 128 /LastChar 128 /Widths [900] " +
+        "/Encoding << /BaseEncoding /WinAnsiEncoding " +
+        `/Differences [128 /${glyphName}] >>`
+    );
+    const loadingTask = getDocument({ data });
+    const container = createTextLayerContainer();
+    let textLayer;
+    try {
+      const page = await (await loadingTask.promise).getPage(1);
+      textLayer = new TextLayer({
+        textContentSource: page.streamTextContent(),
+        container,
+        viewport: page.getViewport({ scale: 1 }),
+      });
+      await textLayer.render();
+
+      const { textDivs } = textLayer;
+      expect(textDivs.length).toBe(2);
+      const origin = container.getBoundingClientRect().left;
+      const range = document.createRange();
+      function getRect(text) {
+        range.selectNodeContents(
+          textDivs.find(span => span.textContent === text)
+        );
+        return range.getBoundingClientRect();
+      }
+
+      const head = getRect(unicode.repeat(3));
+      const tail = getRect(unicode);
+      const tailStart = 40 + 3 * (18 + charSpacing);
+      expect(Math.abs(head.left - origin - 40)).toBeLessThan(1);
+      expect(head.right - origin).toBeLessThan(
+        tailStart + Math.abs(charSpacing)
+      );
+      expect(Math.abs(tail.left - origin - tailStart)).toBeLessThan(1);
+      expect(Math.abs(tail.width - 18)).toBeLessThan(1);
+    } finally {
+      textLayer?.cancel();
+      container.remove();
+      await loadingTask.destroy();
+    }
+  }
+
+  it("fits the last glyph with positive letter spacing", async function () {
+    await expectTrailingGlyph("A", "A", 7);
+  });
+
+  it("fits the last glyph with negative letter spacing", async function () {
+    await expectTrailingGlyph("A", "A", -7);
+  });
+
+  it("fits the visually last RTL glyph with positive letter spacing", async function () {
+    await expectTrailingGlyph("afii57664", "א", 7);
+  });
+
+  it("fits the visually last RTL glyph with negative letter spacing", async function () {
+    await expectTrailingGlyph("afii57664", "א", -7);
+  });
+
   it("positions glyphs with kerning, letter spacing and uneven word spacing", async function () {
     const content =
       "BT /F1 20.00100012 Tf 10 150 Td 1 Tc 3 Tw [(A) 80 (VA) 80 (VA) 80 (V B)] TJ " +
@@ -503,14 +565,16 @@ describe("textLayer", function () {
       );
       expect(
         textContentItemsStr.map(str => str.replaceAll(/\s/gu, " "))
-      ).toEqual(["AVAVAV B", "A B A B", "AB CD"]);
+      ).toEqual(["AVAVAV ", "B", "A B A B", "AB CD"]);
       expect(container.classList.contains("textLayerFonts")).toBeTrue();
       const fittedStyle = getComputedStyle(textDivs[0]);
       expect(fittedStyle.transform).toBe("none");
       expect(getTextMatrix(textDivs.at(-1)).a).toBeCloseTo(0.8, 6);
 
+      // The letter-spaced line ends with its last glyph alone.
       const expectedX = [
-        [10, 22.74, 37.08, 49.82, 64.16, 76.9, 100.8],
+        [10, 22.74, 37.08, 49.82, 64.16, 76.9],
+        [100.8],
         [10, 30.34, 50.68, 75.02],
         [10, 20.673, 35.795, 47.348],
       ];

@@ -5521,7 +5521,9 @@ page 1 / 3`);
           items.map(({ str, letterSpacing }) => [str, letterSpacing])
         ).toEqual([
           ["Lorem ipsum dolor sit ", 0],
-          ["amet consectetur", jasmine.any(Number)],
+          ["amet consectetu", jasmine.any(Number)],
+          // The browsers would also space the last glyph.
+          ["r", 0],
         ]);
         expect(items[1].letterSpacing).toBeCloseTo(0.1, 3);
       });
