@@ -8,6 +8,7 @@ services:
         - "${PORT}:80"
       volumes:
         - .:/srv/pdf.js
+        - ../pageturn-pdf.js:/srv/pageturn-pdf.js
         - ./docker/apache2-vhost.conf:/etc/apache2/sites-available/000-default.conf
         - ./docker/apache2-cors.conf:/etc/apache2/conf-enabled/allow-cors.conf
       mem_limit: 80M

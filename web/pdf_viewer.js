@@ -1930,6 +1930,7 @@ class PDFViewer {
    * @type {number} One of the values in {SpreadMode}.
    */
   get spreadMode() {
+    alert(this._spreadMode);
     return this._spreadMode;
   }
 
