@@ -28,6 +28,8 @@ const MIN_KERNING_SHARE = 0.8;
 const MAX_KERNING_VALUES_PER_PAIR = 8;
 // A single small negative adjustment can be kerning in a sparsely used font.
 const MAX_SINGLE_KERNING = 200;
+// Scale the ligature as a whole if kerning would squeeze one character too far.
+const MAX_LIGATURE_KERNING_SHARE = 0.5;
 
 // The advances are in 1/1000 em.
 const DEFAULT_ASCENT = 0.8;
@@ -320,22 +322,30 @@ function getKerning({ kerning, ligatures }, advances) {
   const ligaturePairs = new Set();
   for (const [unicode, counts] of ligatures) {
     const codePoints = getAdvanceCodePoints(unicode);
-    if (codePoints.some(isRtlCodePoint)) {
+    if (codePoints.length < 2 || codePoints.some(isRtlCodePoint)) {
       continue;
     }
-    const width = codePoints.reduce(
-      (sum, codePoint) => sum + advances.get(codePoint),
-      0
-    );
-    for (let i = 1; i < codePoints.length; i++) {
-      const key = getKerningKey(codePoints[i - 1], codePoints[i]);
-      const observed = kerning.get(key);
-      if (observed && samples.get(key) === observed) {
-        samples.set(key, new Map(observed));
+    const pairCount = codePoints.length - 1;
+    let width = advances.get(codePoints[pairCount]);
+    let minAdvance = Infinity;
+    for (let i = 0; i < pairCount; i++) {
+      const advance = advances.get(codePoints[i]);
+      width += advance;
+      minAdvance = Math.min(minAdvance, advance);
+    }
+    const minValue = -MAX_LIGATURE_KERNING_SHARE * minAdvance;
+    for (const [advance, frequency] of counts) {
+      const value = (advance - width) / pairCount;
+      if (!(value >= minValue)) {
+        continue;
       }
-      ligaturePairs.add(key);
-      for (const [advance, frequency] of counts) {
-        const value = (advance - width) / (codePoints.length - 1);
+      for (let i = 0; i < pairCount; i++) {
+        const key = getKerningKey(codePoints[i], codePoints[i + 1]);
+        const observed = kerning.get(key);
+        if (observed && samples.get(key) === observed) {
+          samples.set(key, new Map(observed));
+        }
+        ligaturePairs.add(key);
         addKerningSample(samples, key, value, frequency);
       }
     }

@@ -652,13 +652,9 @@ function measureGlyphGaps(glyphs, font, tolerance) {
     ) {
       return false;
     }
-    // A PDF font may draw the same character with two different widths.
-    // Letter spacing can fit the next origin but cannot size the glyph itself.
-    if (
-      codePoints.length === 1 &&
-      width > 0 &&
-      Math.abs(width - glyph.advance) > tolerance
-    ) {
+    // Letter spacing can fit the next origin but cannot resize a PDF glyph
+    // whose advance differs from that of the generated font.
+    if (width > 0 && Math.abs(width - glyph.advance) > tolerance) {
       glyph.textLayerAdvance = width / 1000;
     }
     if (previous) {

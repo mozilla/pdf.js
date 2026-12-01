@@ -25,6 +25,7 @@ import { decodeBrotli } from "../../src/core/wasm_loader.js";
 import { DOMBinaryDataFactory } from "../../src/display/binary_data_factory.js";
 import { fetchData as fetchDataDOM } from "../../src/display/dom_utils.js";
 import { ImageResizer } from "../../src/core/image_resizer.js";
+import { stringToUTF16HexString } from "../../src/core/string_utils.js";
 
 const TEST_PDFS_PATH = isNodeJS ? "./test/pdfs/" : "../pdfs/";
 
@@ -116,17 +117,54 @@ function buildTextPdf(content, fontEntries = "/Encoding /WinAnsiEncoding") {
   ]);
 }
 
-function buildVerticalTextPdf(content) {
+function buildType0TextPdf(
+  content,
+  { encoding, ordering, supplement = 0, metrics, toUnicode }
+) {
   return buildPdfWithFont(content, [
-    "5 0 obj\n<< /Type /Font /Subtype /Type0 /BaseFont /VerticalTest " +
-      "/Encoding /UniJIS-UTF16-V /DescendantFonts [6 0 R] >>\nendobj\n",
-    "6 0 obj\n<< /Type /Font /Subtype /CIDFontType0 /BaseFont /VerticalTest " +
-      "/CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 6 >> " +
-      "/FontDescriptor 7 0 R /DW2 [880 -900] >>\nendobj\n",
-    "7 0 obj\n<< /Type /FontDescriptor /FontName /VerticalTest /Flags 4 " +
+    "5 0 obj\n<< /Type /Font /Subtype /Type0 /BaseFont /TestFont " +
+      `/Encoding /${encoding} /DescendantFonts [6 0 R] ` +
+      (toUnicode ? "/ToUnicode 8 0 R " : "") +
+      ">>\nendobj\n",
+    "6 0 obj\n<< /Type /Font /Subtype /CIDFontType0 /BaseFont /TestFont " +
+      `/CIDSystemInfo << /Registry (Adobe) /Ordering (${ordering}) /Supplement ${supplement} >> ` +
+      `/FontDescriptor 7 0 R ${metrics} >>\nendobj\n`,
+    "7 0 obj\n<< /Type /FontDescriptor /FontName /TestFont /Flags 4 " +
       "/FontBBox [0 -120 1000 880] /ItalicAngle 0 /Ascent 880 /Descent -120 " +
       "/CapHeight 700 /StemV 80 >>\nendobj\n",
+    ...(toUnicode
+      ? [
+          `8 0 obj\n<< /Length ${toUnicode.length} >>\nstream\n${toUnicode}\nendstream\nendobj\n`,
+        ]
+      : []),
   ]);
+}
+
+function buildVerticalTextPdf(content) {
+  return buildType0TextPdf(content, {
+    encoding: "UniJIS-UTF16-V",
+    ordering: "Japan1",
+    supplement: 6,
+    metrics: "/DW2 [880 -900]",
+  });
+}
+
+// CIDs 1, 2, ... map to the given strings and default to a 0.9 em advance.
+function buildIdentityTextPdf(content, unicodes) {
+  const mappings = unicodes
+    .map(
+      (unicode, i) =>
+        `<${(i + 1).toString(16).padStart(4, "0")}> <${stringToUTF16HexString(unicode)}>`
+    )
+    .join(" ");
+  return buildType0TextPdf(content, {
+    encoding: "Identity-H",
+    ordering: "Identity",
+    metrics: "/DW 900",
+    toUnicode:
+      "begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange " +
+      `${unicodes.length} beginbfchar ${mappings} endbfchar endcmap`,
+  });
 }
 
 // Builds a PDF sound object's stream dictionary (ISO 32000-1, 12.5.6.16). Pass
@@ -372,6 +410,7 @@ export {
   assemblePdf,
   BoundedXRefMock,
   buildGetDocumentParams,
+  buildIdentityTextPdf,
   buildTextPdf,
   buildVerticalTextPdf,
   CMAP_URL,

@@ -14,7 +14,11 @@
  */
 
 import { AbortException, isNodeJS } from "../../src/shared/util.js";
-import { buildGetDocumentParams, buildTextPdf } from "./test_utils.js";
+import {
+  buildGetDocumentParams,
+  buildIdentityTextPdf,
+  buildTextPdf,
+} from "./test_utils.js";
 import { DEFAULT_FONT_SIZE, TextLayer } from "../../src/display/text_layer.js";
 import { buildTextLayerFont } from "../../src/core/text_layer_font.js";
 import { getDocument } from "../../src/display/api.js";
@@ -537,6 +541,94 @@ describe("textLayer", function () {
       container.remove();
       await loadingTask.destroy();
     }
+  });
+
+  describe("fitted glyph layout", function () {
+    let loadingTask, container, textLayer;
+
+    async function renderTextLayer(params, { textOptions, mapItems } = {}) {
+      loadingTask = getDocument(params);
+      const page = await (await loadingTask.promise).getPage(1);
+      const textContent = await page.getTextContent(textOptions);
+      if (mapItems) {
+        textContent.items = mapItems(textContent.items);
+      }
+      container = createTextLayerContainer();
+      textLayer = new TextLayer({
+        textContentSource: textContent,
+        container,
+        viewport: page.getViewport({ scale: 1 }),
+      });
+      await textLayer.render();
+    }
+
+    afterEach(async function () {
+      textLayer?.cancel();
+      container?.remove();
+      await loadingTask?.destroy();
+      textLayer = container = loadingTask = null;
+    });
+
+    function getSpanRect(span) {
+      const range = document.createRange();
+      range.selectNodeContents(span);
+      return range.getBoundingClientRect();
+    }
+
+    function getGlyphRects(span) {
+      const range = document.createRange();
+      const node = span.firstChild;
+      let offset = 0;
+      return Array.from(node.data, char => {
+        range.setStart(node, offset);
+        offset += char.length;
+        range.setEnd(node, offset);
+        return range.getBoundingClientRect();
+      });
+    }
+
+    function expectPosition(actual, expected) {
+      expect(Math.abs(actual - expected)).toBeLessThan(1);
+    }
+
+    async function expectLigatureLayout(adjacent) {
+      // The "12" glyph and each individual digit advance by 18 px.
+      const content =
+        "BT /F1 20 Tf 20 180 Td <0001> Tj ET " +
+        "BT /F1 20 Tf 20 120 Td " +
+        (adjacent ? "<00020003> Tj ET" : "<0002> Tj 0 -60 Td <0003> Tj ET");
+      await renderTextLayer({
+        data: buildIdentityTextPdf(content, ["12", "1", "2"]),
+      });
+
+      const { textDivs, textContentItemsStr } = textLayer;
+      expect(textContentItemsStr).toEqual(
+        adjacent ? ["12", "12"] : ["12", "1", "2"]
+      );
+      const origin = container.getBoundingClientRect().left;
+      const [ligature, digits] = textDivs;
+      if (adjacent) {
+        const ligatureRect = getSpanRect(ligature);
+        const digitsRect = getSpanRect(digits);
+        expectPosition(ligatureRect.left - origin, 20);
+        expectPosition(digitsRect.left - origin, 20);
+        expectPosition(ligatureRect.width, 18);
+        expectPosition(digitsRect.width, 36);
+      } else {
+        for (const [i, rect] of getGlyphRects(ligature).entries()) {
+          expectPosition(rect.left - origin, 20 + i * 9);
+          expectPosition(rect.width, 9);
+        }
+      }
+    }
+
+    it("fits a ligature when the same characters also occur as a pair", async function () {
+      await expectLigatureLayout(true);
+    });
+
+    it("scales a narrow ligature as a whole when its characters occur separately", async function () {
+      await expectLigatureLayout(false);
+    });
   });
 
   it("measures the text with the correct font after computing the ascent", async function () {
