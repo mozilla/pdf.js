@@ -5205,7 +5205,7 @@ describe("api", function () {
     it("gets text content", async function () {
       const { items, styles, lang } = await page.getTextContent();
 
-      expect(items.length).toEqual(12);
+      expect(items.length).toEqual(8);
       expect(Object.keys(styles).length).toEqual(5);
       expect(lang).toEqual("en");
 
@@ -5239,10 +5239,10 @@ page 1 / 3`);
         transform: new Float32Array([18, 0, 0, 18, 441.81, 708.45]),
         width: jasmine.any(Number),
         hasEOL: false,
-        textLayerAdvance: jasmine.any(Number),
+        letterSpacing: 0,
+        wordSpacing: 0,
       });
       expect(items[0].width).toBeCloseTo(77.49, 4);
-      expect(items[0].textLayerAdvance * 18).toBeCloseTo(77.49, 2);
       expect(styles[fontName]).toEqual({
         fontFamily: "serif",
         ascent: 0.683,
@@ -5309,7 +5309,7 @@ page 1 / 3`);
       const { items, styles } = await pdfPage.getTextContent({
         enableNormalization: false,
       });
-      const item = items.find(({ str }) => str === "identi\ufb01es");
+      const item = items.find(({ str }) => str === "identi\ufb01es ");
       const { textLayerFont } = styles[item.fontName];
       expect(textLayerFont.name).toMatch(/^g_d\d+_tf\d+$/);
       expect(textLayerFont.ascent).toBeGreaterThan(0.5);
@@ -5321,7 +5321,10 @@ page 1 / 3`);
         advance += font.getAdvance(char.codePointAt(0));
       }
       const fontSize = Math.hypot(item.transform[2], item.transform[3]);
-      expect((advance * fontSize) / 1000).toBeCloseTo(item.width, 0);
+      expect((advance / 1000 + item.wordSpacing) * fontSize).toBeCloseTo(
+        item.width,
+        0
+      );
 
       await loadingTask.destroy();
     });
@@ -5338,6 +5341,7 @@ page 1 / 3`);
       const item = items[index + 1];
       expect(item.str).toMatch(/^\u0131ve implementation, inner loops/);
       expect(item.transform[4]).toBeCloseTo(69.6272, 4);
+      expect(item.letterSpacing).toBeDefined();
       expect(items[index].hasEOL).toBeFalse();
 
       await loadingTask.destroy();
@@ -5361,18 +5365,59 @@ page 1 / 3`);
 
       function fontEncoding(glyphs) {
         const firstChar = 128;
-        const names = Object.keys(glyphs);
+        const names = glyphs.map(glyph => glyph[0]);
+        const widths = glyphs.map(glyph => glyph[1]);
         return (
           `/FirstChar ${firstChar} /LastChar ${firstChar + names.length - 1} ` +
-          `/Widths [${Object.values(glyphs).join(" ")}] /Encoding << /BaseEncoding /WinAnsiEncoding ` +
+          `/Widths [${widths.join(" ")}] /Encoding << /BaseEncoding /WinAnsiEncoding ` +
           `/Differences [${firstChar} /${names.join(" /")}] >>`
         );
       }
 
+      function expectSpaceWidths(item, styles, widths) {
+        const { data, advanceScale } = styles[item.fontName].textLayerFont;
+        const font = new FontTestData(data);
+        const rendered = item.textLayerStr ?? item.str;
+        expect(rendered.replaceAll(/\s/gu, " ")).toBe(item.str);
+        const spaces = rendered.match(/\s/gu) ?? [];
+        expect(spaces.length).toBe(widths.length);
+        for (let i = 0; i < spaces.length; i++) {
+          const char = spaces[i];
+          const advance = font.getAdvance(char.codePointAt(0)) * advanceScale;
+          const spacing = char === " " ? item.wordSpacing * 1000 : 0;
+          expect(Math.abs(advance + spacing - widths[i])).toBeLessThan(3);
+        }
+      }
+
+      it("fits alternate glyph widths for the same Unicode character", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td <808180818081> Tj 0 -30 Td <8283> Tj ET",
+          fontEncoding([
+            ["A", 500],
+            ["B", 550],
+            ["A", 600],
+            ["B", 450],
+          ])
+        );
+
+        const { items } = await pdfPage.getTextContent();
+        expect(items.map(item => item.str)).toEqual(["ABABAB", "A", "B"]);
+        const a = items[1],
+          b = items[2];
+        expect(a.width).toBeCloseTo(12);
+        expect(b.width).toBeCloseTo(9);
+        expect(a.textLayerAdvance).toBeCloseTo(0.5, 3);
+        expect(b.textLayerAdvance).toBeCloseTo(0.55, 3);
+      });
+
       it("kerns across a combining mark in the text layer", async function () {
         const pdfPage = await loadTextPage(
           "BT /F1 20 Tf 10 150 Td [(\\200\\201) 100 (\\202)] TJ ET",
-          fontEncoding({ A: 667, acutecomb: 0, V: 667 })
+          fontEncoding([
+            ["A", 667],
+            ["acutecomb", 0],
+            ["V", 667],
+          ])
         );
 
         const { items, styles } = await pdfPage.getTextContent({
@@ -5383,6 +5428,7 @@ page 1 / 3`);
         const [item] = items;
         expect(item.str).toEqual("A\u0301V");
         expect(item.width).toBeCloseTo(24.68, 2);
+        expect(item.letterSpacing).toBe(0);
         const font = new FontTestData(styles[item.fontName].textLayerFont.data);
         font.expectKerningPairs([["A", "V", -100]]);
       });
@@ -5391,19 +5437,44 @@ page 1 / 3`);
         const pdfPage = await loadTextPage(
           "BT /F1 20 Tf 10 150 Td [(\\200) 100 (\\201\\200)] TJ " +
             "0 -40 Td [(\\200) 100 (\\201)] TJ ET",
-          fontEncoding({ afii57664: 500, afii57665: 500 })
+          fontEncoding([
+            ["afii57664", 500],
+            ["afii57665", 500],
+          ])
         );
 
         const { items, styles } = await pdfPage.getTextContent();
 
-        expect(items.map(({ str, dir }) => [str, dir])).toEqual([
-          ["\u05d0\u05d1\u05d0", "rtl"],
-          ["\u05d1\u05d0", "rtl"],
+        expect(
+          items.map(({ str, dir, letterSpacing }) => [str, dir, letterSpacing])
+        ).toEqual([
+          ["\u05d0\u05d1\u05d0", "rtl", 0],
+          ["\u05d1\u05d0", "rtl", 0],
         ]);
         const font = new FontTestData(
           styles[items[0].fontName].textLayerFont.data
         );
         font.expectKerningPairs([["\u05d0", "\u05d1", -100]]);
+      });
+
+      it("fits a trailing space without changing existing word gaps", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td [(A) -900 (B)] TJ " +
+            "0 -30 Td [(A) -250 (B) -900 (C)] TJ ET"
+        );
+
+        const { items, styles } = await pdfPage.getTextContent();
+        expect(items.map(item => item.str)).toEqual(["A ", "B", "A B ", "C"]);
+        function expectGapAt(i, widths) {
+          const { transform, width } = items[i];
+          expectSpaceWidths(items[i], styles, widths);
+          expect(transform[4] + width).toBeCloseTo(
+            items[i + 1].transform[4],
+            6
+          );
+        }
+        expectGapAt(0, [900]);
+        expectGapAt(2, [250, 900]);
       });
 
       it("gets text content, with the gaps as spaces in the fonts of the text layer", async function () {
@@ -5420,6 +5491,73 @@ page 1 / 3`);
         );
         expect(font.getAdvance(0x20)).toBeCloseTo(300, 0);
         expect(font.getAdvance(0x41)).toBeCloseTo(667, 0);
+      });
+
+      it("fits exceptional word gaps with fixed-width spaces in the text layer", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 10 Tf 10 150 Td [(A ) -75 (B C D E F G H)] TJ ET"
+        );
+
+        const { items, styles } = await pdfPage.getTextContent();
+
+        expect(items.map(item => item.str)).toEqual(["A B C D E F G H"]);
+        // Helvetica's 278-unit space has 75 extra units before B.
+        expectSpaceWidths(
+          items[0],
+          styles,
+          [353, 278, 278, 278, 278, 278, 278]
+        );
+      });
+
+      it("splits a span with two letter spacings at a word boundary", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 8 Tf 10 150 Td (Lorem ipsum dolor sit ) Tj " +
+            "0.8 Tc (amet consectetur) Tj ET"
+        );
+
+        const { items } = await pdfPage.getTextContent();
+
+        expect(
+          items.map(({ str, letterSpacing }) => [str, letterSpacing])
+        ).toEqual([
+          ["Lorem ipsum dolor sit ", 0],
+          ["amet consectetur", jasmine.any(Number)],
+        ]);
+        expect(items[1].letterSpacing).toBeCloseTo(0.1, 3);
+      });
+
+      it("splits at wide gaps a span whose glyphs cannot be measured", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 10 Tf 10 150 Td [(Cell \\200x) -3000 (Other cell)] TJ ET",
+          "/Encoding << /BaseEncoding /WinAnsiEncoding " +
+            "/Differences [128 /acutecomb] >>"
+        );
+
+        const { items } = await pdfPage.getTextContent();
+
+        expect(items.map(item => item.str)).toEqual([
+          "Cell ́x",
+          " ",
+          "Other cell",
+        ]);
+      });
+
+      it("measures a split RTL span which cannot be fitted in visual order", async function () {
+        const widths = [250, ...new Array(95).fill(0), 500, 500, 0];
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td [(\\200) 100 (\\201) -3000 (\\200 \\202\\201)] TJ ET",
+          `/FirstChar 32 /LastChar 130 /Widths [${widths.join(" ")}] ` +
+            "/Encoding << /BaseEncoding /WinAnsiEncoding " +
+            "/Differences [128 /afii57664 /afii57665 /afii57799] >>"
+        );
+
+        const { items } = await pdfPage.getTextContent();
+
+        const item = items.find(({ str }) => str === "בא");
+        expect(item.letterSpacing).toBeUndefined();
+        // The kerned pair is 900 units wide.
+        expect(item.width).toBeCloseTo(18, 2);
+        expect(item.textLayerAdvance * 20).toBeCloseTo(18, 2);
       });
 
       it("gets text content, with the fonts of the text layer for a vertical text", async function () {
@@ -6168,7 +6306,7 @@ Caron Broadcasting, Inc., an Ohio corporation (“Lessee”).`)
         enableNormalization: false,
       });
 
-      expect(items.map(i => i.str)).toEqual(["Hello", " ", "World"]);
+      expect(items.map(i => i.str)).toEqual(["Hello ", "World"]);
 
       await loadingTask.destroy();
     });
@@ -6347,12 +6485,13 @@ have written that much by now. So, here’s to squashing bugs.`);
 
       const pdfPage = await (await loadingTask.promise).getPage(1);
       const { items } = await pdfPage.getTextContent();
-      expect(items.map(({ str, transform }) => [str, transform])).toEqual([
-        ["A", new Float32Array([10, 0, 0, 10, x, 50])],
-        [" ", new Float32Array([10, 0, 0, 10, x + 6, 50])],
-        ["B", new Float32Array([10, 0, 0, 10, x + 25, 50])],
-        [" ", new Float32Array([10, 0, 0, 10, x + 25 + 6, 50])],
-        ["C", new Float32Array([10, 0, 0, 10, x + 25 + 25, 50])],
+      // The inferred spaces extend the spans up to the next glyph.
+      expect(
+        items.map(({ str, transform, width }) => [str, transform, width])
+      ).toEqual([
+        ["A ", new Float32Array([10, 0, 0, 10, x, 50]), 25],
+        ["B ", new Float32Array([10, 0, 0, 10, x + 25, 50]), 25],
+        ["C", new Float32Array([10, 0, 0, 10, x + 25 + 25, 50]), 6],
       ]);
 
       await loadingTask.destroy();

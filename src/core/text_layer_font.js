@@ -34,6 +34,9 @@ const DEFAULT_ASCENT = 0.8;
 const DEFAULT_SPACE_ADVANCE = 250;
 // The largest advance fitting in the hmtx table.
 const MAX_ADVANCE = (0xffff * 1000) / UNITS_PER_EM;
+// These spaces do not take CSS word spacing or decompose under NFC.
+const FIRST_FIXED_SPACE = 0x2002;
+const LAST_FIXED_SPACE = 0x200a;
 // The browsers give no advance to nonspacing marks or default ignorables.
 const ZERO_WIDTH_REGEXP = /^[\p{Mn}\p{Default_Ignorable_Code_Point}]+$/u;
 // The browser shapes Thai and Lao SARA AM as a mark followed by SARA AA.
@@ -52,8 +55,47 @@ function toFontUnits(advance) {
   return Math.round((advance * UNITS_PER_EM) / 1000);
 }
 
+// The PDF advance the font encodes with `advanceScale`.
+function quantizeAdvance(advance, advanceScale) {
+  return (
+    (toFontUnits(advance / advanceScale) * 1000 * advanceScale) / UNITS_PER_EM
+  );
+}
+
 function roundTextGap(gap) {
   return Math.round(gap / GAP_STEP) * GAP_STEP;
+}
+
+// Reserve a space without changing the advances of existing glyphs. A caller
+// trying several spaces can stage new advances until the entire fit succeeds.
+function reserveFixedSpace(
+  gap,
+  { advances, advanceScale },
+  tolerance,
+  pending = advances
+) {
+  const advance = quantizeAdvance(roundTextGap(gap), advanceScale);
+  if (
+    !(advance > 0 && advance <= MAX_ADVANCE * advanceScale) ||
+    Math.abs(advance - gap) > tolerance
+  ) {
+    return null;
+  }
+  let free;
+  for (let cp = FIRST_FIXED_SPACE; cp <= LAST_FIXED_SPACE; cp++) {
+    const width = pending.get(cp) ?? advances.get(cp);
+    if (width === advance) {
+      return { char: String.fromCharCode(cp), advance };
+    }
+    if (width === undefined) {
+      free ??= cp;
+    }
+  }
+  if (free === undefined) {
+    return null;
+  }
+  pending.set(free, advance);
+  return { char: String.fromCharCode(free), advance };
 }
 
 function isZeroWidth(text) {
@@ -83,10 +125,11 @@ function getAdvanceCodePoints(text) {
 /**
  * @param {string} text
  * @param {object} metrics - See `TextLayerFonts.getMetrics`.
+ * @param {number[]} [codePoints] - Receives the code points that advance.
  * @returns {number} The advance of the text shaped by the browser, in 1/1000
  *   em, or NaN if a character is missing.
  */
-function getTextAdvance(text, metrics) {
+function getTextAdvance(text, metrics, codePoints) {
   const { advances, kerning } = metrics;
   let width = 0,
     prev = -1;
@@ -98,6 +141,7 @@ function getTextAdvance(text, metrics) {
       continue;
     }
     const codePoint = getAdvanceCodePoint(char);
+    codePoints?.push(codePoint);
     width += advances.get(codePoint);
     if (prev >= 0) {
       width += kerning.get(getKerningKey(prev, codePoint)) ?? 0;
@@ -748,24 +792,27 @@ class TextLayerFonts {
     // `addKerning` skips vertical fonts, but the ligatures still give samples.
     const kerning = font.vertical ? new Map() : getKerning(stats, advances);
     // Keep the fitter in PDF units, using the same advances as the font.
-    const quantize = value =>
-      (toFontUnits(value / advanceScale) * 1000 * advanceScale) / UNITS_PER_EM;
     for (const [key, value] of advances) {
-      const advance = quantize(value);
+      const advance = quantizeAdvance(value, advanceScale);
       if (advance === 0 && value > 0) {
         return null;
       }
       advances.set(key, advance);
     }
     for (const [key, value] of kerning) {
-      kerning.set(key, quantize(value));
+      kerning.set(key, quantizeAdvance(value, advanceScale));
     }
-    return { advances, kerning, advanceScale };
+    return {
+      advances,
+      kerning,
+      advanceScale,
+      spaceAdvance: advances.get(0x20),
+    };
   }
 
   /**
    * @param {Font} font
-   * @param {object|null} [metrics] - See `getMetrics`.
+   * @param {object|null} [metrics] - Metrics, with any fitted spaces added.
    * @returns {object|null} See `TextLayerFont` in the API.
    */
   build(font, metrics = this.getMetrics(font)) {
@@ -798,8 +845,10 @@ class TextLayerFonts {
 
 export {
   buildTextLayerFont,
+  getKerningKey,
   getTextAdvance,
   isZeroWidth,
+  reserveFixedSpace,
   roundTextGap,
   TextLayerFonts,
 };

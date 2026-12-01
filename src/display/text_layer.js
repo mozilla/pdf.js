@@ -53,6 +53,7 @@ import { setLayerDimensions } from "./dom_utils.js";
 
 const MAX_TEXT_DIVS_TO_RENDER = 100000;
 const DEFAULT_FONT_SIZE = 30;
+const SPACING_PROPERTIES = ["letterSpacing", "wordSpacing"];
 
 // Used in the `#appendText` method.
 const TX = new Float32Array(6);
@@ -333,8 +334,8 @@ class TextLayer {
   }
 
   /**
-   * @type {Array<string>} Strings that correspond to the `str` property of
-   *   the text items of the textContent input.
+   * @type {Array<string>} Strings rendered for the text items of the
+   *   textContent input.
    *   This is output and will initially be set to an empty array
    */
   get textContentItemsStr() {
@@ -345,13 +346,10 @@ class TextLayer {
     if (this.#disableProcessItems) {
       return;
     }
-    const textDivs = this.#textDivs,
-      textContentItemsStr = this.#textContentItemsStr;
-
     for (const item of items) {
       // No point in rendering many divs as it would make the browser
       // unusable even after the divs are rendered.
-      if (textDivs.length > MAX_TEXT_DIVS_TO_RENDER) {
+      if (this.#textDivs.length > MAX_TEXT_DIVS_TO_RENDER) {
         warn("Ignoring additional textDivs for performance reasons.");
 
         this.#disableProcessItems = true; // Avoid multiple warnings for one page.
@@ -378,7 +376,6 @@ class TextLayer {
         }
         continue;
       }
-      textContentItemsStr.push(item.str);
       this.#appendText(item);
     }
   }
@@ -387,12 +384,11 @@ class TextLayer {
     const textDiv = this.#ownerDocument.createElement("span");
     this.#textDivs.push(textDiv);
 
-    const { str, fontName } = geom;
+    const { str: extractedText, fontName } = geom;
     const style = this.#styleCache[fontName];
     const { textLayerFont, vertical } = style;
     let fontFamily,
       ascent,
-      fontAdvance = 0,
       advanceScale = 1;
     const hasTextLayerFont =
       textLayerFont &&
@@ -401,7 +397,6 @@ class TextLayer {
       fontFamily = textLayerFont.name;
       ascent = textLayerFont.ascent;
       advanceScale = textLayerFont.advanceScale;
-      fontAdvance = (geom.textLayerAdvance ?? 0) / advanceScale;
     } else {
       fontFamily =
         (this.#fontInspectorEnabled && style.fontSubstitution) ||
@@ -412,6 +407,8 @@ class TextLayer {
     Util.transform(this.#transform, geom.transform, TX);
     const baselineLength = Math.hypot(TX[0], TX[1]);
     const fontHeight = Math.hypot(TX[2], TX[3]);
+    const useGlyphSpacing =
+      hasTextLayerFont && !vertical && geom.letterSpacing !== undefined;
     const baselineX = baselineLength ? TX[0] / baselineLength : 1;
     const baselineY = baselineLength ? TX[1] / baselineLength : 0;
     const a = vertical ? -baselineY : baselineX;
@@ -437,16 +434,35 @@ class TextLayer {
     // Percentages align span origins with the rounded canvas box.
     divStyle.left = `${((100 * left) / this.#pageWidth).toFixed(3)}%`;
     divStyle.top = `${((100 * top) / this.#pageHeight).toFixed(3)}%`;
-    const fontSize = Math.round(fontHeight * 100) / 100;
+    // Keep the relative precision of small fitted spans.
+    const fontSize = useGlyphSpacing
+      ? Number(fontHeight.toPrecision(5))
+      : Math.round(fontHeight * 100) / 100;
     // Increase the CSS font size to compensate for the browser minimum and
     // undo the multiplier in the span transform.
     const fontSizeScale = TextLayer.#minFontSize;
     divStyle.fontSize = `${fontSize * fontSizeScale}px`;
     divStyle.fontFamily = fontFamily;
+    if (useGlyphSpacing) {
+      // Round in page units before compensating for the font advance scale.
+      const spacingScale = fontSizeScale / (1000 * advanceScale);
+      for (const property of SPACING_PROPERTIES) {
+        const spacing = Math.round((geom[property] ?? 0) * fontSize * 1000);
+        if (spacing) {
+          divStyle[property] = `${spacing * spacingScale}px`;
+        }
+      }
+    }
 
     // Keeps screen readers from pausing on every new text span.
     textDiv.setAttribute("role", "presentation");
 
+    // Find uses the rendered string to restore highlighting. Each substituted
+    // space is one code unit, so offsets still match the extracted text.
+    const str = useGlyphSpacing
+      ? (geom.textLayerStr ?? extractedText)
+      : extractedText;
+    this.#textContentItemsStr.push(str);
     textDiv.textContent = str;
     // geom.dir may be 'ttb' for vertical texts.
     textDiv.dir = geom.dir;
@@ -461,22 +477,27 @@ class TextLayer {
       // and share a single advance.
       // Also fit single non-space glyphs when horizontal and vertical scaling
       // differ significantly, to improve highlighting (see issue11713.pdf).
-      const shouldFitWidth =
+      let scaleX = 1;
+      if (useGlyphSpacing) {
+        if (fontHeight > 0) {
+          scaleX = (baselineLength / fontHeight) * advanceScale;
+        }
+      } else if (
         str.length > 1 ||
         (str === " "
-          ? hasTextLayerFont && advanceScale !== 1
+          ? advanceScale !== 1
           : hasTextLayerFont ||
             Math.max(baselineLength, fontHeight) >
-              1.5 * Math.min(baselineLength, fontHeight));
-      const scaleX = shouldFitWidth
-        ? this.#getWidthScale(
-            str,
-            fontFamily,
-            fontSize,
-            vertical ? geom.height : geom.width,
-            fontAdvance
-          )
-        : 1;
+              1.5 * Math.min(baselineLength, fontHeight))
+      ) {
+        scaleX = this.#getWidthScale(
+          str,
+          fontFamily,
+          fontSize,
+          vertical ? geom.height : geom.width,
+          hasTextLayerFont ? (geom.textLayerAdvance ?? 0) / advanceScale : 0
+        );
+      }
       if (
         a !== 1 ||
         b !== 0 ||

@@ -440,7 +440,9 @@ describe("accessibility", () => {
       await Promise.all(
         pages.map(async ([browserName, page]) => {
           const parentSquareRootHidden = await page.evaluate(() => {
-            for (const span of document.querySelectorAll(".textLayer span")) {
+            for (const span of document.querySelectorAll(
+              ".textLayer span:not(.markedContent)"
+            )) {
               if (span.textContent === "√") {
                 return span.parentElement.getAttribute("aria-hidden");
               }

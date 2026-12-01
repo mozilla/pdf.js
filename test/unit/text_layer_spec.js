@@ -14,8 +14,8 @@
  */
 
 import { AbortException, isNodeJS } from "../../src/shared/util.js";
+import { buildGetDocumentParams, buildTextPdf } from "./test_utils.js";
 import { DEFAULT_FONT_SIZE, TextLayer } from "../../src/display/text_layer.js";
-import { buildGetDocumentParams } from "./test_utils.js";
 import { buildTextLayerFont } from "../../src/core/text_layer_font.js";
 import { getDocument } from "../../src/display/api.js";
 import { OutputScale } from "../../src/display/output_scale.js";
@@ -30,6 +30,16 @@ function getTextLayout({ textDivs }) {
 
 function getTextMatrix({ style }) {
   return new DOMMatrix(style.transform || undefined);
+}
+
+function createTextLayerContainer() {
+  const container = document.createElement("div");
+  container.className = "textLayer";
+  container.style.setProperty("--total-scale-factor", "1");
+  container.style.setProperty("--scale-round-x", "1px");
+  container.style.setProperty("--scale-round-y", "1px");
+  document.body.append(container);
+  return container;
 }
 
 function createViewport({ scale = 1, userUnit = 1 } = {}) {
@@ -67,70 +77,49 @@ function createSyntheticTextLayer(
 }
 
 describe("textLayer", function () {
+  const basicApiText = [
+    "Table Of Content",
+    "Chapter 1 ",
+    ".......................................................... ",
+    "2",
+    "Paragraph 1.1 ",
+    "...................................................... ",
+    "3",
+    "page 1 / 3",
+  ];
+
   beforeEach(function () {
     if (isNodeJS) {
       pending("document.createElement is not supported in Node.js.");
     }
   });
 
-  it("creates textLayer from ReadableStream", async function () {
+  async function expectBasicApiText(createSource) {
     const loadingTask = getDocument(buildGetDocumentParams("basicapi.pdf"));
-    const pdfDocument = await loadingTask.promise;
-    const page = await pdfDocument.getPage(1);
+    let textLayer;
+    try {
+      const page = await (await loadingTask.promise).getPage(1);
+      textLayer = new TextLayer({
+        textContentSource: await createSource(page),
+        container: document.createElement("div"),
+        viewport: page.getViewport({ scale: 1 }),
+      });
+      await textLayer.render();
+      expect(
+        textLayer.textContentItemsStr.map(str => str.replaceAll(/\s/gu, " "))
+      ).toEqual(basicApiText);
+    } finally {
+      textLayer?.cancel();
+      await loadingTask.destroy();
+    }
+  }
 
-    const textLayer = new TextLayer({
-      textContentSource: page.streamTextContent(),
-      container: document.createElement("div"),
-      viewport: page.getViewport({ scale: 1 }),
-    });
-    await textLayer.render();
-
-    expect(textLayer.textContentItemsStr).toEqual([
-      "Table Of Content",
-      "Chapter 1",
-      " ",
-      "..........................................................",
-      " ",
-      "2",
-      "Paragraph 1.1",
-      " ",
-      "......................................................",
-      " ",
-      "3",
-      "page 1 / 3",
-    ]);
-
-    await loadingTask.destroy();
+  it("creates textLayer from ReadableStream", async function () {
+    await expectBasicApiText(page => page.streamTextContent());
   });
 
   it("creates textLayer from TextContent", async function () {
-    const loadingTask = getDocument(buildGetDocumentParams("basicapi.pdf"));
-    const pdfDocument = await loadingTask.promise;
-    const page = await pdfDocument.getPage(1);
-
-    const textLayer = new TextLayer({
-      textContentSource: await page.getTextContent(),
-      container: document.createElement("div"),
-      viewport: page.getViewport({ scale: 1 }),
-    });
-    await textLayer.render();
-
-    expect(textLayer.textContentItemsStr).toEqual([
-      "Table Of Content",
-      "Chapter 1",
-      " ",
-      "..........................................................",
-      " ",
-      "2",
-      "Paragraph 1.1",
-      " ",
-      "......................................................",
-      " ",
-      "3",
-      "page 1 / 3",
-    ]);
-
-    await loadingTask.destroy();
+    await expectBasicApiText(page => page.getTextContent());
   });
 
   it("creates textLayers in parallel, from ReadableStream", async function () {
@@ -276,10 +265,7 @@ describe("textLayer", function () {
   });
 
   it("fits a single glyph of a font with scaled advances", async function () {
-    const container = document.createElement("div");
-    container.className = "textLayer";
-    container.style.setProperty("--total-scale-factor", "1");
-    document.body.append(container);
+    const container = createTextLayerContainer();
     // The 80 em advance of A is encoded with a scale in the font.
     const textLayer = createSyntheticTextLayer(
       [{ width: 40, height: 0.5, transform: [0.5, 0, 0, 0.5, 50, 700] }],
@@ -356,6 +342,7 @@ describe("textLayer", function () {
           str: "A".repeat(count),
           transform: [fontSize, 0, 0, fontSize, 10, 100],
           width: advance * fontSize * scale,
+          letterSpacing: undefined,
           textLayerAdvance: advance * advanceScale,
         };
       });
@@ -373,12 +360,10 @@ describe("textLayer", function () {
         ...item,
         str: item.str[0],
         width,
+        letterSpacing: undefined,
         textLayerAdvance: undefined,
       }));
-      const container = document.createElement("div");
-      container.className = "textLayer";
-      container.style.setProperty("--total-scale-factor", "1");
-      document.body.append(container);
+      const container = createTextLayerContainer();
       try {
         const layer = createTextLayer(container);
         await layer.render();
@@ -411,12 +396,6 @@ describe("textLayer", function () {
         );
       }
       expect([...names].every(name => hasFont(name))).toBeTrue();
-      const spaces = first.textDivs.filter(
-        ({ textContent: str }) => str === " "
-      );
-      expect(spaces.length).toBeGreaterThan(0);
-      expect(spaces.every(({ style }) => style.transform === "")).toBeTrue();
-
       first.cancel();
       expect([...names].every(name => hasFont(name))).toBeTrue();
       second.cancel();
@@ -499,6 +478,65 @@ describe("textLayer", function () {
         TextLayer.fontFamilyMap.get(fontFamily) || fontFamily
       );
     });
+  });
+
+  it("positions glyphs with kerning, letter spacing and uneven word spacing", async function () {
+    const content =
+      "BT /F1 20.00100012 Tf 10 150 Td 1 Tc 3 Tw [(A) 80 (VA) 80 (VA) 80 (V B)] TJ " +
+      "0 -30 Td 0 Tc [(A) -350 (B) -350 (A) -550 (B)] TJ " +
+      "0 -30 Td 80 Tz 0.001 Tc -0.001 Tw (AB CD) Tj ET";
+    const loadingTask = getDocument({ data: buildTextPdf(content) });
+    const container = createTextLayerContainer();
+    let textLayer;
+    try {
+      const page = await (await loadingTask.promise).getPage(1);
+      textLayer = new TextLayer({
+        textContentSource: page.streamTextContent(),
+        container,
+        viewport: page.getViewport({ scale: 1 }),
+      });
+      await textLayer.render();
+
+      const { textDivs, textContentItemsStr } = textLayer;
+      expect(textContentItemsStr).toEqual(
+        textDivs.map(span => span.textContent)
+      );
+      expect(
+        textContentItemsStr.map(str => str.replaceAll(/\s/gu, " "))
+      ).toEqual(["AVAVAV B", "A B A B", "AB CD"]);
+      expect(container.classList.contains("textLayerFonts")).toBeTrue();
+      const fittedStyle = getComputedStyle(textDivs[0]);
+      expect(fittedStyle.transform).toBe("none");
+      expect(getTextMatrix(textDivs.at(-1)).a).toBeCloseTo(0.8, 6);
+
+      const expectedX = [
+        [10, 22.74, 37.08, 49.82, 64.16, 76.9, 100.8],
+        [10, 30.34, 50.68, 75.02],
+        [10, 20.673, 35.795, 47.348],
+      ];
+      const range = document.createRange();
+      for (const zoom of [1, 4 / 3, 2]) {
+        container.style.setProperty("--total-scale-factor", zoom);
+        const origin = container.getBoundingClientRect().left;
+        for (let line = 0; line < textDivs.length; line++) {
+          const node = textDivs[line].firstChild;
+          let glyph = 0;
+          for (const { 0: char, index } of node.data.matchAll(/\S/gu)) {
+            range.setStart(node, index);
+            range.setEnd(node, index + char.length);
+            const x = (range.getBoundingClientRect().left - origin) / zoom;
+            expect(Math.abs(x - expectedX[line][glyph++]))
+              .withContext(`line ${line + 1}, character ${char}, zoom ${zoom}`)
+              .toBeLessThan(1);
+          }
+          expect(glyph).toBe(expectedX[line].length);
+        }
+      }
+    } finally {
+      textLayer?.cancel();
+      container.remove();
+      await loadingTask.destroy();
+    }
   });
 
   it("measures the text with the correct font after computing the ascent", async function () {

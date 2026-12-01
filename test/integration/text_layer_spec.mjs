@@ -96,22 +96,7 @@ describe("Text layer", () => {
       pages = await loadAndWait(
         "tracemonkey.pdf",
         ".textLayer .endOfContent",
-        100,
-        {
-          postPageSetup: async page => {
-            await page.evaluate(() => {
-              const style = document.createElement("style");
-              style.textContent = `
-                body,
-                #mainContainer {
-                  letter-spacing: 5px;
-                  word-spacing: 5px;
-                }
-              `;
-              document.documentElement.append(style);
-            });
-          },
-        }
+        100
       );
     });
 
@@ -125,20 +110,30 @@ describe("Text layer", () => {
           const spacing = await page.evaluate(() => {
             const textLayer = document.querySelector(".textLayer");
             const span = textLayer.querySelector("span");
-            const textLayerStyle = getComputedStyle(textLayer);
-            const spanStyle = getComputedStyle(span);
+            const getSpanSpacing = () => {
+              const { letterSpacing, wordSpacing } = getComputedStyle(span);
+              return [letterSpacing, wordSpacing];
+            };
+            const before = getSpanSpacing();
+            for (const element of [
+              document.body,
+              document.getElementById("mainContainer"),
+            ]) {
+              element.style.letterSpacing = "5px";
+              element.style.wordSpacing = "5px";
+            }
+            const { letterSpacing, wordSpacing } = getComputedStyle(textLayer);
             return {
-              textLayerLetterSpacing: textLayerStyle.letterSpacing,
-              textLayerWordSpacing: textLayerStyle.wordSpacing,
-              spanLetterSpacing: spanStyle.letterSpacing,
-              spanWordSpacing: spanStyle.wordSpacing,
+              letterSpacing,
+              wordSpacing,
+              before,
+              after: getSpanSpacing(),
             };
           });
 
-          expect(spacing.textLayerLetterSpacing).toEqual("normal");
-          expect(spacing.spanLetterSpacing).toEqual("normal");
-          expect(["0px", "normal"]).toContain(spacing.textLayerWordSpacing);
-          expect(["0px", "normal"]).toContain(spacing.spanWordSpacing);
+          expect(spacing.letterSpacing).toEqual("normal");
+          expect(["0px", "normal"]).toContain(spacing.wordSpacing);
+          expect(spacing.after).toEqual(spacing.before);
         })
       );
     });
@@ -1645,7 +1640,7 @@ describe("Text layer", () => {
           );
           expect(color)
             .withContext(browserName)
-            .toEqual(debug ? "rgb(255, 0, 0)" : "rgba(0, 0, 0, 0)");
+            .toEqual(debug ? "rgb(0, 255, 255)" : "rgba(0, 0, 0, 0)");
           expect(/^"?g_d\d+_tf\d+"?$/.test(fontFamily))
             .withContext(`${browserName}: ${fontFamily}`)
             .toBeTrue();

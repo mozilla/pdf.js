@@ -16,6 +16,7 @@
 import {
   closePages,
   FSI,
+  getRect,
   kbFocusNext,
   loadAndWait,
   PDI,
@@ -110,6 +111,50 @@ describe("find bar", () => {
 
           const highlights = await page.$$(".textLayer .highlight");
           expect(highlights.length).withContext(`In ${browserName}`).toEqual(2);
+        })
+      );
+    });
+  });
+
+  describe("highlight in marked content", () => {
+    const selector = ".textLayer .markedContent span:not(.markedContent)";
+    let pages;
+
+    beforeEach(async () => {
+      pages = await loadAndWait(
+        "marked_content_letter_spacing.pdf",
+        selector,
+        100
+      );
+    });
+
+    afterEach(async () => {
+      await closePages(pages);
+    });
+
+    it("must keep the letter spacing of the highlighted text", async () => {
+      await Promise.all(
+        pages.map(async browserPage => {
+          const browserName = browserPage[0],
+            page = browserPage[1];
+          const before = await getRect(page, selector);
+
+          await search(page, "BC");
+          const spacing = await page.evaluate(() => {
+            const highlight = document.querySelector(".textLayer .highlight");
+            return {
+              span: getComputedStyle(highlight.parentElement).letterSpacing,
+              highlight: getComputedStyle(highlight).letterSpacing,
+            };
+          });
+          expect(parseFloat(spacing.span))
+            .withContext(`In ${browserName}`)
+            .toBeGreaterThan(0);
+          expect(spacing.highlight)
+            .withContext(`In ${browserName}`)
+            .toEqual(spacing.span);
+          const after = await getRect(page, selector);
+          fuzzyMatch(after.width, before.width, browserName, 0.5);
         })
       );
     });
