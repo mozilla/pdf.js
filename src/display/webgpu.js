@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+import { FeatureTest } from "../shared/util.js";
+
 // WGSL shader for Gouraud-shaded triangle mesh rasterization.
 // Vertices arrive in PDF content-space coordinates; the vertex shader
 // applies the affine transform supplied via a uniform buffer to map them
@@ -63,242 +65,77 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
 }
 `;
 
-class WebGPU {
-  #initPromise = null;
+// Small meshes are faster to rasterize on the CPU (bug 2030745).
+const MAX_CPU_VERTEX_COUNT = 16 * 3;
 
-  #device = null;
+let initializationStarted = false;
+let meshRenderer = null;
 
-  #meshPipeline = null;
-
-  // Format chosen to match the OffscreenCanvas swapchain on this device.
-  #preferredFormat = null;
-
-  async #initGPU() {
-    if (!globalThis.navigator?.gpu) {
-      return false;
-    }
-    try {
-      const adapter = await navigator.gpu.requestAdapter();
-      if (!adapter) {
-        return false;
-      }
-      this.#preferredFormat = navigator.gpu.getPreferredCanvasFormat();
-      this.#device = await adapter.requestDevice();
-      return true;
-    } catch {
-      return false;
-    }
+async function initializeMeshRenderer() {
+  const gpu = globalThis.navigator?.gpu;
+  if (!gpu || !FeatureTest.isOffscreenCanvasSupported) {
+    return;
   }
-
-  /**
-   * Start GPU initialization.
-   * @returns {Promise<boolean>}  true when a GPU device is available.
-   */
-  init() {
-    return (this.#initPromise ||= this.#initGPU());
-  }
-
-  get isReady() {
-    return this.#device !== null;
-  }
-
-  /**
-   * Compile (and cache) the Gouraud-mesh pipeline.
-   */
-  loadMeshShader() {
-    if (!this.#device || this.#meshPipeline) {
+  try {
+    const adapter = await gpu.requestAdapter();
+    if (!adapter) {
       return;
     }
-    const shaderModule = this.#device.createShaderModule({ code: MESH_WGSL });
-    this.#meshPipeline = this.#device.createRenderPipeline({
-      layout: "auto",
-      vertex: {
-        module: shaderModule,
-        entryPoint: "vs_main",
-        buffers: [
-          {
-            // Buffer 0: PDF content-space coords, 2 × float32 per vertex.
-            arrayStride: 2 * 4,
-            attributes: [{ shaderLocation: 0, offset: 0, format: "float32x2" }],
-          },
-          {
-            // Buffer 1: vertex colors, 4 × unorm8 per vertex (r, g, b, _).
-            arrayStride: 4,
-            attributes: [{ shaderLocation: 1, offset: 0, format: "unorm8x4" }],
-          },
-        ],
-      },
-      fragment: {
-        module: shaderModule,
-        entryPoint: "fs_main",
-        // Use the canvas-preferred format so the OffscreenCanvas swapchain
-        // and the pipeline output format always agree.
-        targets: [{ format: this.#preferredFormat }],
-      },
-      primitive: { topology: "triangle-list" },
+    const device = await adapter.requestDevice();
+    const format = gpu.getPreferredCanvasFormat();
+    const pipeline = await createMeshPipeline(device, format);
+    meshRenderer = { device, format, pipeline };
+    device.lost.then(() => {
+      meshRenderer = null;
     });
+  } catch {
+    // Meshes can still be rasterized in software.
   }
+}
 
-  /**
-   * Render a mesh shading to an ImageBitmap using WebGPU.
-   *
-   * The flat vertex streams (positions and colors) were pre-built by the
-   * worker and arrive ready to upload.  A uniform buffer carries the affine
-   * transform so the vertex shader maps PDF content-space coordinates to NDC
-   * without any CPU arithmetic per vertex.
-   *
-   * After `device.queue.submit()`, `transferToImageBitmap()` presents the
-   * current GPU frame synchronously – the browser ensures all submitted GPU
-   * commands are complete before returning.  The resulting ImageBitmap stays
-   * GPU-resident; `ctx2d.drawImage(bitmap)` is a zero-copy GPU-to-GPU blit.
-   *
-   * The GPU device must already be initialized (`this.isReady === true`).
-   * @param {Float32Array} posData  flat vertex positions (x,y per vertex)
-   * @param {Uint8Array}   colData  flat vertex colors (r,g,b,_ per vertex)
-   * @param {number}       vertexCount
-   * @param {object} context offsetX/offsetY/scaleX/scaleY
-   * @param {Uint8Array|null} backgroundColor  [r,g,b] or null for transparent
-   * @param {number} paddedWidth  render-target width
-   * @param {number} paddedHeight render-target height
-   * @param {number} borderSize  transparent border size in pixels
-   * @returns {ImageBitmap}
-   */
-  draw(
-    posData,
-    colData,
-    vertexCount,
-    context,
-    backgroundColor,
-    paddedWidth,
-    paddedHeight,
-    borderSize
-  ) {
-    // Lazily compile the mesh pipeline the first time we need to draw.
-    this.loadMeshShader();
-
-    const device = this.#device;
-    const { offsetX, offsetY, scaleX, scaleY } = context;
-
-    // Upload vertex positions (raw PDF coords) and colors as separate buffers.
-    // GPUBufferUsage requires size > 0.
-    const posBuffer = device.createBuffer({
-      size: Math.max(posData.byteLength, 4),
-      usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-    });
-    if (posData.byteLength > 0) {
-      device.queue.writeBuffer(posBuffer, 0, posData);
-    }
-
-    const colBuffer = device.createBuffer({
-      size: Math.max(colData.byteLength, 4),
-      usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-    });
-    if (colData.byteLength > 0) {
-      device.queue.writeBuffer(colBuffer, 0, colData);
-    }
-
-    // Uniform buffer: affine transform parameters for the vertex shader.
-    const uniformBuffer = device.createBuffer({
-      size: 8 * 4, // 8 × float32 = 32 bytes
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-    });
-    device.queue.writeBuffer(
-      uniformBuffer,
-      0,
-      new Float32Array([
-        offsetX,
-        offsetY,
-        scaleX,
-        scaleY,
-        paddedWidth,
-        paddedHeight,
-        borderSize,
-        0, // padding to 32 bytes
-      ])
-    );
-
-    const bindGroup = device.createBindGroup({
-      layout: this.#meshPipeline.getBindGroupLayout(0),
-      entries: [{ binding: 0, resource: { buffer: uniformBuffer } }],
-    });
-
-    // The canvas covers the full padded area so the border is naturally clear.
-    const offscreen = new OffscreenCanvas(paddedWidth, paddedHeight);
-    const gpuCtx = offscreen.getContext("webgpu");
-    gpuCtx.configure({
-      device,
-      format: this.#preferredFormat,
-      // "premultiplied" allows fully transparent border pixels when there is
-      // no backgroundColor; "opaque" is slightly more efficient otherwise.
-      alphaMode: backgroundColor ? "opaque" : "premultiplied",
-    });
-
-    const clearValue = backgroundColor
-      ? {
-          r: backgroundColor[0] / 255,
-          g: backgroundColor[1] / 255,
-          b: backgroundColor[2] / 255,
-          a: 1,
-        }
-      : { r: 0, g: 0, b: 0, a: 0 };
-
-    const commandEncoder = device.createCommandEncoder();
-    const renderPass = commandEncoder.beginRenderPass({
-      colorAttachments: [
+function createMeshPipeline(device, format) {
+  const shaderModule = device.createShaderModule({ code: MESH_WGSL });
+  return device.createRenderPipelineAsync({
+    layout: "auto",
+    vertex: {
+      module: shaderModule,
+      entryPoint: "vs_main",
+      buffers: [
         {
-          view: gpuCtx.getCurrentTexture().createView(),
-          clearValue,
-          loadOp: "clear",
-          storeOp: "store",
+          // Buffer 0: PDF content-space coords, 2 × float32 per vertex.
+          arrayStride: 2 * 4,
+          attributes: [{ shaderLocation: 0, offset: 0, format: "float32x2" }],
+        },
+        {
+          // Buffer 1: vertex colors, 4 × unorm8 per vertex (r, g, b, _).
+          arrayStride: 4,
+          attributes: [{ shaderLocation: 1, offset: 0, format: "unorm8x4" }],
         },
       ],
-    });
-    if (vertexCount > 0) {
-      renderPass.setPipeline(this.#meshPipeline);
-      renderPass.setBindGroup(0, bindGroup);
-      renderPass.setVertexBuffer(0, posBuffer);
-      renderPass.setVertexBuffer(1, colBuffer);
-      renderPass.draw(vertexCount);
-    }
-    renderPass.end();
-
-    device.queue.submit([commandEncoder.finish()]);
-    posBuffer.destroy();
-    colBuffer.destroy();
-    uniformBuffer.destroy();
-
-    // Present the current GPU frame and capture it as an ImageBitmap.
-    // The browser flushes all pending GPU commands before returning, so this
-    // is synchronous from the JavaScript perspective.  The ImageBitmap is
-    // GPU-resident; drawing it onto a 2D canvas is a GPU-to-GPU blit.
-    return offscreen.transferToImageBitmap();
-  }
-}
-
-const _webGPU = new WebGPU();
-
-/**
- * Start GPU initialization as early as possible.
- * @returns {Promise<boolean>}  true if a GPU device was acquired.
- */
-function initGPU() {
-  return _webGPU.init();
-}
-
-function isGPUReady() {
-  return _webGPU.isReady;
+    },
+    fragment: {
+      module: shaderModule,
+      entryPoint: "fs_main",
+      // Use the canvas-preferred format so the OffscreenCanvas swapchain
+      // and the pipeline output format always agree.
+      targets: [{ format }],
+    },
+    primitive: { topology: "triangle-list" },
+  });
 }
 
 /**
- * Pre-compile the Gouraud-mesh WGSL pipeline.
+ * Start WebGPU setup on the first eligible draw. Return null to use software
+ * rasterization while setup is pending or WebGPU is unavailable.
+ * @param {number} vertexCount
+ * @param {object} context - Vertex coordinates, colors, and affine transform.
+ * @param {Uint8Array|null} backgroundColor - RGB values or null.
+ * @param {number} paddedWidth
+ * @param {number} paddedHeight
+ * @param {number} borderSize
+ * @returns {ImageBitmap | null}
  */
-function loadMeshShader() {
-  _webGPU.loadMeshShader();
-}
-
 function drawMeshWithGPU(
-  posData,
-  colData,
   vertexCount,
   context,
   backgroundColor,
@@ -306,16 +143,105 @@ function drawMeshWithGPU(
   paddedHeight,
   borderSize
 ) {
-  return _webGPU.draw(
-    posData,
-    colData,
-    vertexCount,
-    context,
-    backgroundColor,
+  if (vertexCount <= MAX_CPU_VERTEX_COUNT) {
+    return null;
+  }
+  if (!meshRenderer) {
+    if (!initializationStarted) {
+      initializationStarted = true;
+      initializeMeshRenderer();
+    }
+    return null;
+  }
+
+  const { device, format, pipeline } = meshRenderer;
+  // The canvas covers the full padded area so the border is naturally clear.
+  const offscreen = new OffscreenCanvas(paddedWidth, paddedHeight);
+  const gpuCtx = offscreen.getContext("webgpu");
+  if (!gpuCtx) {
+    return null;
+  }
+  gpuCtx.configure({
+    device,
+    format,
+    // "premultiplied" allows fully transparent border pixels when there is
+    // no backgroundColor; "opaque" is slightly more efficient otherwise.
+    alphaMode: backgroundColor ? "opaque" : "premultiplied",
+  });
+
+  const { coords, colors, offsetX, offsetY, scaleX, scaleY } = context;
+
+  const vertexBufferUsage = GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST;
+  const posBuffer = device.createBuffer({
+    size: coords.byteLength,
+    usage: vertexBufferUsage,
+  });
+  device.queue.writeBuffer(posBuffer, 0, coords);
+
+  const colBuffer = device.createBuffer({
+    size: colors.byteLength,
+    usage: vertexBufferUsage,
+  });
+  device.queue.writeBuffer(colBuffer, 0, colors);
+
+  const uniforms = new Float32Array([
+    offsetX,
+    offsetY,
+    scaleX,
+    scaleY,
     paddedWidth,
     paddedHeight,
-    borderSize
-  );
+    borderSize,
+    0, // padding to 32 bytes
+  ]);
+  const uniformBuffer = device.createBuffer({
+    size: uniforms.byteLength,
+    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+  });
+  device.queue.writeBuffer(uniformBuffer, 0, uniforms);
+
+  const bindGroup = device.createBindGroup({
+    layout: pipeline.getBindGroupLayout(0),
+    entries: [{ binding: 0, resource: { buffer: uniformBuffer } }],
+  });
+
+  const clearValue = backgroundColor
+    ? {
+        r: backgroundColor[0] / 255,
+        g: backgroundColor[1] / 255,
+        b: backgroundColor[2] / 255,
+        a: 1,
+      }
+    : { r: 0, g: 0, b: 0, a: 0 };
+
+  const commandEncoder = device.createCommandEncoder();
+  const renderPass = commandEncoder.beginRenderPass({
+    colorAttachments: [
+      {
+        view: gpuCtx.getCurrentTexture().createView(),
+        clearValue,
+        loadOp: "clear",
+        storeOp: "store",
+      },
+    ],
+  });
+  renderPass.setPipeline(pipeline);
+  renderPass.setBindGroup(0, bindGroup);
+  renderPass.setVertexBuffer(0, posBuffer);
+  renderPass.setVertexBuffer(1, colBuffer);
+  renderPass.draw(vertexCount);
+  renderPass.end();
+
+  device.queue.submit([commandEncoder.finish()]);
+  posBuffer.destroy();
+  colBuffer.destroy();
+  uniformBuffer.destroy();
+
+  // Present the current GPU frame and capture it as an ImageBitmap.
+  // The browser flushes all pending GPU commands before returning, so this
+  // is synchronous from the JavaScript perspective.  The ImageBitmap is
+  // GPU-resident; drawing it onto a 2D canvas is a GPU-to-GPU blit.
+  return offscreen.transferToImageBitmap();
 }
 
-export { drawMeshWithGPU, initGPU, isGPUReady, loadMeshShader };
+export { drawMeshWithGPU };

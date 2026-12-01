@@ -20,8 +20,8 @@ import {
   unreachable,
   Util,
 } from "../shared/util.js";
-import { drawMeshWithGPU, isGPUReady, loadMeshShader } from "./webgpu.js";
 import { CanvasNestedDependencyTracker } from "./canvas_dependency_tracker.js";
+import { drawMeshWithGPU } from "./webgpu.js";
 import { getCurrentTransform } from "./display_utils.js";
 
 const PathType = {
@@ -400,17 +400,10 @@ class MeshShadingPattern extends BaseShadingPattern {
     this._bounds = IR[5];
     this._bbox = IR[6];
     this._background = IR[7];
-    // Pre-compile the mesh pipeline now that we know GPU-renderable content
-    // is present; no-op if the GPU is not available or already compiled.
-    loadMeshShader();
   }
 
-  _createMeshCanvas(
-    combinedScale,
-    backgroundColor,
-    canvasFactory,
-    transferMaps = null
-  ) {
+  _createMeshCanvas(combinedScale, backgroundColor, owner) {
+    const { canvasFactory, enableWebGPU } = owner;
     // we will increase scale on some weird factor to let antialiasing take
     // care of "rough" edges
     const EXPECTED_SCALE = 1.1;
@@ -453,26 +446,19 @@ class MeshShadingPattern extends BaseShadingPattern {
     const paddedHeight = height + BORDER_SIZE * 2;
     const tmpCanvas = canvasFactory.create(paddedWidth, paddedHeight);
 
-    // Use the GPU path when there are more than 16 triangles (> 48 vertices).
-    // With small meshes the GPU overhead is significant and the CPU path is
-    // faster. The texture has to move from the GPU to the main thread and it's
-    // costly. So it's frequent to have a lot of mesh-based shading patterns
-    // when rendering some 3D surfaces (see bug 2030745).
-    if (isGPUReady() && this._vertexCount > 48) {
-      tmpCanvas.context.drawImage(
-        drawMeshWithGPU(
-          this._posData,
-          this._colData,
+    const bitmap = enableWebGPU
+      ? drawMeshWithGPU(
           this._vertexCount,
           context,
           backgroundColor,
           paddedWidth,
           paddedHeight,
           BORDER_SIZE
-        ),
-        0,
-        0
-      );
+        )
+      : null;
+    if (bitmap) {
+      tmpCanvas.context.drawImage(bitmap, 0, 0);
+      bitmap.close();
     } else {
       const data = tmpCanvas.context.createImageData(width, height);
       if (backgroundColor) {
@@ -490,7 +476,7 @@ class MeshShadingPattern extends BaseShadingPattern {
       tmpCanvas.context.putImageData(data, BORDER_SIZE, BORDER_SIZE);
     }
     // Filter the raster when using the software fallback.
-    transferMaps?.applyToCanvas(tmpCanvas.context);
+    owner.current.transferMapsFallback?.applyToCanvas(tmpCanvas.context);
 
     return {
       canvas: tmpCanvas.canvas,
@@ -526,8 +512,7 @@ class MeshShadingPattern extends BaseShadingPattern {
     const temporaryPatternCanvas = this._createMeshCanvas(
       scale,
       pathType === PathType.SHADING ? null : this._background,
-      owner.canvasFactory,
-      owner.current.transferMapsFallback
+      owner
     );
 
     if (pathType !== PathType.SHADING) {

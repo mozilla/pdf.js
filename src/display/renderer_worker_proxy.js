@@ -254,7 +254,7 @@ class WorkerRenderTask {
  * @property {Worker} [port] - Caller-owned worker; never terminated here.
  * @property {number} [verbosity] - Logging level from {@link VerbosityLevel}.
  * @property {boolean} [enableHWA] - Allow hardware acceleration.
- * @property {boolean} [enableWebGPU] - Initialize WebGPU.
+ * @property {boolean} [enableWebGPU] - Allow WebGPU rendering.
  */
 
 /**
@@ -565,7 +565,7 @@ class RendererWorker {
    *   unused one.
    * @param {number} [params.verbosity] - Logging level.
    * @param {boolean} [params.enableHWA] - Allow hardware acceleration.
-   * @param {boolean} [params.enableWebGPU] - Initialize WebGPU.
+   * @param {boolean} [params.enableWebGPU] - Allow WebGPU rendering.
    * @returns {RendererWorker}
    */
   static create({ ports = [], ...params } = {}) {

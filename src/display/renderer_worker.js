@@ -21,7 +21,6 @@ import {
   setVerbosityLevel,
   warn,
 } from "../shared/util.js";
-import { initGPU, isGPUReady } from "./webgpu.js";
 import { createCanvasTrackers } from "./canvas_dependency_tracker.js";
 import { FontLoader } from "./font_loader.js";
 import { MessageHandler } from "../shared/message_handler.js";
@@ -49,9 +48,6 @@ class RendererMessageHandler {
   static #fontLoader = new FontLoader({
     ownerDocument: globalThis,
   });
-
-  // Set for the document once a mesh pattern is received.
-  static #hasMeshPattern = false;
 
   static #objsMap = new Map();
 
@@ -306,18 +302,11 @@ class RendererMessageHandler {
         return;
       }
       objectHandler.resolveCommonObject(id, type, exportedData);
-      // Type 3 shading patterns arrive as common objects.
-      if (type === "Pattern" && this.#commonObjs.get(id)[0] === "Mesh") {
-        this.#hasMeshPattern = true;
-      }
     });
 
     // The main thread drops objects for cleaned pages. This channel preserves
     // message order.
     handler.on("obj", ([id, pageProxyId, type, imageData]) => {
-      if (type === "Pattern" && imageData[0] === "Mesh") {
-        this.#hasMeshPattern = true;
-      }
       objectHandler.resolveObject(id, pageProxyId, type, imageData);
     });
 
@@ -337,10 +326,6 @@ class RendererMessageHandler {
 
       this.#enableHWA = data.enableHWA;
       this.#enableWebGPU = data.enableWebGPU;
-
-      if (this.#enableWebGPU) {
-        initGPU(); // Start early, so it overlaps with page loading.
-      }
     });
 
     if (typeof PDFJSDev === "undefined" || PDFJSDev.test("TESTING")) {
@@ -452,7 +437,11 @@ class RendererMessageHandler {
           objs,
           canvasFactory,
           filterFactory,
-          { optionalContentConfig, pixelRatio },
+          {
+            optionalContentConfig,
+            pixelRatio,
+            enableWebGPU: this.#enableWebGPU,
+          },
           annotationCanvases,
           /* pageColors = */ null,
           dependencyTracker,
@@ -488,14 +477,6 @@ class RendererMessageHandler {
         // A render task can be cleaned up before queued
         // ExecuteOperatorList messages for that task are processed.
         return { operatorListIdx, aborted: true };
-      }
-
-      // Patterns arrive before the operators that use them.
-      if (this.#hasMeshPattern && this.#enableWebGPU && !isGPUReady()) {
-        await initGPU();
-        if (renderTaskState.aborted) {
-          return { operatorListIdx, aborted: true };
-        }
       }
 
       renderTaskState.operatorListIdx = operatorListIdx;
@@ -577,7 +558,6 @@ class RendererMessageHandler {
     }
     this.#objsMap.clear();
     this.#operatorLists.clear();
-    this.#hasMeshPattern = false;
     this.#commonObjs.clear();
     this.#fontLoader.clear();
     // Isolate pending font loads from the next connection.
