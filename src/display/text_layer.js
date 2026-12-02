@@ -406,19 +406,22 @@ class TextLayer {
     }
     Util.transform(this.#transform, geom.transform, TX);
     const baselineLength = Math.hypot(TX[0], TX[1]);
-    const fontHeight = Math.hypot(TX[2], TX[3]);
+    // The vertical spans are columns of sideways glyphs, which use the
+    // horizontal metrics of the generated font, i.e. the PDF advances.
+    const nativeColumn = vertical && hasTextLayerFont && baselineLength > 0;
     const useGlyphSpacing =
-      hasTextLayerFont && !vertical && geom.letterSpacing !== undefined;
+      (vertical ? nativeColumn : hasTextLayerFont) &&
+      geom.letterSpacing !== undefined;
+    const fontHeight = nativeColumn ? baselineLength : Math.hypot(TX[2], TX[3]);
     const baselineX = baselineLength ? TX[0] / baselineLength : 1;
     const baselineY = baselineLength ? TX[1] / baselineLength : 0;
-    const a = vertical ? -baselineY : baselineX;
-    const b = vertical ? baselineX : baselineY;
-    // Negating the second axis of TX gives a non-mirrored CSS basis only
-    // when TX has a negative determinant.
-    const isMirrored = TX[0] * TX[3] >= TX[1] * TX[2];
+    const rotate = vertical && !nativeColumn;
+    const a = rotate ? -baselineY : baselineX;
+    const b = rotate ? baselineX : baselineY;
     let c = -b,
       d = a;
-    if (!vertical && !isMirrored) {
+    // Horizontal spans use the second axis when it gives a non-mirrored basis.
+    if (nativeColumn || (!vertical && TX[0] * TX[3] < TX[1] * TX[2])) {
       c = -TX[2] / fontHeight;
       d = -TX[3] / fontHeight;
     }
@@ -427,17 +430,18 @@ class TextLayer {
       fontHeight *
       (ascent ?? TextLayer.#getAscent(fontFamily, style, this.#getCtx()));
 
-    const left = TX[4] - fontAscent * c;
-    const top = TX[5] - fontAscent * d;
+    const left = TX[4] - fontAscent * (nativeColumn ? a : c);
+    const top = TX[5] - fontAscent * (nativeColumn ? b : d);
 
     const divStyle = textDiv.style;
     // Percentages align span origins with the rounded canvas box.
     divStyle.left = `${((100 * left) / this.#pageWidth).toFixed(3)}%`;
     divStyle.top = `${((100 * top) / this.#pageHeight).toFixed(3)}%`;
     // Keep the relative precision of small fitted spans.
-    const fontSize = useGlyphSpacing
-      ? Number(fontHeight.toPrecision(5))
-      : Math.round(fontHeight * 100) / 100;
+    const fontSize =
+      useGlyphSpacing || nativeColumn
+        ? Number(fontHeight.toPrecision(5))
+        : Math.round(fontHeight * 100) / 100;
     // Increase the CSS font size to compensate for the browser minimum and
     // undo the multiplier in the span transform.
     const fontSizeScale = TextLayer.#minFontSize;
@@ -464,8 +468,10 @@ class TextLayer {
       : extractedText;
     this.#textContentItemsStr.push(str);
     textDiv.textContent = str;
-    // geom.dir may be 'ttb' for vertical texts.
-    textDiv.dir = geom.dir;
+    if (nativeColumn) {
+      textDiv.setAttribute("data-vertical", "");
+    }
+    textDiv.dir = nativeColumn ? "ltr" : geom.dir;
 
     // `fontName` is only used by the FontInspector, and we only use `dataset`
     // here to make the font name available in the debugger.
@@ -477,12 +483,13 @@ class TextLayer {
       // and share a single advance.
       // Also fit single non-space glyphs when horizontal and vertical scaling
       // differ significantly, to improve highlighting (see issue11713.pdf).
-      let scaleX = 1;
+      let inlineScale = 1;
       if (useGlyphSpacing) {
         if (fontHeight > 0) {
-          scaleX = (baselineLength / fontHeight) * advanceScale;
+          inlineScale = (baselineLength / fontHeight) * advanceScale;
         }
       } else if (
+        nativeColumn ||
         str.length > 1 ||
         (str === " "
           ? advanceScale !== 1
@@ -490,24 +497,32 @@ class TextLayer {
             Math.max(baselineLength, fontHeight) >
               1.5 * Math.min(baselineLength, fontHeight))
       ) {
-        scaleX = this.#getWidthScale(
-          str,
-          fontFamily,
-          fontSize,
-          vertical ? geom.height : geom.width,
-          hasTextLayerFont ? (geom.textLayerAdvance ?? 0) / advanceScale : 0
-        );
+        const axisScale = nativeColumn ? Math.hypot(c, d) : 1;
+        if (axisScale) {
+          // Measure the target in the span's own coordinate system.
+          const extent = vertical ? geom.height : geom.width;
+          inlineScale = this.#getWidthScale(
+            str,
+            fontFamily,
+            fontSize,
+            extent / axisScale,
+            hasTextLayerFont ? (geom.textLayerAdvance ?? 0) / advanceScale : 0
+          );
+        }
       }
       if (
         a !== 1 ||
         b !== 0 ||
         c !== 0 ||
         d !== 1 ||
-        scaleX !== 1 ||
+        inlineScale !== 1 ||
         fontSizeScale !== 1
       ) {
-        const sx = scaleX / fontSizeScale;
-        divStyle.transform = `matrix(${a * sx},${b * sx},${c / fontSizeScale},${d / fontSizeScale},0,0)`;
+        const inline = inlineScale / fontSizeScale;
+        const block = 1 / fontSizeScale;
+        const sx = nativeColumn ? block : inline;
+        const sy = nativeColumn ? inline : block;
+        divStyle.transform = `matrix(${a * sx},${b * sx},${c * sy},${d * sy},0,0)`;
       }
       this.#container.append(textDiv);
     }

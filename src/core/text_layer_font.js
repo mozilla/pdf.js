@@ -737,9 +737,6 @@ class TextLayerFonts {
   }
 
   addKerning(font, leftText, rightText, advance) {
-    if (font.vertical) {
-      return;
-    }
     const codePoints = this.#advanceCodePoints;
     const left = codePoints
       .getOrInsertComputed(leftText, getAdvanceCodePoints)
@@ -789,8 +786,7 @@ class TextLayerFonts {
       0x20,
       Math.max(DEFAULT_SPACE_ADVANCE, (advanceScale * 1000) / UNITS_PER_EM)
     );
-    // `addKerning` skips vertical fonts, but the ligatures still give samples.
-    const kerning = font.vertical ? new Map() : getKerning(stats, advances);
+    const kerning = getKerning(stats, advances);
     // Keep the fitter in PDF units, using the same advances as the font.
     for (const [key, value] of advances) {
       const advance = quantizeAdvance(value, advanceScale);

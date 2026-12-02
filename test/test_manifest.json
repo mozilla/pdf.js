@@ -7920,6 +7920,14 @@
     "type": "eq"
   },
   {
+    "id": "vertical-text-selection",
+    "file": "pdfs/vertical-text-selection.pdf",
+    "md5": "853af472bcefe8a9efd3a7c6ad393ed3",
+    "rounds": 1,
+    "type": "text",
+    "about": "Text-layer glyph positions in straight and slanted vertical columns with uneven spacing."
+  },
+  {
     "id": "bug1425312",
     "file": "pdfs/bug1425312.pdf",
     "md5": "5b1e7d3e4ba7792fab2b69d1836df5a9",
