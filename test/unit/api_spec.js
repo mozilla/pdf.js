@@ -834,21 +834,15 @@ describe("api", function () {
       const loadingTask2 = getDocument(
         buildGetDocumentParams("poppler-85140-0.pdf")
       );
-      const loadingTask3 = getDocument(
-        buildGetDocumentParams("poppler-85140-0.pdf", { stopAtErrors: true })
-      );
 
       expect(loadingTask1).toBeInstanceOf(PDFDocumentLoadingTask);
       expect(loadingTask2).toBeInstanceOf(PDFDocumentLoadingTask);
-      expect(loadingTask3).toBeInstanceOf(PDFDocumentLoadingTask);
 
       const pdfDocument1 = await loadingTask1.promise;
       const pdfDocument2 = await loadingTask2.promise;
-      const pdfDocument3 = await loadingTask3.promise;
 
       expect(pdfDocument1.numPages).toEqual(1);
       expect(pdfDocument2.numPages).toEqual(1);
-      expect(pdfDocument3.numPages).toEqual(1);
 
       const pageA = await pdfDocument1.getPage(1);
       expect(pageA).toBeInstanceOf(PDFPageProxy);
@@ -868,21 +862,7 @@ describe("api", function () {
       expect(opListB.lastChunk).toBeTrue();
       expect(opListB.separateAnnots).toBeNull();
 
-      try {
-        await pdfDocument3.getPage(1);
-
-        // Shouldn't get here.
-        expect(false).toBeTrue();
-      } catch (reason) {
-        expect(reason).toBeInstanceOf(UnknownErrorException);
-        expect(reason.message).toEqual("Bad (uncompressed) XRef entry: 3R");
-      }
-
-      await Promise.all([
-        loadingTask1.destroy(),
-        loadingTask2.destroy(),
-        loadingTask3.destroy(),
-      ]);
+      await Promise.all([loadingTask1.destroy(), loadingTask2.destroy()]);
     });
 
     it("creates pdf doc from PDF files, with /Pages tree without /Kids array", async function () {
@@ -6932,48 +6912,20 @@ have written that much by now. So, here’s to squashing bugs.`);
       await loadingTask.destroy();
     });
 
-    it(
-      "gets operatorList, from corrupt PDF file (issue 8702), " +
-        "with/without `stopAtErrors` set",
-      async function () {
-        const loadingTask1 = getDocument(
-          buildGetDocumentParams("issue8702.pdf", {
-            stopAtErrors: false, // The default value.
-          })
-        );
-        const loadingTask2 = getDocument(
-          buildGetDocumentParams("issue8702.pdf", {
-            stopAtErrors: true,
-          })
-        );
+    it("gets operatorList, from corrupt PDF file (issue 8702)", async function () {
+      const loadingTask = getDocument(buildGetDocumentParams("issue8702.pdf"));
 
-        const result1 = loadingTask1.promise.then(async pdfDoc => {
-          const pdfPage = await pdfDoc.getPage(1);
-          const opList = await pdfPage.getOperatorList();
+      const pdfDoc = await loadingTask.promise;
+      const pdfPage = await pdfDoc.getPage(1);
+      const opList = await pdfPage.getOperatorList();
 
-          expect(opList.fnArray.length).toBeGreaterThan(100);
-          expect(opList.argsArray.length).toBeGreaterThan(100);
-          expect(opList.lastChunk).toBeTrue();
-          expect(opList.separateAnnots).toBeNull();
+      expect(opList.fnArray.length).toBeGreaterThan(100);
+      expect(opList.argsArray.length).toBeGreaterThan(100);
+      expect(opList.lastChunk).toBeTrue();
+      expect(opList.separateAnnots).toBeNull();
 
-          await loadingTask1.destroy();
-        });
-
-        const result2 = loadingTask2.promise.then(async pdfDoc => {
-          const pdfPage = await pdfDoc.getPage(1);
-          const opList = await pdfPage.getOperatorList();
-
-          expect(opList.fnArray.length).toEqual(0);
-          expect(opList.argsArray.length).toEqual(0);
-          expect(opList.lastChunk).toBeTrue();
-          expect(opList.separateAnnots).toBeNull();
-
-          await loadingTask2.destroy();
-        });
-
-        await Promise.all([result1, result2]);
-      }
-    );
+      await loadingTask.destroy();
+    });
 
     it("gets operator list, from a PDF with a Form -> Form -> Pattern -> Form cycle", async function () {
       const loadingTask = getDocument(
