@@ -275,6 +275,10 @@ class TextRuns {
 
   #trackingStart = false;
 
+  // A run followed by text below its line, which ends the line unless some
+  // text comes back to its baseline.
+  #pendingBreak = null;
+
   constructor(emit) {
     this.#emit = emit;
   }
@@ -343,7 +347,8 @@ class TextRuns {
       return;
     }
 
-    let leadingSpace = null;
+    let leadingSpace = null,
+      pendingTolerance = 0;
     const prevRun = this.#prevRun;
     if (prevRun && prevRun.vertical !== vertical) {
       this.reset();
@@ -371,6 +376,7 @@ class TextRuns {
         pb,
         baselineLength
       );
+      const shift = Math.abs(lineShift);
       const height = Math.hypot(
         prevTransform[2 - axis],
         prevTransform[3 - axis]
@@ -382,7 +388,7 @@ class TextRuns {
         run &&
         sameFontAndAxes &&
         !this.#space &&
-        Math.abs(lineShift) <= height &&
+        shift <= height &&
         isZeroWidth(unicode)
       ) {
         // Keep the mark with its base for bidi and kerning. Preserve the
@@ -399,8 +405,24 @@ class TextRuns {
       const backwards =
         along < -POSITION_TOLERANCE ||
         gap + 1e-6 < Math.min(base.charSpacing, 0) - MAX_GLYPH_OVERLAP;
-      const newLine = Math.abs(lineShift) > height * (backwards ? 0.5 : 1);
-      if (newLine) {
+      const pending = this.#pendingBreak;
+      const returnsToLine =
+        pending &&
+        Math.abs(
+          getLineShift(
+            pending.transform,
+            pending.textRise,
+            transform,
+            textRise,
+            pending.transform[0],
+            pending.transform[1],
+            1000 * pending.before.scale
+          )
+        ) < pending.tolerance;
+      if (returnsToLine) {
+        this.#pendingBreak = null;
+      }
+      if (!returnsToLine && shift > height * (backwards ? 0.5 : 1)) {
         this.flush(true);
       } else if (
         !run ||
@@ -410,6 +432,20 @@ class TextRuns {
           baselineLength * 0.25
       ) {
         this.flush();
+        // A lower run that does not reach the previous baseline may be inline
+        // if later text returns to that baseline. The cross product tells us
+        // which side is below, even for rotated or reflected text.
+        if (
+          !vertical &&
+          !returnsToLine &&
+          !backwards &&
+          !prevRun.hasEOL &&
+          lineShift * (pa * prevTransform[3] - pb * prevTransform[2]) < 0 &&
+          shift > Math.hypot(transform[2], transform[3])
+        ) {
+          this.settlePendingBreak();
+          pendingTolerance = shift / 2;
+        }
         // A gap to a mirrored glyph isn't measured from its edge.
         if (
           !backwards &&
@@ -441,6 +477,15 @@ class TextRuns {
       isActualText: false,
       hasEOL: false,
     };
+    if (pendingTolerance) {
+      this.#pendingBreak = {
+        before: prevRun,
+        after: this.#run,
+        transform: this.#prevTransform.slice(),
+        textRise: this.#prevTextRise,
+        tolerance: pendingTolerance,
+      };
+    }
     const { glyphs, transform: start } = this.#run;
     const offset =
       ((x - start[4]) * a + (y - start[5]) * b) / (1000 * scale * scale);
@@ -497,7 +542,19 @@ class TextRuns {
     }
   }
 
+  settlePendingBreak() {
+    const pending = this.#pendingBreak;
+    if (pending) {
+      pending.before.hasEOL = true;
+      pending.after.leadingSpace = null;
+      this.#pendingBreak = null;
+    }
+  }
+
   flush(hasEOL = false) {
+    if (hasEOL) {
+      this.settlePendingBreak();
+    }
     const run = this.#run;
     if (run) {
       run.hasEOL = hasEOL;
@@ -518,6 +575,7 @@ class TextRuns {
   }
 
   reset() {
+    this.settlePendingBreak();
     this.flush();
     this.#prevRun = this.#prevGlyph = null;
     this.#space = false;
