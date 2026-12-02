@@ -1033,6 +1033,15 @@ class PDFViewer {
                 ? window.isGECKOVIEW
                 : PDFJSDev.test("GECKOVIEW")
             );
+            eventBus.on(
+              "annotationeditordeletionundone",
+              ({ source, pageNumber }) => {
+                if (source === this.#annotationEditorUIManager) {
+                  this.scrollPageIntoView({ pageNumber });
+                }
+              },
+              evtOpts
+            );
             eventBus.dispatch("annotationeditoruimanager", {
               source: this,
               uiManager: this.#annotationEditorUIManager,
