@@ -133,18 +133,17 @@ function compileFontInfo(font) {
     font
   );
 
-  const lengthEstimate =
+  const buffer = new ArrayBuffer(
     FONT_INFO.OFFSET_STRINGS +
-    4 +
-    stringsLength +
-    4 +
-    (systemFontInfoBuffer?.byteLength ?? 0) +
-    4 +
-    (cssFontInfoBuffer?.byteLength ?? 0) +
-    4 +
-    (font.data?.length ?? 0);
-
-  const buffer = new ArrayBuffer(lengthEstimate);
+      4 +
+      stringsLength +
+      4 +
+      (systemFontInfoBuffer?.byteLength ?? 0) +
+      4 +
+      (cssFontInfoBuffer?.byteLength ?? 0) +
+      4 +
+      (font.data?.length ?? 0)
+  );
   const data = new Uint8Array(buffer);
   const view = new DataView(buffer);
   let offset = 0;
@@ -205,9 +204,8 @@ function compileFontInfo(font) {
     data.set(font.data, offset + 4);
     offset += 4 + font.data.length;
   }
-
-  assert(offset <= buffer.byteLength, "compileFontInfo: Buffer overflow");
-  return buffer.transferToFixedLength(offset);
+  assert(offset === buffer.byteLength, "compileFontInfo: Buffer overflow");
+  return buffer;
 }
 
 function compilePatternInfo(ir) {
