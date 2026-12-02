@@ -2672,6 +2672,15 @@ class AnnotationEditorUIManager {
       for (const editor of editors) {
         this.#addEditorToLayer(editor);
       }
+      if (
+        editors.length === 1 &&
+        editors[0].pageIndex !== this.#currentPageIndex
+      ) {
+        this._eventBus.dispatch("annotationeditordeletionundone", {
+          source: this,
+          pageNumber: editors[0].pageIndex + 1,
+        });
+      }
     };
 
     this.addCommands({ cmd, undo, mustExec: true });
