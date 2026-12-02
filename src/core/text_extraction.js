@@ -458,15 +458,18 @@ function inferSpaces({ glyphs, spaceWidth }, fonts, font, unmirrored) {
       if (!fonts) {
         continue;
       }
-      if (!right.space) {
+      if (right.space) {
+        if (adjustedGap > 0) {
+          fonts.addSpaceGap(font, adjustedGap);
+        }
+      } else if (!left.ligature && !right.ligature) {
+        // A gap beside a ligature applies to the whole glyph.
         fonts.addKerning(
           font,
           (unmirrored ? right : left).unicode,
           (unmirrored ? left : right).unicode,
           adjustedGap
         );
-      } else if (adjustedGap > 0) {
-        fonts.addSpaceGap(font, adjustedGap);
       }
     }
   }

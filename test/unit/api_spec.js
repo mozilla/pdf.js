@@ -5439,6 +5439,21 @@ page 1 / 3`);
         expect(ligature.textLayerAdvance * 20).toBeCloseTo(ligature.width, 2);
       });
 
+      it("keeps gaps beside a mapped ligature out of kerning pairs", async function () {
+        // Different adjustments keep the gaps from being inferred as tracking.
+        const pdfPage = await loadPage({
+          data: buildToUnicodeTextPdf(
+            "BT /F1 20 Tf 10 150 Td [(B) 100 (X) 150 (A)] TJ ET",
+            [["X", "fi"]]
+          ),
+        });
+        const { items, styles } = await pdfPage.getTextContent();
+        const font = new FontTestData(
+          styles[items[0].fontName].textLayerFont.data
+        );
+        font.expectKerningPairs([]);
+      });
+
       it("doesn't map a glyph drawing a digit", async function () {
         const pdfPage = await loadPage({
           data: buildToUnicodeTextPdf("BT /F1 20 Tf 10 150 Td (X) Tj ET", [
