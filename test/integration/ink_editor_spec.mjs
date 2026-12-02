@@ -450,15 +450,16 @@ describe("Ink Editor", () => {
             const pageSelector = `.page[data-page-number = "${pageNumber}"]`;
             await scrollIntoView(page, pageSelector);
           }
+          await page.waitForFunction(
+            () => window.PDFViewerApplication.page === 14
+          );
 
           await kbUndo(page);
           await waitForSerialized(page, 1);
-
-          const thirteenToOne = Array.from(new Array(13).keys(), n => 13 - n);
-          for (const pageNumber of thirteenToOne) {
-            const pageSelector = `.page[data-page-number = "${pageNumber}"]`;
-            await scrollIntoView(page, pageSelector);
-          }
+          const currentPage = await page.evaluate(
+            () => window.PDFViewerApplication.page
+          );
+          expect(currentPage).withContext(`In ${browserName}`).toBe(1);
 
           await page.waitForSelector(editorSelector);
         })
@@ -923,11 +924,20 @@ describe("Ink Editor", () => {
           await waitForSerialized(page, 0);
           await page.waitForSelector("#editorUndoBar", { visible: true });
 
+          await scrollIntoView(page, '.page[data-page-number = "3"]');
+          await page.waitForFunction(
+            () => window.PDFViewerApplication.page === 3
+          );
+
           await page.waitForSelector("#editorUndoBarUndoButton", {
             visible: true,
           });
           await page.click("#editorUndoBarUndoButton");
           await waitForSerialized(page, 1);
+          const currentPage = await page.evaluate(
+            () => window.PDFViewerApplication.page
+          );
+          expect(currentPage).withContext(`In ${browserName}`).toBe(1);
           await page.waitForSelector(editorSelector);
         })
       );
