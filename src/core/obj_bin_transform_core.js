@@ -73,9 +73,8 @@ function compileSystemFontInfo(info) {
       stringsLength: styleStringsLength,
     } = encodeStrings(["style", "weight"], info.style));
   }
-  const lengthEstimate = 4 + stringsLength + styleStringsLength;
 
-  const buffer = new ArrayBuffer(lengthEstimate);
+  const buffer = new ArrayBuffer(4 + stringsLength + styleStringsLength);
   const data = new Uint8Array(buffer);
   const view = new DataView(buffer);
   let offset = 0;
@@ -86,8 +85,11 @@ function compileSystemFontInfo(info) {
   if (encodedStyleStrings) {
     offset = writeStrings(encodedStyleStrings, data, view, offset);
   }
-  assert(offset <= buffer.byteLength, "compileSystemFontInfo: Buffer overflow");
-  return buffer.transferToFixedLength(offset);
+  assert(
+    offset === buffer.byteLength,
+    "compileSystemFontInfo: Buffer overflow"
+  );
+  return buffer;
 }
 
 function compileFontInfo(font) {
