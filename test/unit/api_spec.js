@@ -4342,6 +4342,51 @@ describe("api", function () {
       await loadingTask.destroy();
     });
 
+    it("saves comment edits on an existing underline", async function () {
+      let loadingTask = getDocument(
+        buildGetDocumentParams("annotation-underline.pdf")
+      );
+      let pdfDoc = await loadingTask.promise;
+      const page = await pdfDoc.getPage(1);
+      const annotations = await page.getAnnotations();
+      const underline = annotations.find(
+        annotation => annotation.annotationType === AnnotationType.UNDERLINE
+      );
+      const { id, popupRef, quadPoints, rect } = underline;
+      expect(underline.contentsObj.str).toEqual("Underline content");
+      expect(underline.richText).toBeDefined();
+
+      for (const contents of ["Updated comment", "Edited again"]) {
+        pdfDoc.annotationStorage.setValue(`pdfjs_internal_editor_${id}`, {
+          id,
+          annotationType: AnnotationType.UNDERLINE,
+          pageIndex: 0,
+          popup: { contents, deleted: false },
+          popupRef,
+          modificationDate: new Date("2026-12-02T12:34:56Z"),
+        });
+        const data = await pdfDoc.saveDocument();
+        await loadingTask.destroy();
+
+        loadingTask = getDocument({ data });
+        pdfDoc = await loadingTask.promise;
+        const saved = await (await pdfDoc.getPage(1)).getAnnotations();
+        const updated = saved.find(annotation => annotation.id === id);
+        expect(saved.length).toEqual(annotations.length);
+        expect(updated.annotationType).toEqual(AnnotationType.UNDERLINE);
+        expect(updated.contentsObj.str).toEqual(contents);
+        expect(updated.modificationDate).toEqual("D:20261202123456");
+        expect(updated.richText).toBeUndefined();
+        expect(updated.quadPoints).toEqual(quadPoints);
+        expect(updated.rect).toEqual(rect);
+        expect(updated.popupRef).toEqual(popupRef);
+        expect(
+          saved.find(annotation => annotation.id === popupRef).contentsObj.str
+        ).toEqual(contents);
+      }
+      await loadingTask.destroy();
+    });
+
     it("reuses a newly added popup across saves", async function () {
       let data = await DefaultFileReaderFactory.fetch({
         path: TEST_PDFS_PATH + "issue22124.pdf",
