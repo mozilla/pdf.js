@@ -25,6 +25,7 @@ import { decodeBrotli } from "../../src/core/wasm_loader.js";
 import { DOMBinaryDataFactory } from "../../src/display/binary_data_factory.js";
 import { fetchData as fetchDataDOM } from "../../src/display/dom_utils.js";
 import { ImageResizer } from "../../src/core/image_resizer.js";
+import { stringToUTF16HexString } from "../../src/core/string_utils.js";
 
 const TEST_PDFS_PATH = isNodeJS ? "./test/pdfs/" : "../pdfs/";
 
@@ -109,11 +110,31 @@ function buildPdfWithFont(content, fontObjects) {
   ]);
 }
 
-function buildTextPdf(content, fontEntries = "/Encoding /WinAnsiEncoding") {
+function buildTextPdf(
+  content,
+  fontEntries = "/Encoding /WinAnsiEncoding",
+  ...fontObjects
+) {
   return buildPdfWithFont(content, [
     "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica " +
       `${fontEntries} >>\nendobj\n`,
+    ...fontObjects,
   ]);
+}
+
+function buildToUnicodeTextPdf(content, mappings) {
+  const entries = mappings.map(
+    ([code, text]) =>
+      `<${stringToBytes(code).toHex()}> <${stringToUTF16HexString(text)}>`
+  );
+  const cmap =
+    "1 begincodespacerange <00> <FF> endcodespacerange " +
+    `${entries.length} beginbfchar ${entries.join(" ")} endbfchar`;
+  return buildTextPdf(
+    content,
+    "/Encoding /WinAnsiEncoding /ToUnicode 6 0 R",
+    `6 0 obj\n<< /Length ${cmap.length} >>\nstream\n${cmap}\nendstream\nendobj\n`
+  );
 }
 
 function buildVerticalTextPdf(content) {
@@ -373,6 +394,7 @@ export {
   BoundedXRefMock,
   buildGetDocumentParams,
   buildTextPdf,
+  buildToUnicodeTextPdf,
   buildVerticalTextPdf,
   CMAP_URL,
   createIdFactory,

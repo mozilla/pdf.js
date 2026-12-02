@@ -1230,6 +1230,8 @@ class PDFDocumentProxy {
  * @property {number} [wordSpacing] - Additional word spacing, in em.
  * @property {number} [textLayerAdvance] - Advance of the text in the generated
  *   font, without the letter and word spacing, in em.
+ * @property {string} [textLayerLigature] - OpenType feature that selects the
+ *   glyph for this span in the generated font.
  * @property {string} [textLayerStr] - Text with fixed-width spaces for
  *   rendering with the generated font. It has the same length as `str`.
  */

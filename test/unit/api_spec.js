@@ -36,6 +36,7 @@ import {
   assemblePdf,
   buildGetDocumentParams,
   buildTextPdf,
+  buildToUnicodeTextPdf,
   buildVerticalTextPdf,
   CMAP_URL,
   DefaultBinaryDataFactory,
@@ -5424,6 +5425,35 @@ page 1 / 3`);
         expect(b.textLayerAdvance).toBeCloseTo(0.55, 3);
       });
 
+      it("preserves glyph origins and spaces around a mapped ligature", async function () {
+        const pdfPage = await loadPage({
+          data: buildToUnicodeTextPdf("BT /F1 20 Tf 10 150 Td (A X B) Tj ET", [
+            ["X", "fi"],
+          ]),
+        });
+        const { items } = await pdfPage.getTextContent();
+        expect(mergeText(items)).toEqual("A fi B");
+        const ligature = items.find(
+          ({ textLayerLigature }) => textLayerLigature
+        );
+        expect(ligature.str).toBe("fi");
+        expect(ligature.transform[4]).toBeCloseTo(28.9, 2);
+        expect(ligature.textLayerAdvance * 20).toBeCloseTo(ligature.width, 2);
+      });
+
+      it("doesn't map a glyph drawing a digit", async function () {
+        const pdfPage = await loadPage({
+          data: buildToUnicodeTextPdf("BT /F1 20 Tf 10 150 Td (X) Tj ET", [
+            ["X", "a1"],
+          ]),
+        });
+        const { items } = await pdfPage.getTextContent();
+        const item = items.find(({ str }) => str);
+        expect(item.str).toBe("a1");
+        expect(item.textLayerLigature).toBeUndefined();
+        expect(item.textLayerAdvance).toBeUndefined();
+      });
+
       it("kerns across a combining mark in the text layer", async function () {
         const pdfPage = await loadTextPage(
           "BT /F1 20 Tf 10 150 Td [(\\200\\201) 100 (\\202)] TJ ET",
@@ -5740,12 +5770,14 @@ page 1 / 3`);
         enableNormalization: false,
       });
 
-      expect(items).toEqual([
-        jasmine.objectContaining({
-          str: "सप्रणाम",
-        }),
-      ]);
-      expect(items[0]?.width).toBeCloseTo(109.12, 4);
+      expect(items.map(({ str }) => str).join("")).toBe("सप्रणाम");
+      const ligature = items.find(({ str }) => str === "प्र");
+      expect(ligature.textLayerLigature).toBeDefined();
+      expect(ligature.width).toBeCloseTo(20.96, 4);
+      expect(items.reduce((sum, item) => sum + item.width, 0)).toBeCloseTo(
+        109.12,
+        4
+      );
 
       await loadingTask.destroy();
     });
@@ -6270,12 +6302,11 @@ Caron Broadcasting, Inc., an Ohio corporation (“Lessee”).`)
         (item, index) => index > start && item.type === "endMarkedContent"
       );
 
-      expect(items.slice(start + 1, end).map(item => item.str)).toEqual([
-        "",
+      expect(mergeText(items.slice(start + 1, end)).trim()).toEqual(
         "PDF/UA is not a separate file-format but simply a way to use the " +
-          "familiar PDF format invented by Adobe",
-        "Systems and now standardized as ISO 32000.[5]",
-      ]);
+          "familiar PDF format invented by Adobe\n" +
+          "Systems and now standardized as ISO 32000.[5]"
+      );
 
       await loadingTask.destroy();
     });
