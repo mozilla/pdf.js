@@ -498,6 +498,12 @@ class AnnotationFactory {
             StampAnnotation.createNewAnnotation(xref, annotation, changes, {})
           );
           break;
+        default:
+          if (annotation.oldAnnotation && annotation.popup) {
+            promises.push(
+              MarkupAnnotation.saveExistingComment(xref, annotation, changes)
+            );
+          }
       }
     }
 
@@ -1967,8 +1973,25 @@ class MarkupAnnotation extends Annotation {
       data: annotationDict,
     });
 
-    const retRef = { ref: annotationRef };
-    const { popup } = annotation;
+    return MarkupAnnotation.#savePopup(
+      xref,
+      annotation,
+      annotationDict,
+      changes
+    );
+  }
+
+  static saveExistingComment(xref, annotation, changes) {
+    const { oldAnnotation, ref, modificationDate } = annotation;
+    oldAnnotation.set("M", `D:${getModificationDate(modificationDate)}`);
+    // The comment editor replaces rich text with plain text.
+    oldAnnotation.delete("RC");
+    changes.put(ref, { data: oldAnnotation });
+    return this.#savePopup(xref, annotation, oldAnnotation, changes);
+  }
+
+  static #savePopup(xref, { ref, popup }, annotationDict, changes) {
+    const retRef = { ref };
     if (popup) {
       if (popup.deleted) {
         annotationDict.delete("Popup");
@@ -1977,7 +2000,7 @@ class MarkupAnnotation extends Annotation {
         return retRef;
       }
       const popupRef = (popup.ref ||= xref.getNewTemporaryRef());
-      popup.parent = annotationRef;
+      popup.parent = ref;
       const popupDict = PopupAnnotation.createNewDict(popup, xref);
       changes.put(popupRef, { data: popupDict });
       annotationDict.setIfDefined(
