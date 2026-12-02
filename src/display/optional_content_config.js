@@ -322,6 +322,18 @@ class OptionalContentConfig {
     return this.#initialHash === null || this.getHash() === this.#initialHash;
   }
 
+  getPrintConfig() {
+    if (typeof PDFJSDev !== "undefined" && PDFJSDev.test("WORKER_THREAD")) {
+      throw new Error("Not implemented: getPrintConfig");
+    }
+
+    // Apply print defaults while preserving explicit visibility changes.
+    return OptionalContentConfig.fromSerializable({
+      ...this.serializable,
+      renderingIntent: RenderingIntentFlag.PRINT,
+    });
+  }
+
   getOrder() {
     if (typeof PDFJSDev !== "undefined" && PDFJSDev.test("WORKER_THREAD")) {
       throw new Error("Not implemented: getOrder");

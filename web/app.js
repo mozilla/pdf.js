@@ -2414,6 +2414,10 @@ const PDFViewerApplication = {
       pagesOverview: this.pdfViewer.getPagesOverview(),
       printContainer: this.appConfig.printContainer,
       printResolution: AppOptions.get("printResolution"),
+      optionalContentConfigPromise:
+        this.pdfViewer.optionalContentConfigPromise.then(config =>
+          config.getPrintConfig()
+        ),
       printAnnotationStoragePromise: this._printAnnotationStoragePromise,
     });
     this.forceRendering();

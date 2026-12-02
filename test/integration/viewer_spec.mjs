@@ -2492,6 +2492,34 @@ describe("PDF viewer", () => {
       }
     });
 
+    it("prints user-selected layer visibility and retains untouched print defaults (bug 2099520)", async () => {
+      pages = await loadPrintTest("bug2099520.pdf", ".page canvas", () => {
+        window._capturePrint = () => {
+          const layerCount = 4;
+          const image = document.querySelector("#printContainer img");
+          const ctx = new OffscreenCanvas(layerCount, 1).getContext("2d");
+          // Sample the centers of the four layer rectangles.
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(image, 0, 0, layerCount, 1);
+          const { data } = ctx.getImageData(0, 0, layerCount, 1);
+          return Array.from(data).filter((_, index) => index % 4 === 0);
+        };
+      });
+
+      await Promise.all(
+        pages.map(async ([browserName, page]) => {
+          const [shown, hidden] = await openLayersView(page);
+          await shown.click();
+          await hidden.click();
+
+          // Hidden layers leave the paper white.
+          expect(await printAndCapture(page))
+            .withContext(`In ${browserName}`)
+            .toEqual([255, 0, 255, 0]);
+        })
+      );
+    });
+
     it("keeps print image blob URLs accessible until destroy() is called (issue #19988)", async () => {
       pages = await loadPrintTest(
         "basicapi.pdf",
