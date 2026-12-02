@@ -2639,6 +2639,7 @@ class PartialEvaluator {
       if (textContent.items.length === 0) {
         return;
       }
+      textRuns.settlePendingBreak();
       textExtraction.collect(textContent);
       textContent.items = [];
       textContent.styles = Object.create(null);
