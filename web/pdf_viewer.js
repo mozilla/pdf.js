@@ -1565,23 +1565,6 @@ class PDFViewer {
     this.#staleLocation = true;
   }
 
-  /**
-   * Recompute `this._location` when a panning invalidated it.
-   *
-   * It's normally refreshed on an animation frame, hence panning several times
-   * in a row, e.g. once per touch move, leaves it behind: restoring the
-   * position from it would then undo those pannings.
-   */
-  #refreshLocation() {
-    if (!this.#staleLocation) {
-      return;
-    }
-    const { first } = this._getVisiblePages();
-    if (first) {
-      this._updateLocation(first);
-    }
-  }
-
   #setScaleUpdatePages(
     newScale,
     newValue,
@@ -1611,6 +1594,14 @@ class PDFViewer {
     }
     this.clearSelection();
 
+    if (!noScroll && this.#staleLocation) {
+      // Capture any panning since the last update before resizing the pages.
+      const { first } = this._getVisiblePages();
+      if (first) {
+        this._updateLocation(first);
+      }
+    }
+
     this.viewer.style.setProperty(
       "--scale-factor",
       newScale * PixelsPerInch.PDF_TO_CSS_UNITS
@@ -1633,8 +1624,6 @@ class PDFViewer {
     this._currentScale = newScale;
 
     if (!noScroll) {
-      this.#refreshLocation();
-
       let page = this._currentPageNumber,
         dest;
       if (
