@@ -31,6 +31,7 @@ import {
 import { FontLoader } from "./font_loader.js";
 import { OutputScale } from "./output_scale.js";
 import { setLayerDimensions } from "./dom_utils.js";
+import { yieldToEventLoop } from "./display_utils.js";
 
 /**
  * @typedef {object} TextLayerParameters
@@ -52,6 +53,10 @@ import { setLayerDimensions } from "./dom_utils.js";
  */
 
 const MAX_TEXT_DIVS_TO_RENDER = 100000;
+// The time spent processing the text items before yielding to the event loop.
+const PROCESSING_TIME = 15; // ms
+// The number of text items processed before checking the processing time.
+const PROCESSING_STEPS = 10;
 const DEFAULT_FONT_SIZE = 30;
 const SPACING_PROPERTIES = ["letterSpacing", "wordSpacing"];
 
@@ -239,7 +244,7 @@ class TextLayer {
             this.#rootContainer.classList.add("textLayerFonts");
           }
         }
-        this.#processItems(value.items);
+        await this.#processItems(value.items);
       }
     } catch (reason) {
       this.#capability.reject(reason);
@@ -342,11 +347,23 @@ class TextLayer {
     return this.#textContentItemsStr;
   }
 
-  #processItems(items) {
+  async #processItems(items) {
     if (this.#disableProcessItems) {
       return;
     }
+    let endTime = Date.now() + PROCESSING_TIME;
+    let steps = 0;
     for (const item of items) {
+      if (++steps > PROCESSING_STEPS) {
+        steps = 0;
+        if (Date.now() > endTime) {
+          await yieldToEventLoop();
+          if (!this.#reader) {
+            return; // Cancelled.
+          }
+          endTime = Date.now() + PROCESSING_TIME;
+        }
+      }
       // No point in rendering many divs as it would make the browser
       // unusable even after the divs are rendered.
       if (this.#textDivs.length > MAX_TEXT_DIVS_TO_RENDER) {

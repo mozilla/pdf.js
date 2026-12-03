@@ -29,6 +29,7 @@ import { OffscreenCanvasFactory } from "./offscreen_canvas_factory.js";
 import { OptionalContentConfig } from "./optional_content_config.js";
 import { PDFObjects } from "./pdf_objects.js";
 import { WorkerFilterFactory } from "./worker_filter_factory.js";
+import { yieldToEventLoop } from "./display_utils.js";
 
 const PARTIAL_FRAME_TIME = 500; // ms
 
@@ -55,10 +56,6 @@ class RendererMessageHandler {
   static #operatorLists = new Map();
 
   static #renderTaskStates = new Map();
-
-  static #yieldChannel = null;
-
-  static #yieldResolvers = [];
 
   static {
     // Worker thread (and not Node.js)?
@@ -269,23 +266,9 @@ class RendererMessageHandler {
       }
       // The continuation may resolve synchronously; yield so cancellation
       // messages can be processed between slices.
-      await this.#yield();
+      await yieldToEventLoop();
     }
     return renderTaskState.operatorListIdx;
-  }
-
-  // Use messages to avoid the 4 ms minimum delay on nested timers.
-  static #yield() {
-    if (!this.#yieldChannel) {
-      this.#yieldChannel = new MessageChannel();
-      this.#yieldChannel.port1.onmessage = () => {
-        this.#yieldResolvers.shift()();
-      };
-    }
-    const { promise, resolve } = createPromiseCapability();
-    this.#yieldResolvers.push(resolve);
-    this.#yieldChannel.port2.postMessage(null);
-    return promise;
   }
 
   static #setupObjectHandler(handler) {

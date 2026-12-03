@@ -13,7 +13,13 @@
  * limitations under the License.
  */
 
-import { BaseException, DrawOPS, Util, warn } from "../shared/util.js";
+import {
+  BaseException,
+  createPromiseCapability,
+  DrawOPS,
+  Util,
+  warn,
+} from "../shared/util.js";
 import { MathClamp } from "../shared/math_clamp.js";
 
 class PixelsPerInch {
@@ -309,6 +315,23 @@ function makePathFromDrawOPS(data) {
   return path;
 }
 
+let yieldChannel = null;
+const yieldResolvers = [];
+
+// Use messages to avoid the 4 ms minimum delay on nested timers.
+function yieldToEventLoop() {
+  if (!yieldChannel) {
+    yieldChannel = new MessageChannel();
+    yieldChannel.port1.onmessage = () => {
+      yieldResolvers.shift()();
+    };
+  }
+  const { promise, resolve } = createPromiseCapability();
+  yieldResolvers.push(resolve);
+  yieldChannel.port2.postMessage(null);
+  return promise;
+}
+
 export {
   applyOpacity,
   computeLuminance,
@@ -320,4 +343,5 @@ export {
   makePathFromDrawOPS,
   PixelsPerInch,
   RenderingCancelledException,
+  yieldToEventLoop,
 };

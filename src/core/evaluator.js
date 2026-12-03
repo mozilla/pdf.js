@@ -118,17 +118,6 @@ const PatternType = {
   SHADING: 2,
 };
 
-// Optionally avoid sending individual, or very few, text chunks to reduce
-// `postMessage` overhead with ReadableStream (see issue 13962).
-//
-// PLEASE NOTE: This value should *not* be too large (it's used as a lower limit
-// in `enqueueChunk`), since that would cause streaming of textContent to become
-// essentially useless in practice by sending all (or most) chunks at once.
-// Also, a too large value would (indirectly) affect the main-thread `textLayer`
-// building negatively by forcing all textContent to be handled at once, which
-// could easily end up hurting *overall* performance (e.g. rendering as well).
-const TEXT_CHUNK_BATCH_SIZE = 10;
-
 // The page-space rise offset of the text drawn without Ts.
 const NO_TEXT_RISE = Object.freeze([0, 0]);
 
@@ -2646,15 +2635,11 @@ class PartialEvaluator {
       }
     }
 
-    function enqueueChunk(batch = false) {
-      const length = textContent.items.length;
-      if (length === 0) {
+    function collectTextContent() {
+      if (textContent.items.length === 0) {
         return;
       }
-      if (batch && length < TEXT_CHUNK_BATCH_SIZE) {
-        return;
-      }
-      textExtraction.enqueue(textContent, length);
+      textExtraction.collect(textContent);
       textContent.items = [];
       textContent.styles = Object.create(null);
     }
@@ -2663,8 +2648,8 @@ class PartialEvaluator {
 
     return new Promise(function promiseBody(resolve, reject) {
       const next = function (promise) {
-        enqueueChunk(/* batch = */ true);
-        Promise.all([promise, textExtraction.ready]).then(function () {
+        collectTextContent();
+        promise.then(function () {
           try {
             promiseBody(resolve, reject);
           } catch (ex) {
@@ -2673,6 +2658,7 @@ class PartialEvaluator {
         }, reject);
       };
       task.ensureNotTerminated();
+      textExtraction.ensureNotCancelled();
       timeSlotManager.reset();
 
       const operation = {};
@@ -2873,9 +2859,8 @@ class PartialEvaluator {
                     ? `_x${dict.objId}`
                     : markedContentScope;
 
-                // Enqueue the `textContent` chunk before parsing the /Form
-                // XObject.
-                enqueueChunk();
+                // Collect the preceding text before parsing the /Form XObject.
+                collectTextContent();
                 const { chunkCount } = textExtraction;
 
                 self
@@ -3015,11 +3000,6 @@ class PartialEvaluator {
             }
             break;
         } // switch
-        if (textContent.items.length >= textExtraction.desiredSize) {
-          // Wait for ready, if we reach highWaterMark.
-          stop = true;
-          break;
-        }
       } // while
       if (stop) {
         next(deferred);
@@ -3027,7 +3007,7 @@ class PartialEvaluator {
       }
       textRuns.flush();
       closePendingMarkedContentItems();
-      enqueueChunk();
+      collectTextContent();
       resolve();
     }).catch(reason => {
       if (reason instanceof AbortException) {
@@ -3042,7 +3022,7 @@ class PartialEvaluator {
 
         textRuns.flush();
         closePendingMarkedContentItems();
-        enqueueChunk();
+        collectTextContent();
         return;
       }
       throw reason;

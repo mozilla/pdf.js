@@ -30,7 +30,6 @@ import {
   RenderingIntentFlag,
   setVerbosityLevel,
   shadow,
-  TEXT_CONTENT_CHUNK_SIZE,
   unreachable,
   warn,
 } from "../shared/util.js";
@@ -1802,19 +1801,12 @@ class PDFPageProxy {
    * @returns {ReadableStream} Stream for reading text content chunks.
    */
   streamTextContent({ enableMarkedContent, enableNormalization } = {}) {
-    return this._transport.messageHandler.sendWithStream(
-      "GetTextContent",
-      {
-        pageId: this.#pagesMapper.getPageId(this._pageIndex + 1) - 1,
-        pageIndex: this._pageIndex,
-        enableMarkedContent: enableMarkedContent !== false,
-        enableNormalization: enableNormalization !== false,
-      },
-      {
-        highWaterMark: TEXT_CONTENT_CHUNK_SIZE,
-        size: textContent => textContent.items.length,
-      }
-    );
+    return this._transport.messageHandler.sendWithStream("GetTextContent", {
+      pageId: this.#pagesMapper.getPageId(this._pageIndex + 1) - 1,
+      pageIndex: this._pageIndex,
+      enableMarkedContent: enableMarkedContent !== false,
+      enableNormalization: enableNormalization !== false,
+    });
   }
 
   /**
@@ -1847,7 +1839,9 @@ class PDFPageProxy {
       }
       textContent.lang ??= value.lang;
       Object.assign(textContent.styles, value.styles);
-      textContent.items.push(...value.items);
+      for (const item of value.items) {
+        textContent.items.push(item);
+      }
     }
     return textContent;
   }
