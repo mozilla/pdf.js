@@ -5648,6 +5648,36 @@ page 1 / 3`);
         const font = new FontTestData(styles[item.fontName].textLayerFont.data);
         font.expectKerningPairs([["C", "B", -100]]);
       });
+
+      it("uses a form's own font when it reuses the page's font name", async function () {
+        const font = widths =>
+          "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica " +
+          `/FirstChar 65 /LastChar 66 /Widths [${widths}] >>`;
+        const pdfPage = await loadPage({
+          data: buildSinglePagePdf(
+            "/MediaBox [0 0 200 200] /Contents 4 0 R " +
+              "/Resources << /Font << /F1 5 0 R >> /XObject << /Fm0 6 0 R >> >>",
+            [
+              streamObject("BT /F1 10 Tf 10 150 Td (AB) Tj ET /Fm0 Do"),
+              font("500 500"),
+              streamObject(
+                "BT /F1 10 Tf 10 100 Td (AB) Tj ET",
+                "/Type /XObject /Subtype /Form /BBox [0 0 200 200] " +
+                  "/Resources << /Font << /F1 7 0 R >> >>"
+              ),
+              font("700 700"),
+            ]
+          ),
+        });
+
+        const { items } = await pdfPage.getTextContent();
+
+        expect(items.map(({ str, width }) => [str, width])).toEqual([
+          ["AB", 10],
+          ["AB", 14],
+        ]);
+        expect(items[0].fontName).not.toBe(items[1].fontName);
+      });
     });
 
     it("gets text content, with no extra spaces (issue 13226)", async function () {
