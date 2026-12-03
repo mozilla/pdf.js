@@ -189,6 +189,8 @@ const PDFViewerApplication = {
   _contentDispositionFilename: null,
   _contentLength: null,
   _saveInProgress: false,
+  _savedAnnotationHash: "",
+  _savedStructuralChangesKey: "",
   _downloadOrSavePromise: null,
   _wheelUnusedTicks: 0,
   _wheelUnusedFactor: 1,
@@ -1263,6 +1265,35 @@ const PDFViewerApplication = {
     this._caretBrowsing.moveCaret(isUp, select);
   },
 
+  _getAnnotationHash() {
+    return this.pdfDocument?.annotationStorage.serializable.hash ?? "";
+  },
+
+  _getStructuralChangesKey() {
+    return this.pdfThumbnailViewer?.hasStructuralChanges()
+      ? JSON.stringify(this.pdfThumbnailViewer.getStructuralChanges())
+      : "";
+  },
+
+  _hasUnsavedChanges() {
+    return (
+      !!this.pdfDocument &&
+      (this._getAnnotationHash() !== this._savedAnnotationHash ||
+        this._getStructuralChangesKey() !== this._savedStructuralChangesKey ||
+        this._mergedDocumentNeedsSaving === true)
+    );
+  },
+
+  _markSaved(pdfDocument, annotationHash, structuralChangesKey) {
+    if (pdfDocument !== this.pdfDocument) {
+      return;
+    }
+    this._savedAnnotationHash = annotationHash;
+    this._savedStructuralChangesKey = structuralChangesKey;
+    delete this._mergedDocumentNeedsSaving;
+    this.setTitle();
+  },
+
   setTitleUsingUrl(url = "", downloadUrl = null) {
     this.url = url;
     this.baseUrl =
@@ -1306,7 +1337,7 @@ const PDFViewerApplication = {
       return;
     }
     const hasChangesIndicator =
-      this._hasChanges() && !this.pdfRenderingQueue.printing;
+      this._hasUnsavedChanges() && !this.pdfRenderingQueue.printing;
     document.title = `${hasChangesIndicator ? "* " : ""}${title}`;
   },
 
@@ -1362,7 +1393,7 @@ const PDFViewerApplication = {
     if (
       (typeof PDFJSDev === "undefined" ||
         PDFJSDev.test("GENERIC && !TESTING")) &&
-      this._hasChanges() &&
+      this._hasUnsavedChanges() &&
       this._annotationStorageModified
     ) {
       try {
@@ -1418,6 +1449,8 @@ const PDFViewerApplication = {
     this._contentDispositionFilename = null;
     this._contentLength = null;
     this._saveInProgress = false;
+    this._savedAnnotationHash = "";
+    this._savedStructuralChangesKey = "";
     this._hasAnnotationEditors = false;
 
     promises.push(
@@ -1570,17 +1603,25 @@ const PDFViewerApplication = {
       } else {
         await this.pdfScriptingManager.dispatchWillSave();
       }
+      const annotationHash = this._getAnnotationHash();
+      const structuralChangesKey = this._getStructuralChangesKey();
       const data = await pdfDocument.saveDocument({
         printToPDF: this.externalServices.printToPDF,
         flatten,
         intent,
       });
-      this.downloadManager.download(
+      if (pdfDocument !== this.pdfDocument) {
+        return;
+      }
+      await this.downloadManager.download(
         data,
         this._downloadUrl,
         this._docFilename,
         /* isModified = */ true
       );
+      if (!flatten) {
+        this._markSaved(pdfDocument, annotationHash, structuralChangesKey);
+      }
     } catch (reason) {
       // Fall back to downloading the source PDF.
       console.error(`Error when saving the document:`, reason);
@@ -1657,15 +1698,16 @@ const PDFViewerApplication = {
           data: this.pdfThumbnailViewer.getStructuralChanges(),
           flatten,
           intent,
+          saveWholeDocument: true,
         });
       } else {
         const { pdfDocument } = this;
         // Flattening requires a save even without edits.
         const mustSave =
-          pdfDocument && (flatten || pdfDocument.annotationStorage.size > 0);
+          pdfDocument &&
+          (flatten || this._hasChanges() || this._hasUnsavedChanges());
         await (mustSave ? this.save({ flatten, intent }) : this.download());
       }
-      delete this._mergedDocumentNeedsSaving;
     } finally {
       this.setTitle();
       classList.remove("wait");
@@ -2300,6 +2342,7 @@ const PDFViewerApplication = {
       if (typeof PDFJSDev === "undefined" || PDFJSDev.test("GENERIC")) {
         this._annotationStorageModified = true;
       }
+      this.setTitle();
     };
     annotationStorage.onResetModified = () => {
       if (typeof PDFJSDev === "undefined" || PDFJSDev.test("GENERIC")) {
@@ -2602,6 +2645,7 @@ const PDFViewerApplication = {
       );
     }
     eventBus.on("pagesedited", this.onPagesEdited.bind(this), opts);
+    eventBus.on("editingstateschanged", () => this.setTitle(), opts);
     eventBus.on("saveextractedpages", this.onSavePages.bind(this), opts);
     eventBus.on("saveandload", this.onSaveAndLoad.bind(this), opts);
   },
@@ -2784,12 +2828,14 @@ const PDFViewerApplication = {
 
   onPagesEdited(data) {
     this.pdfViewer.onPagesEdited(data);
+    this.setTitle();
   },
 
   async onSavePages({
     data: { pageInfos, copyLevels },
     flatten = false,
     intent = "print",
+    saveWholeDocument = false,
   }) {
     if (typeof PDFJSDev !== "undefined" && PDFJSDev.test("TESTING")) {
       return;
@@ -2800,6 +2846,7 @@ const PDFViewerApplication = {
     }
     const isPrinting = flatten && intent === "print";
     let modifiedPdfBytes;
+    let annotationHash, structuralChangesKey;
     try {
       if (
         isPrinting &&
@@ -2807,6 +2854,8 @@ const PDFViewerApplication = {
       ) {
         return;
       }
+      annotationHash = this._getAnnotationHash();
+      structuralChangesKey = this._getStructuralChangesKey();
       modifiedPdfBytes = await pdfDocument.extractPages(pageInfos, copyLevels, {
         flatten,
         intent,
@@ -2822,12 +2871,18 @@ const PDFViewerApplication = {
       );
       return;
     }
-    this.downloadManager.download(
+    if (pdfDocument !== this.pdfDocument) {
+      return;
+    }
+    await this.downloadManager.download(
       modifiedPdfBytes,
       this._downloadUrl,
       this._docFilename,
       /* isModified = */ true
     );
+    if (saveWholeDocument && !flatten) {
+      this._markSaved(pdfDocument, annotationHash, structuralChangesKey);
+    }
   },
 
   async onSaveAndLoad({ data: { pageInfos, copyLevels } }) {
@@ -2854,6 +2909,7 @@ const PDFViewerApplication = {
     });
     this._downloadUrl = downloadUrl;
     this._isMergedDocument = true;
+    this.setTitle();
   },
 
   _accumulateTicks(ticks, prop) {
@@ -3345,7 +3401,7 @@ function closeSignatureProperties({ target }) {
 }
 
 function onBeforeUnload(evt) {
-  if (this._hasChanges()) {
+  if (this._hasUnsavedChanges()) {
     evt.preventDefault();
     evt.returnValue = "";
     return false;

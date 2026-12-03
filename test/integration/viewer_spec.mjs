@@ -20,6 +20,7 @@ import {
   decodePNG,
   getRect,
   getSpanRectFromText,
+  highlightSpan,
   loadAndWait,
   pinch,
   scrollIntoView,
@@ -28,6 +29,7 @@ import {
   waitAndClick,
   waitForPageChanging,
   waitForPageRendered,
+  waitForSerialized,
   waitForTextToBe,
 } from "./test_utils.mjs";
 import path from "path";
@@ -1799,6 +1801,89 @@ describe("PDF viewer", () => {
             return false;
           });
           expect(hasThrown).withContext(`In ${browserName}`).toBeTrue();
+        })
+      );
+    });
+  });
+
+  describe("Unsaved changes indicator (issue 22637)", () => {
+    let pages;
+
+    beforeEach(async () => {
+      pages = await loadAndWait("tracemonkey.pdf", ".annotationEditorLayer");
+    });
+
+    afterEach(async () => {
+      await closePages(pages);
+    });
+
+    it("must clear the indicator after saving and restore it after editing", async () => {
+      await Promise.all(
+        pages.map(async ([browserName, page]) => {
+          const isDirty = () =>
+            page.evaluate(() => document.title.startsWith("* "));
+          expect(await isDirty())
+            .withContext(browserName)
+            .toBeFalse();
+
+          await switchToEditor("Highlight", page);
+          await highlightSpan(page, 1, "Abstract");
+          await waitForSerialized(page, 1);
+          expect(await isDirty())
+            .withContext(browserName)
+            .toBeTrue();
+
+          // Intercept the download to avoid opening a native save dialog.
+          // The actual PDF serialization and viewer save path still run.
+          const firstSave = await page.evaluate(async () => {
+            const app = window.PDFViewerApplication;
+            let savedData;
+            const download = app.downloadManager.download;
+            app.downloadManager.download = data => {
+              savedData = data;
+            };
+            try {
+              await app.downloadOrSave();
+              return savedData?.length > 0;
+            } finally {
+              app.downloadManager.download = download;
+            }
+          });
+          expect(firstSave).withContext(browserName).toBeTrue();
+          expect(await isDirty())
+            .withContext(browserName)
+            .toBeFalse();
+
+          await highlightSpan(page, 1, "Languages");
+          await waitForSerialized(page, 2);
+          expect(await isDirty())
+            .withContext(browserName)
+            .toBeTrue();
+
+          const secondSave = await page.evaluate(async () => {
+            const app = window.PDFViewerApplication;
+            let savedData;
+            const download = app.downloadManager.download;
+            app.downloadManager.download = data => {
+              savedData = data;
+            };
+            try {
+              await app.downloadOrSave();
+            } finally {
+              app.downloadManager.download = download;
+            }
+            const indicatorAfterSave = document.title.startsWith("* ");
+            await app.open({ data: savedData });
+            const pdfPage = await app.pdfDocument.getPage(1);
+            const annotations = await pdfPage.getAnnotations();
+            return {
+              hasIndicator: indicatorAfterSave,
+              highlights: annotations.filter(a => a.subtype === "Highlight")
+                .length,
+            };
+          });
+          expect(secondSave.hasIndicator).withContext(browserName).toBeFalse();
+          expect(secondSave.highlights).withContext(browserName).toBe(2);
         })
       );
     });
