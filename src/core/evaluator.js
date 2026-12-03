@@ -2484,8 +2484,9 @@ class PartialEvaluator {
       }
     }
 
-    async function handleSetFont(fontName, fontRef) {
-      const translated = await self.loadFont(
+    function handleSetFont(fontName, fontRef, fontSize) {
+      textState.fontSize = fontSize;
+      const fontPromise = self.loadFont(
         fontName,
         fontRef,
         resources,
@@ -2495,9 +2496,16 @@ class PartialEvaluator {
         seenRefs
       );
 
-      textState.loadedName = translated.loadedName;
-      textState.font = translated.font;
-      textState.fontMatrix = translated.font.fontMatrix || FONT_IDENTITY_MATRIX;
+      // `loadFont` returns the cached promise of an already loaded font.
+      if (fontPromise === textState.fontPromise) {
+        return null;
+      }
+      return fontPromise.then(({ loadedName, font }) => {
+        textState.fontPromise = fontPromise;
+        textState.loadedName = loadedName;
+        textState.font = font;
+        textState.fontMatrix = font.fontMatrix || FONT_IDENTITY_MATRIX;
+      });
     }
 
     // Line-positioning operators replace the text position and start a new
@@ -2691,21 +2699,16 @@ class PartialEvaluator {
 
         switch (fn | 0) {
           case OPS.setFont:
-            // Optimization to ignore multiple identical Tf commands.
-            const fontNameArg = args[0].name,
-              fontSizeArg = args[1];
-            if (
-              textState.font &&
-              fontNameArg === textState.fontName &&
-              fontSizeArg === textState.fontSize
-            ) {
-              break;
+            const fontUpdate = handleSetFont(
+              /* fontName = */ args[0].name,
+              /* fontRef = */ null,
+              /* fontSize = */ args[1]
+            );
+            if (fontUpdate) {
+              next(fontUpdate);
+              return;
             }
-
-            textState.fontName = fontNameArg;
-            textState.fontSize = fontSizeArg;
-            next(handleSetFont(fontNameArg, null));
-            return;
+            break;
           case OPS.setTextRise:
             textState.textRise = args[0];
             break;
@@ -2950,12 +2953,11 @@ class PartialEvaluator {
                 }
                 textRuns.flush();
 
-                textState.fontName = null;
-                textState.fontSize = gStateFont[1];
-                handleSetFont(null, gStateFont[0]).then(
-                  resolveGState,
-                  rejectGState
-                );
+                handleSetFont(
+                  /* fontName = */ null,
+                  /* fontRef = */ gStateFont[0],
+                  /* fontSize = */ gStateFont[1]
+                ).then(resolveGState, rejectGState);
               }).catch(reason => {
                 if (reason instanceof AbortException) {
                   return;
@@ -4544,7 +4546,7 @@ class StateManager {
 class TextState {
   ctm = new Float32Array(IDENTITY_MATRIX);
 
-  fontName = null;
+  fontPromise = null;
 
   fontSize = 0;
 

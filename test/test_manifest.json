@@ -10351,6 +10351,13 @@
     "type": "eq"
   },
   {
+    "id": "issue22661-text",
+    "file": "pdfs/issue22661.pdf",
+    "md5": "b46312c818c8e4422b9bbd59b290ddb1",
+    "rounds": 1,
+    "type": "text"
+  },
+  {
     "id": "multiline_compress",
     "file": "pdfs/multiline.pdf",
     "md5": "4727c7d1e4e5c7d45fded8ab7a2e05e5",
