@@ -2856,6 +2856,9 @@ class PartialEvaluator {
                 // executing.
                 // NOTE: Only an issue when `options.ignoreErrors === true`.
                 const currentState = stateManager.state.clone();
+                // The form's resources may give the same font name to a
+                // different font, so its first `Tf` must always load one.
+                currentState.fontName = null;
                 const xObjStateManager = new StateManager(currentState);
 
                 const matrix = lookupMatrix(dict.getArray("Matrix"), null);
