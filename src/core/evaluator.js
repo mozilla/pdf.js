@@ -4590,6 +4590,7 @@ class TextState {
 
   clone() {
     const clone = Object.assign(Object.create(this), this);
+    clone.font = null;
     clone.textMatrix = this.textMatrix.slice();
     clone.textLineMatrix = this.textLineMatrix.slice();
     return clone;
