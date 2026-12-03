@@ -1,0 +1,55 @@
+%PDF-1.5
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [5 0 R 6 0 R 7 0 R 8 0 R] /D << /OFF [6 0 R] /Order [5 0 R 6 0 R 7 0 R 8 0 R] >> >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 25] /Contents 4 0 R /Resources << /Properties << /Layer0 5 0 R /Layer1 6 0 R /Layer2 7 0 R /Layer3 8 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 143 >>
+stream
+/OC /Layer0 BDC
+0 0 25 25 re f
+EMC
+/OC /Layer1 BDC
+25 0 25 25 re f
+EMC
+/OC /Layer2 BDC
+50 0 25 25 re f
+EMC
+/OC /Layer3 BDC
+75 0 25 25 re f
+EMC
+endstream
+endobj
+5 0 obj
+<< /Type /OCG /Name (Shown by default)  >>
+endobj
+6 0 obj
+<< /Type /OCG /Name (Hidden by default)  >>
+endobj
+7 0 obj
+<< /Type /OCG /Name (View only) /Usage << /Print << /PrintState /OFF >> >> >>
+endobj
+8 0 obj
+<< /Type /OCG /Name (Print only) /Usage << /View << /ViewState /OFF >> >> >>
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000009 00000 n 
+0000000165 00000 n 
+0000000222 00000 n 
+0000000399 00000 n 
+0000000592 00000 n 
+0000000650 00000 n 
+0000000709 00000 n 
+0000000802 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R >>
+startxref
+894
+%%EOF

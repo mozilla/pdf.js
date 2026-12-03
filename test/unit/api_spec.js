@@ -3213,6 +3213,20 @@ describe("api", function () {
       await loadingTask.destroy();
     });
 
+    it("snapshots layer visibility for printing (bug 2099520)", async function () {
+      const loadingTask = getDocument(buildGetDocumentParams("bug2099520.pdf"));
+      const pdfDoc = await loadingTask.promise;
+      const config = await pdfDoc.getOptionalContentConfig();
+      const [id] = config.getOrder();
+      config.setVisibility(id, false);
+      const printConfig = config.getPrintConfig();
+
+      config.setVisibility(id, true);
+      expect(printConfig.getGroup(id).visible).toBeFalse();
+
+      await loadingTask.destroy();
+    });
+
     it("gets non-existent permissions", async function () {
       const permissions = await pdfDocument.getPermissions();
       expect(permissions).toBeNull();
