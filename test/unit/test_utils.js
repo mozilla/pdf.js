@@ -99,27 +99,47 @@ function assemblePdf(objects, trailerEntries = "") {
   return stringToBytes(pdf);
 }
 
-function buildPdfWithFont(content, fontObjects) {
+function streamObject(data, entries = "") {
+  return `<< /Length ${data.length} ${entries} >>\nstream\n${data}\nendstream`;
+}
+
+function buildSinglePagePdf(entries = "/MediaBox [0 0 100 100]", objects = []) {
   return assemblePdf([
     "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
     "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
-    "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] " +
-      "/Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>\nendobj\n",
-    `4 0 obj\n<< /Length ${content.length} >>\nstream\n${content}\nendstream\nendobj\n`,
-    ...fontObjects,
+    `3 0 obj\n<< /Type /Page /Parent 2 0 R ${entries} >>\nendobj\n`,
+    ...objects.map((object, i) => `${i + 4} 0 obj\n${object}\nendobj\n`),
   ]);
+}
+
+function buildPdfWithFont(
+  content,
+  objects,
+  { resources = "", pageEntries = "" } = {}
+) {
+  return buildSinglePagePdf(
+    "/MediaBox [0 0 200 200] /Contents 4 0 R " +
+      `/Resources << /Font << /F1 5 0 R >> ${resources} >> ${pageEntries}`,
+    [streamObject(content), ...objects]
+  );
 }
 
 function buildTextPdf(
   content,
-  fontEntries = "/Encoding /WinAnsiEncoding",
-  ...fontObjects
+  {
+    fontEntries = "/Encoding /WinAnsiEncoding",
+    objects = [],
+    ...pageOptions
+  } = {}
 ) {
-  return buildPdfWithFont(content, [
-    "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica " +
-      `${fontEntries} >>\nendobj\n`,
-    ...fontObjects,
-  ]);
+  return buildPdfWithFont(
+    content,
+    [
+      `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica ${fontEntries} >>`,
+      ...objects,
+    ],
+    pageOptions
+  );
 }
 
 function buildToUnicodeTextPdf(content, mappings) {
@@ -130,23 +150,22 @@ function buildToUnicodeTextPdf(content, mappings) {
   const cmap =
     "1 begincodespacerange <00> <FF> endcodespacerange " +
     `${entries.length} beginbfchar ${entries.join(" ")} endbfchar`;
-  return buildTextPdf(
-    content,
-    "/Encoding /WinAnsiEncoding /ToUnicode 6 0 R",
-    `6 0 obj\n<< /Length ${cmap.length} >>\nstream\n${cmap}\nendstream\nendobj\n`
-  );
+  return buildTextPdf(content, {
+    fontEntries: "/Encoding /WinAnsiEncoding /ToUnicode 6 0 R",
+    objects: [streamObject(cmap)],
+  });
 }
 
 function buildVerticalTextPdf(content) {
   return buildPdfWithFont(content, [
-    "5 0 obj\n<< /Type /Font /Subtype /Type0 /BaseFont /VerticalTest " +
-      "/Encoding /UniJIS-UTF16-V /DescendantFonts [6 0 R] >>\nendobj\n",
-    "6 0 obj\n<< /Type /Font /Subtype /CIDFontType0 /BaseFont /VerticalTest " +
+    "<< /Type /Font /Subtype /Type0 /BaseFont /VerticalTest " +
+      "/Encoding /UniJIS-UTF16-V /DescendantFonts [6 0 R] >>",
+    "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /VerticalTest " +
       "/CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 6 >> " +
-      "/FontDescriptor 7 0 R /DW2 [880 -900] >>\nendobj\n",
-    "7 0 obj\n<< /Type /FontDescriptor /FontName /VerticalTest /Flags 4 " +
+      "/FontDescriptor 7 0 R /DW2 [880 -900] >>",
+    "<< /Type /FontDescriptor /FontName /VerticalTest /Flags 4 " +
       "/FontBBox [0 -120 1000 880] /ItalicAngle 0 /Ascent 880 /Descent -120 " +
-      "/CapHeight 700 /StemV 80 >>\nendobj\n",
+      "/CapHeight 700 /StemV 80 >>",
   ]);
 }
 
@@ -393,6 +412,7 @@ export {
   assemblePdf,
   BoundedXRefMock,
   buildGetDocumentParams,
+  buildSinglePagePdf,
   buildTextPdf,
   buildToUnicodeTextPdf,
   buildVerticalTextPdf,
@@ -405,6 +425,7 @@ export {
   getCrossOriginHostname,
   ICC_URL,
   STANDARD_FONT_DATA_URL,
+  streamObject,
   TEST_PDFS_PATH,
   TestPdfsServer,
   WASM_URL,

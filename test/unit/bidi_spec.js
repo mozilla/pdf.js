@@ -13,7 +13,7 @@
  * limitations under the License.
  */
 
-import { bidi } from "../../src/core/bidi.js";
+import { bidi, getVisualPositions } from "../../src/core/bidi.js";
 import { fetchData } from "../../src/display/dom_utils.js";
 import { isNodeJS } from "../../src/shared/util.js";
 
@@ -391,5 +391,14 @@ describe("bidi", function () {
 
     expect(total).toBeGreaterThan(0);
     expect(failingLines).toEqual([]);
+  });
+
+  it("gets the visual positions of the characters of a logical text", function () {
+    expect(getVisualPositions("abc")).toBeNull();
+    expect(getVisualPositions("\u05d0\u05d112")).toEqual([3, 2, 0, 1]);
+    // The first strong character gives the base direction.
+    expect(getVisualPositions("A\u05d0\u05d1")).toEqual([0, 2, 1]);
+    // A surrogate pair is one character.
+    expect(getVisualPositions("\u05d0\u{1d400}\u05d1")).toEqual([2, 1, 0]);
   });
 });

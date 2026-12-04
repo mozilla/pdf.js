@@ -163,8 +163,16 @@ const glyphTexts = [];
  * @param {boolean} vertical - Whether the text runs from top to bottom.
  * @param {Function} [onMirror] - Receives a mirrored glyph object and its
  *   updated Unicode text.
+ * @param {boolean} [returnPositions] - Return the visual position of each
+ *   code point, or null if no reordering is needed.
  */
-function bidi(text, startLevel = -1, vertical = false, onMirror = null) {
+function bidi(
+  text,
+  startLevel = -1,
+  vertical = false,
+  onMirror = null,
+  returnPositions = false
+) {
   let isLTR = true;
   const glyphs = Array.isArray(text) ? text : null;
   let str = text;
@@ -178,7 +186,7 @@ function bidi(text, startLevel = -1, vertical = false, onMirror = null) {
   }
   const strLength = str.length;
   if (strLength === 0 || vertical) {
-    return createBidiText(str, isLTR, vertical);
+    return returnPositions ? null : createBidiText(str, isLTR, vertical);
   }
 
   // Get types and fill arrays
@@ -216,7 +224,7 @@ function bidi(text, startLevel = -1, vertical = false, onMirror = null) {
   // - If more than 30% chars are rtl then string is primarily rtl
   if (numBidi === 0) {
     isLTR = true;
-    return createBidiText(str, isLTR);
+    return returnPositions ? null : createBidiText(str, isLTR);
   }
 
   if (startLevel === -1) {
@@ -473,11 +481,19 @@ function bidi(text, startLevel = -1, vertical = false, onMirror = null) {
       }
       pos = end;
     }
-  } else {
+  } else if (!returnPositions) {
     mirrorCharacters(levels, 0, strLength);
   }
 
-  // now reverse between those limits
+  let numPositions = 0;
+  if (returnPositions) {
+    // Reorder the code point indices instead of the characters. Empty slots
+    // belong to the trailing surrogates of supplementary code points.
+    for (i = 0; i < strLength; i++) {
+      chars[i] = chars[i] ? numPositions++ : -1;
+    }
+  }
+  // Reverse the spans at each level.
   for (level = highestLevel; level >= lowestOddLevel; --level) {
     // find segments to reverse
     let start = -1;
@@ -505,8 +521,45 @@ function bidi(text, startLevel = -1, vertical = false, onMirror = null) {
 
   // don't bother for now
 
-  // Finally, return string
-  return createBidiText(chars.join(""), isLTR);
+  if (!returnPositions) {
+    return createBidiText(chars.join(""), isLTR);
+  }
+  const positions = new Array(numPositions);
+  let position = 0;
+  for (const logicalIndex of chars) {
+    if (logicalIndex !== -1) {
+      positions[logicalIndex] = position++;
+    }
+  }
+  return positions;
 }
 
-export { bidi, getMirroredChar, isRtlCodePoint, isStrongLtrCodePoint };
+// The visual position of each code point of a text in logical order.
+function getVisualPositions(text) {
+  // Same base direction as the text layer span.
+  const startLevel = getLogicalDirection(text) === "rtl" ? 1 : 0;
+  return bidi(text, startLevel, false, null, /* returnPositions = */ true);
+}
+
+// The direction of a text in logical order, from its first strong character.
+function getLogicalDirection(text) {
+  for (const char of text) {
+    switch (getCodePointClass(char.codePointAt(0))) {
+      case "R":
+      case "AL":
+        return "rtl";
+      case "L":
+        return "ltr";
+    }
+  }
+  return "ltr";
+}
+
+export {
+  bidi,
+  getLogicalDirection,
+  getMirroredChar,
+  getVisualPositions,
+  isRtlCodePoint,
+  isStrongLtrCodePoint,
+};

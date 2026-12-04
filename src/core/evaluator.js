@@ -56,6 +56,10 @@ import {
   ZapfDingbatsEncoding,
 } from "./encodings.js";
 import {
+  getMarkedContentProps,
+  parseMarkedContentProps,
+} from "./evaluator_utils.js";
+import {
   getSerifFonts,
   getStandardFontName,
   getStdFontMap,
@@ -90,7 +94,6 @@ import { getMetrics } from "./metrics.js";
 import { getUnicodeForGlyph } from "./unicode.js";
 import { Hellbox } from "./hellbox.js";
 import { MurmurHash3_64 } from "../shared/murmurhash3.js";
-import { parseMarkedContentProps } from "./evaluator_utils.js";
 import { PDFImage } from "./image.js";
 import { Stream } from "./stream.js";
 import { stringToPDFString } from "./string_utils.js";
@@ -2400,6 +2403,8 @@ class PartialEvaluator {
 
     let markedContentLevel = 0;
     let textMarkedContentLevel = null;
+    // Forms inside an ActualText sequence keep their own text.
+    let actualText = null;
 
     const textContent = {
       items: [],
@@ -2535,7 +2540,7 @@ class PartialEvaluator {
       if (!chars) {
         // A TJ number moves the cursor without painting a glyph or adding Tc.
         advanceTextMatrix(extraSpacing, vertical);
-        if (keepWhiteSpace) {
+        if (keepWhiteSpace && !actualText) {
           // An empty string can be an empty line, e.g. in a multiline field.
           const transform = getCurrentTextTransform(glyphTransform);
           textRuns.addEmptyText(
@@ -2563,6 +2568,8 @@ class PartialEvaluator {
         ? -textState.wordSpacing
         : textState.wordSpacing;
       const charSpacingUnits = ((1000 * charSpacing) / fontSize) * axisSign;
+      const replacement = actualText?.text;
+      const keepGlyphWhitespace = keepWhiteSpace || !!actualText;
       let rise = null;
       for (let i = 0, ii = glyphs.length; i < ii; i++) {
         const glyph = glyphs[i];
@@ -2576,11 +2583,11 @@ class PartialEvaluator {
           charSpacing +
           (glyph.isSpace ? wordSpacing : 0) +
           (i + 1 === ii ? extraSpacing : 0);
-        if (isWhitespace && !keepWhiteSpace) {
+        if (isWhitespace && !keepGlyphWhitespace) {
           textLayerFonts?.addGlyph(font, " ", extent);
           textRuns.addSpace();
-        } else if (!isInvisibleFormatMark) {
-          // TextRuns copies what it keeps from the shared transform.
+        } else if (actualText ? replacement : !isInvisibleFormatMark) {
+          // Both collectors copy what they keep from the shared transform.
           const transform = getCurrentTextTransform(glyphTransform);
           const x = transform[4],
             y = transform[5];
@@ -2588,9 +2595,9 @@ class PartialEvaluator {
             x + ((vertical ? -transform[2] : transform[0]) * advance) / 1000;
           const endY =
             y + ((vertical ? -transform[3] : transform[1]) * advance) / 1000;
-          const unicode = enableNormalization
-            ? glyph.normalizedUnicode
-            : glyph.unicode;
+          const unicode =
+            replacement ??
+            (enableNormalization ? glyph.normalizedUnicode : glyph.unicode);
           if (
             unicode &&
             Math.max(x, endX) >= viewBox[0] &&
@@ -2604,34 +2611,47 @@ class PartialEvaluator {
               transform[0] = -transform[0];
               transform[1] = -transform[1];
             }
-            textRuns.addGlyph(
-              loadedName,
-              transform,
-              rise,
-              unicode,
-              glyph.isUnicodeVisual,
-              extent,
-              charSpacingUnits,
-              spaceWidth,
-              vertical
-            );
-            textLayerFonts?.addGlyph(font, unicode, extent);
+            if (actualText) {
+              actualText.addGlyph(
+                loadedName,
+                transform,
+                rise,
+                extent,
+                charSpacingUnits,
+                spaceWidth,
+                vertical
+              );
+            } else {
+              textRuns.addGlyph(
+                loadedName,
+                transform,
+                rise,
+                unicode,
+                glyph.isUnicodeVisual,
+                extent,
+                charSpacingUnits,
+                spaceWidth,
+                vertical
+              );
+              textLayerFonts?.addGlyph(font, unicode, extent);
+            }
           }
         }
         advanceTextMatrix((advance * fontSize) / 1000 + spacing, vertical);
       }
     }
 
-    function closePendingMarkedContentItems(level = 0) {
-      if (!enableMarkedContent || markedContentLevel <= level) {
-        return;
-      }
+    function closeMarkedContent(level = 0) {
       textRuns.flush();
 
       for (; markedContentLevel > level; markedContentLevel--) {
-        textContent.items.push({
-          type: "endMarkedContent",
-        });
+        if (actualText?.level === markedContentLevel) {
+          actualText.emit(textRuns);
+          actualText = null;
+        }
+        if (enableMarkedContent) {
+          textContent.items.push({ type: "endMarkedContent" });
+        }
       }
     }
 
@@ -2729,10 +2749,13 @@ class PartialEvaluator {
             textMarkedContentLevel = markedContentLevel;
             break;
           case OPS.endText:
-            if (textMarkedContentLevel !== null) {
-              closePendingMarkedContentItems(textMarkedContentLevel);
-              textMarkedContentLevel = null;
+            if (
+              textMarkedContentLevel !== null &&
+              markedContentLevel > textMarkedContentLevel
+            ) {
+              closeMarkedContent(textMarkedContentLevel);
             }
+            textMarkedContentLevel = null;
             break;
           case OPS.showSpacedText:
             if (!stateManager.state.font) {
@@ -2960,44 +2983,44 @@ class PartialEvaluator {
             );
             return;
           case OPS.beginMarkedContent:
+          case OPS.beginMarkedContentProps: {
             textRuns.flush();
-            if (enableMarkedContent) {
-              markedContentLevel++;
-
-              textContent.items.push({
-                type: "beginMarkedContent",
-                tag: args[0] instanceof Name ? args[0].name : null,
-              });
-            }
-            break;
-          case OPS.beginMarkedContentProps:
-            textRuns.flush();
-            if (enableMarkedContent) {
-              markedContentLevel++;
-
-              const mcid = args[1] instanceof Dict ? args[1].get("MCID") : null;
-              textContent.items.push({
-                type: "beginMarkedContentProps",
-                id: Number.isInteger(mcid)
-                  ? `${self.idFactory.getPageObjId()}${markedContentScope}_mc${mcid}`
-                  : null,
-                tag: args[0] instanceof Name ? args[0].name : null,
-              });
-            }
-            break;
-          case OPS.endMarkedContent:
-            textRuns.flush();
-            if (enableMarkedContent) {
-              if (markedContentLevel === 0) {
-                // Ignore unmatched EMC operators (issue 15629).
-                break;
+            markedContentLevel++;
+            const hasProps = fn === OPS.beginMarkedContentProps;
+            const props =
+              hasProps && (!actualText || enableMarkedContent)
+                ? getMarkedContentProps(args[1], resources)
+                : null;
+            if (!actualText) {
+              const replacement = props?.get("ActualText");
+              if (typeof replacement === "string") {
+                actualText = textExtraction.createActualText(
+                  replacement,
+                  markedContentLevel,
+                  enableNormalization
+                );
               }
-              markedContentLevel--;
-
-              textContent.items.push({
-                type: "endMarkedContent",
-              });
             }
+            if (enableMarkedContent) {
+              const tag = args[0] instanceof Name ? args[0].name : null;
+              if (hasProps) {
+                const mcid = props?.get("MCID");
+                textContent.items.push({
+                  type: "beginMarkedContentProps",
+                  id: Number.isInteger(mcid)
+                    ? `${self.idFactory.getPageObjId()}${markedContentScope}_mc${mcid}`
+                    : null,
+                  tag,
+                });
+              } else {
+                textContent.items.push({ type: "beginMarkedContent", tag });
+              }
+            }
+            break;
+          }
+          case OPS.endMarkedContent:
+            // Ignore unmatched EMC operators (issue 15629).
+            closeMarkedContent(Math.max(0, markedContentLevel - 1));
             break;
         } // switch
       } // while
@@ -3005,8 +3028,7 @@ class PartialEvaluator {
         next(deferred);
         return;
       }
-      textRuns.flush();
-      closePendingMarkedContentItems();
+      closeMarkedContent();
       collectTextContent();
       resolve();
     }).catch(reason => {
@@ -3020,8 +3042,7 @@ class PartialEvaluator {
             `task: "${reason}".`
         );
 
-        textRuns.flush();
-        closePendingMarkedContentItems();
+        closeMarkedContent();
         collectTextContent();
         return;
       }
