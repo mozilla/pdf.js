@@ -77,6 +77,10 @@ let DIACRITICS_EXCEPTION_STR; // Lazily initialized, see below.
 
 const DIACRITICS_REG_EXP = /\p{M}+/gu;
 const SPECIAL_CHARS_REG_EXP = /([+^$|])|(\p{P}+)|(\s+)|(\p{M})|(\p{L})/gu;
+// Ideographs, Hiragana and Katakana can continue across a line or page break.
+const CJK_CHARACTERS = "\\p{Ideographic}\\u3040-\\u30ff";
+const JOINED_PAGE_END_REG_EXP = new RegExp(`[-${CJK_CHARACTERS}]$`, "u");
+const EMPTY_PAGE = { text: "", diffs: null, hasDiacritics: false, tail: "" };
 
 // The range [AC00-D7AF] corresponds to the Hangul syllables.
 // The few other chars are some CJK Compatibility Ideographs.
@@ -125,9 +129,6 @@ function normalize(text, options = {}) {
     const replace = CHARACTERS_TO_NORMALIZE.keys().join("");
     const toNormalizeWithNFKC = getNormalizeWithNFKC();
 
-    // 3040-309F: Hiragana
-    // 30A0-30FF: Katakana
-    const CJK = "(?:\\p{Ideographic}|[\u3040-\u30FF])";
     const HKDiacritics = "(?:\u3099|\u309A)";
     const BrokenWord = `\\p{Ll}-\\n(?=\\p{Ll})|\\p{Lu}-\\n(?=\\p{L})`;
 
@@ -138,7 +139,7 @@ function normalize(text, options = {}) {
       /* p4 */ "\\p{M}+(?:-\\n)?",
       /* p5 */ `${BrokenWord}`,
       /* p6 */ "\\S-\\n",
-      /* p7 */ `${CJK}\\n`,
+      /* p7 */ `[${CJK_CHARACTERS}]\\n`,
       /* p8 */ "\\n",
       /* p9 */ hasSyllables
         ? FIRST_CHAR_SYLLABLES_REG_EXP
@@ -399,6 +400,61 @@ function getOriginalIndex(diffs, pos, len) {
   return [oldStart, oldLen];
 }
 
+function getSearchEdge(text, limit, fromEnd) {
+  let index = fromEnd ? text.length : 0;
+  while (limit > 0 && (fromEnd ? index > 0 : index < text.length)) {
+    if (fromEnd) {
+      // A supplementary character occupies the two units before index.
+      index -= index >= 2 && text.codePointAt(index - 2) > 0xffff ? 2 : 1;
+    }
+
+    const char = String.fromCodePoint(text.codePointAt(index));
+    if (!/[ \p{M}]/u.test(char)) {
+      limit -= char.length;
+    }
+    if (!fromEnd) {
+      index += char.length;
+    }
+  }
+  return index;
+}
+
+function getPageBreak(left, head) {
+  // The next character determines whether a line-ending hyphen is part of
+  // the word. Use the original characters before normalizing that break.
+  const { tail, rawEnd } = left;
+  const [tailText, tailDiffs] = normalize(tail);
+  const pageTail = rawEnd === tail ? tailText : normalize(rawEnd)[0];
+  const prefixEnd = left.text.length - pageTail.length;
+
+  const [joined] = normalize(tail + "\n" + head);
+  const gap = joined.length - tailText.length - normalize(head)[0].length;
+  return { tailText, tailDiffs, prefixEnd, gap };
+}
+
+// Map a match in normalized search text to the two printed highlight ranges.
+function getPageMatchFragments(left, right, start, end, pageBreak) {
+  const { prefixEnd, tailDiffs } = pageBreak;
+  let index;
+  if (start < prefixEnd) {
+    [index] = getOriginalIndex(left.diffs, start, 1);
+  } else {
+    const [offset] = getOriginalIndex(tailDiffs, start - prefixEnd, 1);
+    index = left.sourceLength - left.tail.length + offset;
+  }
+
+  const [rightIndex, rightLength] = getOriginalIndex(right.diffs, 0, end);
+  const length = Math.min(rightLength, right.sourceLength - rightIndex);
+  if (index >= left.sourceLength || length <= 0) {
+    return null;
+  }
+  return {
+    index,
+    length: left.sourceLength - index,
+    continuation: { index: rightIndex, length, end },
+  };
+}
+
 /**
  * @typedef {object} PDFFindControllerOptions
  * @property {PDFLinkService} linkService - The navigation/linking service.
@@ -416,6 +472,16 @@ function getOriginalIndex(diffs, pos, len) {
  * Provides search functionality to find a given string in a PDF document.
  */
 class PDFFindController {
+  #pageData = [];
+
+  static #defaultMatcher = this.prototype.match;
+
+  #continuations = new Map();
+
+  #pendingBoundary = null;
+
+  #searchGeneration = 0;
+
   #state = null;
 
   #updateMatchesCountOnProgress = true;
@@ -466,6 +532,11 @@ class PDFFindController {
     return this._pageMatchesLength;
   }
 
+  /** The part of a match that began on the preceding page, if any. */
+  getMatchContinuation(pageIndex) {
+    return this.#continuations.get(pageIndex);
+  }
+
   get selected() {
     return this._selected;
   }
@@ -499,6 +570,7 @@ class PDFFindController {
 
     if (this.#state === null || this.#shouldDirtyMatch(state)) {
       this._dirtyMatch = true;
+      this.#searchGeneration++;
     }
     this.#state = state;
     if (type !== "highlightallchange") {
@@ -586,6 +658,9 @@ class PDFFindController {
     this._pdfDocument = null;
     this._pageMatches = [];
     this._pageMatchesLength = [];
+    this.#continuations.clear();
+    this.#pendingBoundary = null;
+    this.#searchGeneration++;
     this.#visitedPagesCount = 0;
     this.#state = null;
     // Currently selected match.
@@ -600,12 +675,9 @@ class PDFFindController {
       wrapped: false,
     };
     this._extractTextPromises = [];
-    this._pageContents = []; // Stores the normalized text for each page.
-    this._pageDiffs = [];
-    this._hasDiacritics = [];
+    this.#pageData = [];
     this._matchesCountTotal = 0;
     this._pagesToSearch = null;
-    this._pendingFindMatches = new Set();
     this._resumePageIdx = null;
     this._dirtyMatch = false;
     clearTimeout(this._findTimeout);
@@ -769,20 +841,16 @@ class PDFFindController {
     return [isUnicode, query];
   }
 
-  #calculateMatch(pageIndex) {
-    if (!this.#state) {
-      return;
-    }
-    const query = this.#query;
-    if (query.length === 0) {
-      return; // Do nothing: the matches should be wiped out already.
-    }
-    const pageContent = this._pageContents[pageIndex];
-    const matcherResult = this.match(query, pageContent, pageIndex);
+  #calculateMatch(query, pageIndex) {
+    const { text, hasDiacritics, diffs } =
+      this.#pageData[pageIndex] ?? EMPTY_PAGE;
+    const incoming = this.#continuations.get(pageIndex);
+    const matcherResult = incoming
+      ? this.#findMatches(query, text, hasDiacritics, incoming.end)
+      : this.match(query, text, pageIndex);
 
     const matches = (this._pageMatches[pageIndex] = []);
     const matchesLength = (this._pageMatchesLength[pageIndex] = []);
-    const diffs = this._pageDiffs[pageIndex];
 
     matcherResult?.forEach(({ index, length }) => {
       const [matchPos, matchLen] = getOriginalIndex(diffs, index, length);
@@ -792,24 +860,38 @@ class PDFFindController {
       }
     });
 
+    const last = matcherResult?.at(-1);
+    return last ? last.index + last.length : (incoming?.end ?? 0);
+  }
+
+  #updatePageMatches(pageIndex, added) {
     // When `highlightAll` is set, ensure that the matches on previously
     // rendered (and still active) pages are correctly highlighted.
-    if (this.#state.highlightAll) {
+    if (added && this._highlightMatches && this.#state.highlightAll) {
       this.#updatePage(pageIndex);
+      if (this.#continuations.has(pageIndex + 1)) {
+        this.#updatePage(pageIndex + 1);
+      }
     }
     if (this._resumePageIdx === pageIndex) {
       this._resumePageIdx = null;
-      this.#nextPageMatch();
+      if (this._offset.matchIdx === null) {
+        this.#nextPageMatch();
+      } else {
+        this.#nextMatch();
+      }
     }
 
     // Update the match count.
-    const pageMatchesCount = matches.length;
-    this._matchesCountTotal += pageMatchesCount;
+    this._matchesCountTotal += added;
     if (this.#updateMatchesCountOnProgress) {
-      if (pageMatchesCount > 0) {
+      if (added > 0) {
         this.#updateUIResultsCount();
       }
-    } else if (++this.#visitedPagesCount === this._linkService.pagesCount) {
+    } else if (
+      this.#pendingBoundary !== pageIndex &&
+      ++this.#visitedPagesCount === this._linkService.pagesCount
+    ) {
       // For example, in GeckoView we want to have only the final update because
       // the Java side provides only one object to update the counts.
       this.#updateUIResultsCount();
@@ -831,8 +913,14 @@ class PDFFindController {
    *   page.
    */
   match(query, pageContent, pageIndex) {
-    const hasDiacritics = this._hasDiacritics[pageIndex];
+    return this.#findMatches(
+      query,
+      pageContent,
+      this.#pageData[pageIndex]?.hasDiacritics
+    );
+  }
 
+  #findMatches(query, pageContent, hasDiacritics, start = 0) {
     let isUnicode = false;
     if (typeof query === "string") {
       [isUnicode, query] = this.#convertToRegExpString(query, hasDiacritics);
@@ -862,6 +950,7 @@ class PDFFindController {
     const { caseSensitive, entireWord } = this.#state;
     const flags = `g${isUnicode ? "u" : ""}${caseSensitive ? "" : "i"}`;
     query = new RegExp(query, flags);
+    query.lastIndex = start;
 
     const matches = [];
     let match;
@@ -875,6 +964,65 @@ class PDFFindController {
       matches.push({ index: match.index, length: match[0].length });
     }
     return matches;
+  }
+
+  #matchAcrossPages(query, pageIndex, from) {
+    const left = this.#pageData[pageIndex];
+    const right = this.#pageData[pageIndex + 1];
+    if (!left?.text || !right?.text) {
+      return null;
+    }
+
+    const pageBreak = getPageBreak(left, right.head);
+    const { prefixEnd, tailText, gap } = pageBreak;
+
+    // A query can consume extra spaces and combining marks. Include context
+    // for the existing whole-word check on either side of a possible match.
+    const leftStart = Math.min(
+      prefixEnd,
+      getSearchEdge(left.text, query.length + 2, true)
+    );
+    const rightEnd = getSearchEdge(right.text, query.length + 2, false);
+    const leftText = left.text.slice(leftStart, prefixEnd) + tailText;
+    const rightPart = right.text.slice(0, rightEnd);
+    const hasDiacritics = left.hasDiacritics || right.hasDiacritics;
+
+    // Accept both spellings when someone types the printed hyphen explicitly.
+    const gaps = gap < 0 && query.includes("-") ? [gap, 0] : [gap];
+    for (const size of gaps) {
+      const leftPart = size < 0 ? leftText.slice(0, size) : leftText;
+      const separator = size > 0 ? " " : "";
+      const rightStart = leftPart.length + separator.length;
+      const text = leftPart + separator + rightPart;
+      const matches = this.#findMatches(
+        query,
+        text,
+        hasDiacritics,
+        Math.max(0, from - leftStart)
+      );
+
+      const match = matches?.find(
+        ({ index, length }) =>
+          index < leftPart.length && index + length > rightStart
+      );
+      if (!match) {
+        continue;
+      }
+
+      const start = leftStart + match.index;
+      const end = match.index + match.length - rightStart;
+      const fragments = getPageMatchFragments(
+        left,
+        right,
+        start,
+        end,
+        pageBreak
+      );
+      if (fragments) {
+        return fragments;
+      }
+    }
+    return null;
   }
 
   #extractText() {
@@ -906,16 +1054,27 @@ class PDFFindController {
             return;
           }
           const strBuf = [];
-
+          let lineBreaks = 0;
           for (const textItem of textContent.items) {
             strBuf.push(textItem.str);
             if (textItem.hasEOL) {
               strBuf.push("\n");
+              lineBreaks++;
             }
           }
-          // Store the normalized page content (text items) as one string.
-          [this._pageContents[i], this._pageDiffs[i], this._hasDiacritics[i]] =
-            normalize(strBuf.join(""));
+
+          const text = strBuf.join("");
+          const [normalized, diffs, hasDiacritics] = normalize(text);
+          const rawEnd = /(?:[^\n]-|[^\n])\n?$/u.exec(text)?.[0] || "";
+          this.#pageData[i] = {
+            text: normalized,
+            diffs,
+            hasDiacritics,
+            head: text ? String.fromCodePoint(text.codePointAt(0)) : "",
+            tail: rawEnd.endsWith("\n") ? rawEnd.slice(0, -1) : rawEnd,
+            rawEnd,
+            sourceLength: text.length - lineBreaks,
+          };
         } catch (ex) {
           if (pdfDoc !== this._pdfDocument) {
             resolve();
@@ -923,8 +1082,7 @@ class PDFFindController {
           }
           console.error(`Unable to get text content for page ${i + 1}`, ex);
           // Page error -- assuming no text content.
-          [this._pageContents[i], this._pageDiffs[i], this._hasDiacritics[i]] =
-            ["", null, false];
+          this.#pageData[i] = EMPTY_PAGE;
         }
         resolve();
       });
@@ -969,22 +1127,14 @@ class PDFFindController {
       this._resumePageIdx = null;
       this._pageMatches.length = 0;
       this._pageMatchesLength.length = 0;
+      this.#continuations.clear();
+      this.#pendingBoundary = null;
       this.#visitedPagesCount = 0;
       this._matchesCountTotal = 0;
 
       this.#updateAllPages(); // Wipe out any previously highlighted matches.
 
-      for (let i = 0; i < numPages; i++) {
-        // Start finding the matches as soon as the text is extracted.
-        if (this._pendingFindMatches.has(i)) {
-          continue;
-        }
-        this._pendingFindMatches.add(i);
-        this._extractTextPromises[i].then(() => {
-          this._pendingFindMatches.delete(i);
-          this.#calculateMatch(i);
-        });
-      }
+      this.#calculateMatches(++this.#searchGeneration);
     }
 
     // If there's no query there's no point in searching.
@@ -994,7 +1144,7 @@ class PDFFindController {
       return;
     }
     // If we're waiting on a page, we return since we can't do anything else.
-    if (this._resumePageIdx) {
+    if (this._resumePageIdx !== null) {
       return;
     }
 
@@ -1015,12 +1165,64 @@ class PDFFindController {
         this.#updateMatch(/* found = */ true);
         return;
       }
+      if (!previous && this.#pendingBoundary === offset.pageIdx) {
+        this._resumePageIdx = offset.pageIdx;
+        return;
+      }
       // We went beyond the current page's matches, so we advance to
       // the next page.
       this.#advanceOffsetPage(previous);
     }
     // Start searching through the page.
     this.#nextPageMatch();
+  }
+
+  async #calculateMatches(generation) {
+    const promises = this._extractTextPromises;
+    // Custom matchers operate on one page at a time.
+    const query = this.#query;
+    if (!query.length) {
+      return;
+    }
+    const canSearchAcrossPages =
+      this.match === PDFFindController.#defaultMatcher &&
+      typeof query === "string" &&
+      query.length > 1;
+    const canMatchSpace = canSearchAcrossPages && /[\s\p{P}+^$|]/u.test(query);
+    for (let i = 0; i < promises.length; i++) {
+      await promises[i];
+      if (generation !== this.#searchGeneration) {
+        return;
+      }
+      const searchAcrossPages =
+        canSearchAcrossPages &&
+        i + 1 < promises.length &&
+        (canMatchSpace ||
+          JOINED_PAGE_END_REG_EXP.test(this.#pageData[i]?.tail ?? ""));
+      this.#pendingBoundary = searchAcrossPages ? i : null;
+      const from = this.#calculateMatch(query, i);
+      const matches = this._pageMatches[i];
+      this.#updatePageMatches(i, matches.length);
+      if (!searchAcrossPages) {
+        continue;
+      }
+
+      await promises[i + 1];
+      if (generation !== this.#searchGeneration) {
+        return;
+      }
+      this.#pendingBoundary = null;
+      const boundary = this.#matchAcrossPages(query, i, from);
+      if (boundary) {
+        this.#continuations.set(i + 1, {
+          ...boundary.continuation,
+          matchIndex: matches.length,
+        });
+        matches.push(boundary.index);
+        this._pageMatchesLength[i].push(boundary.length);
+      }
+      this.#updatePageMatches(i, boundary ? 1 : 0);
+    }
   }
 
   #matchesReady(matches) {
@@ -1059,7 +1261,11 @@ class PDFFindController {
     do {
       const pageIdx = this._offset.pageIdx;
       matches = this._pageMatches[pageIdx];
-      if (!matches) {
+      if (
+        !matches ||
+        (this.#pendingBoundary === pageIdx &&
+          (!matches.length || this.#state.findPrevious))
+      ) {
         // The matches don't exist yet for processing by `_matchesReady`,
         // so set a resume point for when they do exist.
         this._resumePageIdx = pageIdx;
@@ -1089,6 +1295,7 @@ class PDFFindController {
 
     if (found) {
       const previousPage = this._selected.pageIdx;
+      const previousMatch = this._selected.matchIdx;
       this._selected.pageIdx = this._offset.pageIdx;
       this._selected.matchIdx = this._offset.matchIdx;
       state = wrapped ? FindState.WRAPPED : FindState.FOUND;
@@ -1096,6 +1303,11 @@ class PDFFindController {
       // Update the currently selected page to wipe out any selected matches.
       if (previousPage !== -1 && previousPage !== this._selected.pageIdx) {
         this.#updatePage(previousPage);
+      }
+      if (
+        this.#continuations.get(previousPage + 1)?.matchIndex === previousMatch
+      ) {
+        this.#updatePage(previousPage + 1);
       }
     }
 
@@ -1105,6 +1317,12 @@ class PDFFindController {
       this._scrollMatches = true;
 
       this.#updatePage(this._selected.pageIdx);
+      if (
+        this.#continuations.get(this._selected.pageIdx + 1)?.matchIndex ===
+        this._selected.matchIdx
+      ) {
+        this.#updatePage(this._selected.pageIdx + 1);
+      }
     }
   }
 
@@ -1115,16 +1333,12 @@ class PDFFindController {
 
     if (type === "copy") {
       const promises = new Map();
-      const contents = new Map();
-      const diffs = new Map();
-      const diacritics = new Map();
+      const pages = new Map();
       for (const pageNum of pageNumbers) {
         promises.set(pageNum, this._extractTextPromises[pageNum - 1]);
-        contents.set(pageNum, this._pageContents[pageNum - 1]);
-        diffs.set(pageNum, this._pageDiffs[pageNum - 1]);
-        diacritics.set(pageNum, this._hasDiacritics[pageNum - 1]);
+        pages.set(pageNum, this.#pageData[pageNum - 1]);
       }
-      this.#copiedPageData = { promises, contents, diffs, diacritics };
+      this.#copiedPageData = { promises, pages };
       return;
     }
 
@@ -1136,17 +1350,17 @@ class PDFFindController {
     if (type === "delete") {
       this.#savedPageData = {
         promises: this._extractTextPromises,
-        contents: this._pageContents,
-        diffs: this._pageDiffs,
-        diacritics: this._hasDiacritics,
+        pages: this.#pageData,
       };
     }
 
     if (type === "cancelDelete") {
       this._extractTextPromises = this.#savedPageData.promises;
-      this._pageContents = this.#savedPageData.contents;
-      this._pageDiffs = this.#savedPageData.diffs;
-      this._hasDiacritics = this.#savedPageData.diacritics;
+      this.#pageData = this.#savedPageData.pages;
+      this._dirtyMatch = true;
+      if (this._highlightMatches) {
+        this.#nextMatch();
+      }
       return;
     }
 
@@ -1165,13 +1379,9 @@ class PDFFindController {
     this._resumePageIdx = null;
     this._dirtyMatch = true;
     const prevPromises = this._extractTextPromises;
-    const prevContents = this._pageContents;
-    const prevDiffs = this._pageDiffs;
-    const prevDiacritics = this._hasDiacritics;
+    const prevPages = this.#pageData;
     const extractTextPromises = (this._extractTextPromises = []);
-    const pageContents = (this._pageContents = []);
-    const pageDiffs = (this._pageDiffs = []);
-    const hasDiacritics = (this._hasDiacritics = []);
+    this.#pageData = [];
     for (let i = 1, ii = pagesMapper.pagesNumber; i <= ii; i++) {
       const prevPageNumber = pagesMapper.getPrevPageNumber(i);
       if (prevPageNumber < 0) {
@@ -1179,17 +1389,13 @@ class PDFFindController {
         extractTextPromises.push(
           this.#copiedPageData?.promises.get(src) || Promise.resolve()
         );
-        pageContents.push(this.#copiedPageData?.contents.get(src) ?? "");
-        pageDiffs.push(this.#copiedPageData?.diffs.get(src) ?? null);
-        hasDiacritics.push(this.#copiedPageData?.diacritics.get(src) ?? false);
+        this.#pageData.push(this.#copiedPageData?.pages.get(src) ?? EMPTY_PAGE);
         continue;
       }
       extractTextPromises.push(
         prevPromises[prevPageNumber - 1] || Promise.resolve()
       );
-      pageContents.push(prevContents[prevPageNumber - 1] ?? "");
-      pageDiffs.push(prevDiffs[prevPageNumber - 1] ?? null);
-      hasDiacritics.push(prevDiacritics[prevPageNumber - 1] ?? false);
+      this.#pageData.push(prevPages[prevPageNumber - 1] ?? EMPTY_PAGE);
     }
     if (this.#state) {
       this.#nextMatch();
@@ -1218,7 +1424,7 @@ class PDFFindController {
       // view *after* the findbar has been closed. In this case `this._offset`
       // will most likely differ from `this._selected`, hence we also ensure
       // that any new search operation will always start with a clean slate.
-      if (this._resumePageIdx) {
+      if (this._resumePageIdx !== null) {
         this._resumePageIdx = null;
         this._dirtyMatch = true;
       }

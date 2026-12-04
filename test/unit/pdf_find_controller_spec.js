@@ -238,6 +238,27 @@ describe("pdf_find_controller", function () {
     await loadingTask.destroy();
   });
 
+  it("reports a word on the first page before the next page's text arrives", async function () {
+    const { eventBus, loadingTask, pdfFindController } =
+      await initPdfFindController();
+    const pdfDocument = await loadingTask.promise;
+    const secondPage = await pdfDocument.getPage(2);
+    const getTextContent = secondPage.getTextContent.bind(secondPage);
+    const beforeSecondPage = Promise.withResolvers();
+
+    spyOn(secondPage, "getTextContent").and.callFake(async options => {
+      const content = await getTextContent(options);
+      beforeSecondPage.resolve(pdfFindController.pageMatches[0]?.length);
+      return content;
+    });
+    eventBus.dispatch("find", { type: "again", query: "Dynamic" });
+
+    expect(await beforeSecondPage.promise).toBe(11);
+
+    pdfFindController.setDocument(null);
+    await loadingTask.destroy();
+  });
+
   it("performs a normal search but the total counts is only updated one time", async function () {
     const { eventBus, loadingTask, pdfFindController } =
       await initPdfFindController(null, false);
@@ -289,6 +310,166 @@ describe("pdf_find_controller", function () {
 
     pdfFindController.setDocument(null);
     await loadingTask.destroy();
+  });
+
+  it("finds a word hyphenated across two pages (issue 10620)", async function () {
+    const { eventBus, loadingTask, pdfFindController } =
+      await initPdfFindController("find_across_pages.pdf", false);
+
+    for (const query of ["representation", "rep-resentation"]) {
+      const result = new Promise(resolve => {
+        eventBus.on("updatefindmatchescount", resolve, { once: true });
+      });
+      eventBus.dispatch("find", { query, entireWord: true, type: "" });
+
+      expect((await result).matchesCount)
+        .withContext(query)
+        .toEqual({
+          current: 1,
+          total: 1,
+        });
+      expect(pdfFindController.selected).withContext(query).toEqual({
+        pageIdx: 0,
+        matchIdx: 0,
+      });
+    }
+
+    pdfFindController.setDocument(null);
+    await loadingTask.destroy();
+  });
+
+  it("restores a split match when a page deletion is undone", async function () {
+    const { eventBus, loadingTask, pdfFindController } =
+      await initPdfFindController("find_across_pages.pdf", false);
+    const doc = await loadingTask.promise;
+    const { pagesMapper } = doc;
+    spyOnProperty(doc, "numPages").and.callFake(() => pagesMapper.pagesNumber);
+
+    function nextCount() {
+      return new Promise(resolve => {
+        eventBus.on(
+          "updatefindmatchescount",
+          ({ matchesCount }) => resolve(matchesCount.total),
+          { once: true }
+        );
+      });
+    }
+
+    let count = nextCount();
+    eventBus.dispatch("find", { query: "representation", type: "again" });
+    expect(await count).toBe(1);
+
+    count = nextCount();
+    pagesMapper.deletePages([2]);
+    eventBus.dispatch("pagesedited", {
+      pagesMapper,
+      type: "delete",
+      pageNumbers: [2],
+    });
+    expect(await count).toBe(0);
+
+    count = nextCount();
+    pagesMapper.cancelDelete();
+    eventBus.dispatch("pagesedited", { pagesMapper, type: "cancelDelete" });
+    expect(await count).toBe(1);
+    expect(pdfFindController.getMatchContinuation(1).index).toBe(0);
+
+    pdfFindController.setDocument(null);
+    await loadingTask.destroy();
+  });
+
+  describe("text normalization at a page break", function () {
+    let eventBus, loadingTask, pdfFindController, pageTexts, hasEOL;
+
+    beforeEach(async function () {
+      hasEOL = true;
+      ({ eventBus, loadingTask, pdfFindController } =
+        await initPdfFindController("find_across_pages.pdf", false));
+      const pdfDocument = await loadingTask.promise;
+      for (let i = 0; i < pdfDocument.numPages; i++) {
+        const page = await pdfDocument.getPage(i + 1);
+        spyOn(page, "getTextContent").and.callFake(async () => ({
+          items: [{ str: pageTexts[i], hasEOL }],
+        }));
+      }
+    });
+
+    afterEach(async function () {
+      pdfFindController.setDocument(null);
+      await loadingTask.destroy();
+    });
+
+    async function find(query) {
+      const result = new Promise(resolve => {
+        eventBus.on("updatefindmatchescount", resolve, { once: true });
+      });
+      eventBus.dispatch("find", { query, type: "" });
+      return (await result).matchesCount.total;
+    }
+
+    it("includes the printed hyphen after an accented letter in the highlight", async function () {
+      pageTexts = ["résumé-", "test", "last page"];
+
+      for (const query of ["résumétest", "résumé-test"]) {
+        expect(await find(query))
+          .withContext(query)
+          .toBe(1);
+        expect(pdfFindController.pageMatchesLength).toEqual([[7], [], []]);
+        expect(pdfFindController.getMatchContinuation(1)).toEqual(
+          jasmine.objectContaining({ index: 0, length: 4 })
+        );
+      }
+    });
+
+    it("keeps a space printed after the hyphen", async function () {
+      pageTexts = ["pre- ", "view", "last page"];
+
+      expect(await find("preview")).toBe(0);
+    });
+
+    it("highlights a printed trailing space without counting the extracted line break", async function () {
+      pageTexts = ["A missing ", "passage; another", "word"];
+
+      expect(await find("missing passage")).toBe(1);
+      expect(pdfFindController.pageMatches).toEqual([[2], [], []]);
+      expect(pdfFindController.pageMatchesLength).toEqual([[8], [], []]);
+
+      expect(await find("another word")).toBe(1);
+      expect(pdfFindController.pageMatches).toEqual([[], [9], []]);
+      expect(pdfFindController.pageMatchesLength).toEqual([[], [7], []]);
+    });
+
+    for (const endsWithEOL of [true, false]) {
+      it(`preserves a Unicode hyphen when hasEOL is ${endsWithEOL}`, async function () {
+        pageTexts = ["A re\u2010", "enter here", "last page"];
+        hasEOL = endsWithEOL;
+
+        expect(await find("reenter")).toBe(0);
+        expect(await find("re- enter")).toBe(1);
+        expect(pdfFindController.pageMatches).toEqual([[2], [], []]);
+        expect(pdfFindController.pageMatchesLength).toEqual([[3], [], []]);
+        expect(pdfFindController.getMatchContinuation(1)).toEqual(
+          jasmine.objectContaining({ index: 0, length: 5 })
+        );
+      });
+    }
+
+    it("joins Japanese text after an ideograph or a voiced kana", async function () {
+      pageTexts = ["日", "本のガ", "ラス"];
+
+      expect(await find("日本")).toBe(1);
+      expect(pdfFindController.pageMatchesLength).toEqual([[1], [], []]);
+      expect(pdfFindController.getMatchContinuation(1)).toEqual(
+        jasmine.objectContaining({ index: 0, length: 1 })
+      );
+
+      expect(await find("ガラス")).toBe(1);
+      expect(pdfFindController.pageMatches).toEqual([[], [2], []]);
+      expect(pdfFindController.pageMatchesLength).toEqual([[], [1], []]);
+      expect(pdfFindController.getMatchContinuation(2)).toEqual(
+        jasmine.objectContaining({ index: 0, length: 2 })
+      );
+    });
   });
 
   it("performs a case sensitive search", async function () {
@@ -1384,6 +1565,26 @@ describe("pdf_find_controller", function () {
   });
 
   describe("custom matcher", () => {
+    it("respects a replacement on the prototype at a page break", async () => {
+      const matcher = spyOn(
+        PDFFindController.prototype,
+        "match"
+      ).and.returnValue([]);
+      const { eventBus, loadingTask, pdfFindController } =
+        await initPdfFindController("find_across_pages.pdf", false);
+      const result = new Promise(resolve => {
+        eventBus.on("updatefindmatchescount", resolve, { once: true });
+      });
+
+      eventBus.dispatch("find", { query: "Cross page", type: "again" });
+
+      expect((await result).matchesCount.total).toBe(0);
+      expect(matcher.calls.allArgs().map(args => args[2])).toEqual([0, 1, 2]);
+
+      pdfFindController.setDocument(null);
+      await loadingTask.destroy();
+    });
+
     it("calls to the matcher with the right arguments", async () => {
       const QUERY = "Foo  bar";
 
@@ -1456,6 +1657,92 @@ describe("pdf_find_controller", function () {
 
       pdfFindController.setDocument(null);
       await loadingTask.destroy();
+    });
+  });
+
+  describe("navigation while the next page is loading", function () {
+    let eventBus, loadingTask, pdfFindController, secondPageRequested, release;
+    let allResults;
+
+    beforeEach(async function () {
+      ({ eventBus, loadingTask, pdfFindController } =
+        await initPdfFindController("find_across_pages.pdf"));
+      const doc = await loadingTask.promise;
+      const texts = ["word pair. word", "pair. word pair", "word pair"];
+      secondPageRequested = Promise.withResolvers();
+      release = Promise.withResolvers();
+      for (let i = 0; i < texts.length; i++) {
+        const page = await doc.getPage(i + 1);
+        spyOn(page, "getTextContent").and.callFake(async () => {
+          if (i === 1) {
+            secondPageRequested.resolve();
+            await release.promise;
+          }
+          return { items: [{ str: texts[i], hasEOL: false }] };
+        });
+      }
+      allResults = new Promise(resolve => {
+        eventBus.on("updatefindmatchescount", ({ matchesCount }) => {
+          if (matchesCount.total === 4) {
+            resolve();
+          }
+        });
+      });
+    });
+
+    afterEach(async function () {
+      release.resolve();
+      pdfFindController.setDocument(null);
+      await loadingTask.destroy();
+    });
+
+    function find(previous = false) {
+      eventBus.dispatch("find", {
+        query: "word pair",
+        type: "again",
+        findPrevious: previous,
+        highlightAll: true,
+      });
+    }
+
+    it("shows a local phrase immediately and keeps the next result in order", async function () {
+      find();
+      await secondPageRequested.promise;
+      expect(pdfFindController.selected).toEqual({ pageIdx: 0, matchIdx: 0 });
+
+      find();
+      release.resolve();
+      await allResults;
+      expect(pdfFindController.selected).toEqual({ pageIdx: 0, matchIdx: 1 });
+    });
+
+    it("waits for the last match on the current page when searching backwards", async function () {
+      find(true);
+      await secondPageRequested.promise;
+      expect(pdfFindController.selected).toEqual({ pageIdx: -1, matchIdx: -1 });
+
+      release.resolve();
+      await allResults;
+      expect(pdfFindController.selected).toEqual({ pageIdx: 0, matchIdx: 1 });
+    });
+
+    it("cancels a pending next result when the find bar closes", async function () {
+      find();
+      await secondPageRequested.promise;
+      find();
+      const closed = new Promise(resolve => {
+        eventBus.on("updatetextlayermatches", resolve, { once: true });
+      });
+      eventBus.dispatch("findbarclose", {});
+      await closed;
+
+      const update = jasmine.createSpy("update text layer");
+      eventBus.on("updatetextlayermatches", update);
+      release.resolve();
+      await allResults;
+      expect(update).not.toHaveBeenCalled();
+      expect(pdfFindController.highlightMatches).toBeFalse();
+      expect(pdfFindController.selected).toEqual({ pageIdx: 0, matchIdx: 0 });
     });
   });
 });

@@ -286,6 +286,55 @@ describe("find bar", () => {
     });
   });
 
+  describe("search across pages", () => {
+    let pages;
+
+    beforeEach(async () => {
+      pages = await loadAndWait("find_across_pages.pdf", ".textLayer", 100);
+    });
+
+    afterEach(async () => {
+      await closePages(pages);
+    });
+
+    it("must navigate both halves of a phrase as one result", async () => {
+      await Promise.all(
+        pages.map(async ([browserName, page]) => {
+          const selected = ".textLayer .highlight.selected";
+          const firstCount = `${FSI}1${PDI} of ${FSI}2${PDI} matches`;
+          const secondCount = `${FSI}2${PDI} of ${FSI}2${PDI} matches`;
+
+          await search(page, "Cross page phrase");
+          await waitForTextToBe(page, "#findResultsCount", firstCount);
+          await waitForTextToBe(page, selected, "Cross page phrase");
+
+          await page.click("#findNextButton");
+          await waitForTextToBe(page, "#findResultsCount", secondCount);
+          await waitForTextToBe(
+            page,
+            `[data-page-number="2"] ${selected}`,
+            "Cross"
+          );
+          await waitForTextToBe(
+            page,
+            `[data-page-number="3"] ${selected}`,
+            "page phrase"
+          );
+          expect((await page.$$(selected)).length)
+            .withContext(`In ${browserName}`)
+            .toBe(2);
+
+          await page.click("#findPreviousButton");
+          await waitForTextToBe(page, "#findResultsCount", firstCount);
+          await waitForTextToBe(page, selected, "Cross page phrase");
+          expect((await page.$$(selected)).length)
+            .withContext(`In ${browserName}`)
+            .toBe(1);
+        })
+      );
+    });
+  });
+
   describe("search in the XFA layer", () => {
     let pages;
 

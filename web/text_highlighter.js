@@ -152,7 +152,7 @@ class TextHighlighter {
     return result;
   }
 
-  _renderMatches(matches) {
+  _renderMatches(matches, continuation) {
     // Early exit if there is nothing to render.
     if (matches.length === 0) {
       return;
@@ -160,8 +160,18 @@ class TextHighlighter {
     const { findController, pageIdx } = this;
     const { textContentItemsStr, textDivs } = this;
 
-    const isSelectedPage = pageIdx === findController.selected.pageIdx;
-    const selectedMatchIdx = findController.selected.matchIdx;
+    const selected = findController.selected;
+    const isSelectedPage = pageIdx === selected.pageIdx;
+    let selectedMatchIdx = -1;
+    if (isSelectedPage) {
+      selectedMatchIdx = selected.matchIdx + (continuation ? 1 : 0);
+    } else if (
+      continuation &&
+      selected.pageIdx === pageIdx - 1 &&
+      selected.matchIdx === continuation.matchIndex
+    ) {
+      selectedMatchIdx = 0;
+    }
     const highlightAll = findController.state.highlightAll;
     let prevEnd = null;
     const infinity = {
@@ -207,8 +217,7 @@ class TextHighlighter {
     if (highlightAll) {
       i0 = 0;
       i1 = matches.length;
-    } else if (!isSelectedPage) {
-      // Not highlighting all and this isn't the selected page, so do nothing.
+    } else if (selectedMatchIdx === -1) {
       return;
     }
 
@@ -227,7 +236,7 @@ class TextHighlighter {
       lastOffset = begin.offset;
 
       const end = match.end;
-      const isSelected = isSelectedPage && i === selectedMatchIdx;
+      const isSelected = i === selectedMatchIdx;
       const highlightSuffix = isSelected ? " selected" : "";
       let selectedSpan = null;
 
@@ -264,12 +273,12 @@ class TextHighlighter {
       }
       prevEnd = end;
 
-      if (isSelected) {
+      if (isSelected && isSelectedPage) {
         // Attempt to scroll the selected match into view.
         findController.scrollMatchIntoView({
           element: selectedSpan,
           pageIndex: pageIdx,
-          matchIndex: selectedMatchIdx,
+          matchIndex: selected.matchIdx,
         });
       }
     }
@@ -303,11 +312,17 @@ class TextHighlighter {
     }
     // Convert the matches on the `findController` into the match format
     // used for the textLayer.
-    const pageMatches = findController.pageMatches[pageIdx] || null;
-    const pageMatchesLength = findController.pageMatchesLength[pageIdx] || null;
+    let pageMatches = findController.pageMatches[pageIdx];
+    let pageMatchesLength = findController.pageMatchesLength[pageIdx];
+    const continuation = findController.getMatchContinuation?.(pageIdx);
+    if (continuation) {
+      // Paint the rest of the previous page's match before this page's own.
+      pageMatches = [continuation.index, ...(pageMatches || [])];
+      pageMatchesLength = [continuation.length, ...(pageMatchesLength || [])];
+    }
 
     this.matches = this._convertMatches(pageMatches, pageMatchesLength);
-    this._renderMatches(this.matches);
+    this._renderMatches(this.matches, continuation);
   }
 }
 
