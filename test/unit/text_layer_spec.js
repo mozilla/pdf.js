@@ -17,6 +17,7 @@ import { AbortException, isNodeJS } from "../../src/shared/util.js";
 import {
   buildGetDocumentParams,
   buildTextPdf,
+  buildToUnicodeTextPdf,
   buildVerticalTextPdf,
   CMAP_URL,
 } from "./test_utils.js";
@@ -544,6 +545,84 @@ describe("textLayer", function () {
       container.remove();
       await loadingTask.destroy();
     }
+  });
+
+  async function expectLigatureSpans(content, mappings, expected) {
+    const loadingTask = getDocument({
+      data: buildToUnicodeTextPdf(content, mappings),
+    });
+    const container = createTextLayerContainer();
+    const page = await (await loadingTask.promise).getPage(1);
+    const textContent = await page.getTextContent();
+    const textLayer = new TextLayer({
+      textContentSource: textContent,
+      container,
+      viewport: page.getViewport({ scale: 1 }),
+    });
+    await textLayer.render();
+
+    const textDivs = textLayer.textDivs.filter(span => span.textContent);
+    const features = textDivs.map(span => span.style.fontFeatureSettings);
+    expect(
+      textDivs.map((span, i) => [span.textContent, !!features[i]])
+    ).toEqual(expected);
+    const range = document.createRange();
+    const items = textContent.items.filter(item => item.str);
+    for (const [i, span] of textDivs.entries()) {
+      range.selectNodeContents(span);
+      expect(range.getBoundingClientRect().width).toBeCloseTo(
+        items[i].width,
+        0
+      );
+    }
+
+    textLayer.cancel();
+    container.remove();
+    await loadingTask.destroy();
+    return features;
+  }
+
+  it("uses different features for glyphs mapping to the same text with different advances", async function () {
+    const [, first, second] = await expectLigatureSpans(
+      "BT /F1 20 Tf 10 150 Td (CDEXM) Tj ET",
+      [
+        ["X", "CDE"],
+        ["M", "CDE"],
+      ],
+      [
+        ["CDE", false],
+        ["CDE", true],
+        ["CDE", true],
+      ]
+    );
+    expect(first).not.toEqual(second);
+  });
+
+  it("keeps the PDF advance when shaping composes the mapped characters", async function () {
+    await expectLigatureSpans(
+      "BT /F1 20 Tf 10 150 Td (X\\351) Tj ET",
+      [["X", "e\u0301"]],
+      [
+        ["e\u0301", true],
+        ["é", false],
+      ]
+    );
+  });
+
+  it("measures mapped text that needs more than one shaping run", async function () {
+    await expectLigatureSpans(
+      "BT /F1 20 Tf 10 150 Td (X) Tj 0 -30 Td (Y) Tj 0 -30 Td (Z) Tj ET",
+      [
+        ["X", "Wא"],
+        ["Y", "a\u200cb"],
+        ["Z", "aЖ"],
+      ],
+      [
+        ["אW", false],
+        ["a\u200cb", false],
+        ["aЖ", false],
+      ]
+    );
   });
 
   describe("vertical text", function () {

@@ -15,6 +15,7 @@
 
 import { AbortException, TEXT_CONTENT_CHUNK_SIZE } from "../shared/util.js";
 import {
+  addLigature,
   getKerningKey,
   getTextAdvance,
   isZeroWidth,
@@ -282,11 +283,18 @@ class TextRuns {
       vertical,
       leadingSpace,
       glyphs: [],
+      hasLigatures: false,
       hasEOL: false,
     };
     const { glyphs, transform: start } = this.#run;
     const offset =
       ((x - start[4]) * a + (y - start[5]) * b) / (1000 * scale * scale);
+    // A single PDF glyph can map to several Unicode characters. Keep this
+    // separate from marks later attached to the glyph for bidi and kerning.
+    const ligature =
+      unicode.length > 2 ||
+      (unicode.length === 2 && unicode.codePointAt(0) <= 0xffff);
+    this.#run.hasLigatures ||= ligature;
     const glyph = {
       unicode,
       isUnicodeVisual,
@@ -295,6 +303,7 @@ class TextRuns {
       charSpacing,
       space: glyphs.length > 0 && this.#space,
       trackingStart: this.#trackingStart,
+      ligature,
     };
     glyphs.push(glyph);
     this.#prevRun = this.#run;
@@ -637,11 +646,12 @@ function fitUnevenSpaces(span, letterSpacing, minSpacing, font) {
 
 // Compute the spacing the browser needs on top of the generated font's
 // advances to reach each glyph's position in the PDF.
-function measureGlyphGaps(glyphs, font, tolerance) {
+function measureGlyphGaps(glyphs, first, last, font, tolerance) {
   const { kerning } = font;
   const codePoints = [];
   let previous, previousWidth, previousLastCodePoint, previousLength;
-  for (const glyph of glyphs) {
+  for (let i = first; i <= last; i++) {
+    const glyph = glyphs[i];
     const { space, unicode } = glyph;
     codePoints.length = 0;
     const width = getTextAdvance(unicode, font, codePoints);
@@ -701,26 +711,101 @@ function getBidiRun(run, unmirrored, onMirror) {
   };
 }
 
-function layoutRun({ run, item: fullItem, text, unmirrored }, font, items) {
-  const { glyphs, scale, vertical } = run;
+function appendTextItem(run, first, item, items) {
+  // Emit the measured gap at the start of each span after a split.
+  const { glyphs, scale } = run;
+  if (first > 0 && glyphs[first].space) {
+    const left = glyphs[first - 1];
+    items.push(
+      makeSpaceItem(
+        run.transform,
+        left.offset + left.advance,
+        getGap(left, glyphs[first]) * scale,
+        run.fontName,
+        item.dir
+      )
+    );
+  }
+  items.push(item);
+}
+
+function layoutRun(entry, font, items) {
+  const { run, item, text, unmirrored } = entry;
+  const { glyphs, hasLigatures } = run;
   const last = glyphs.length - 1;
   const visualText = text.join("");
+  if (
+    !hasLigatures ||
+    unmirrored ||
+    item.dir !== "ltr" ||
+    item.str !== visualText
+  ) {
+    layoutSpan(entry, font, items, 0, last, visualText);
+    return;
+  }
+
+  // Keep the feature local to the PDF glyph. The same text can also be
+  // drawn by other glyphs with different advances.
+  let first = 0;
+  for (let i = 0; i <= last; i++) {
+    const glyph = glyphs[i];
+    if (!glyph.ligature) {
+      continue;
+    }
+    if (first < i) {
+      layoutPlainSpan(first, i - 1);
+    }
+    const span = last === 0 ? item : makeTextItem(run, i, i, glyph.unicode);
+    const rule = addLigature(font, span.str, glyph.advance);
+    if (rule) {
+      span.textLayerLigature = rule.feature;
+      span.textLayerAdvance = rule.advance;
+    }
+    appendTextItem(run, i, span, items);
+    first = i + 1;
+  }
+  if (first <= last) {
+    layoutPlainSpan(first, last);
+  }
+
+  function layoutPlainSpan(start, end) {
+    const str = getSpanText(glyphs, start, end, false);
+    const span = makeTextItem(run, start, end, str);
+    // The text parts only matter for RTL spans, which don't come here.
+    layoutSpan({ run, item: span, text: null }, font, items, start, end, str);
+  }
+}
+
+function layoutSpan(
+  { run, item: fullItem, text, unmirrored },
+  font,
+  items,
+  start,
+  last,
+  visualText
+) {
+  const { glyphs, scale, vertical } = run;
   if (!hasSimpleGlyphOrder(fullItem, text, visualText)) {
-    items.push(fullItem);
+    appendTextItem(run, start, fullItem, items);
     return;
   }
   const fontSize = vertical ? fullItem.width : fullItem.height;
   if (unmirrored || (vertical && !fontSize)) {
-    items.push(widthFittedItem(fullItem, font, visualText));
+    appendTextItem(
+      run,
+      start,
+      widthFittedItem(fullItem, font, visualText),
+      items
+    );
     return;
   }
   // If a glyph cannot be measured, only split at the wide gaps.
   const tolerance = POSITION_TOLERANCE / scale;
-  const fit = measureGlyphGaps(glyphs, font, tolerance);
+  const fit = measureGlyphGaps(glyphs, start, last, font, tolerance);
 
   const { dir } = fullItem;
   const rtl = dir === "rtl";
-  const start = items.length;
+  const firstItem = items.length;
   const minSpacing = (1000 * MIN_CSS_SPACING) / fontSize;
 
   const getSpacing = (first, end) =>
@@ -774,7 +859,7 @@ function layoutRun({ run, item: fullItem, text, unmirrored }, font, items) {
 
   function emit(first, end, spacing, advance) {
     const item =
-      first === 0 && end === last
+      first === start && end === last
         ? fullItem
         : makeTextItem(
             run,
@@ -803,24 +888,10 @@ function layoutRun({ run, item: fullItem, text, unmirrored }, font, items) {
       );
     }
 
-    // Emit the measured gap at the start of each fitted span, whichever
-    // constraint caused the split.
-    if (first > 0 && glyphs[first].space) {
-      const left = glyphs[first - 1];
-      items.push(
-        makeSpaceItem(
-          run.transform,
-          left.offset + left.advance,
-          getGap(left, glyphs[first]) * scale,
-          run.fontName,
-          dir
-        )
-      );
-    }
-    items.push(item);
+    appendTextItem(run, first, item, items);
   }
-  let first = 0;
-  for (let i = 1; i <= last; i++) {
+  let first = start;
+  for (let i = start + 1; i <= last; i++) {
     const left = glyphs[i - 1],
       right = glyphs[i];
     if (
@@ -835,7 +906,7 @@ function layoutRun({ run, item: fullItem, text, unmirrored }, font, items) {
   if (rtl) {
     // Only reverse the items contributed by this run.
     let end = items.length - 1;
-    for (let i = start; i < end; i++, end--) {
+    for (let i = firstItem; i < end; i++, end--) {
       const item = items[i];
       items[i] = items[end];
       items[end] = item;

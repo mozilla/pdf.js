@@ -13,10 +13,11 @@
  * limitations under the License.
  */
 
-import { BBOX_INIT, makeMap, Util } from "../shared/util.js";
+import { BBOX_INIT, makeMap, stringToBytes, Util } from "../shared/util.js";
 import { createCmapTable, createNameTable, createPostTable } from "./fonts.js";
 import { isRtlCodePoint, isStrongLtrCodePoint } from "./bidi.js";
 import { DataBuilder } from "./data_builder.js";
+import { getUnicodeRangeFor } from "./unicode.js";
 import { OpenTypeFileBuilder } from "./opentype_file_builder.js";
 
 const UNITS_PER_EM = 2048;
@@ -28,6 +29,10 @@ const MIN_KERNING_SHARE = 0.8;
 const MAX_KERNING_VALUES_PER_PAIR = 8;
 // A single small negative adjustment can be kerning in a sparsely used font.
 const MAX_SINGLE_KERNING = 200;
+// GSUB uses 16-bit offsets to its lists and lookups.
+const LAYOUT_HEADER_SIZE = 32;
+// One feature index, record, table and lookup offset per substitution.
+const LAYOUT_FEATURE_SIZE = 16;
 
 // The advances are in 1/1000 em.
 const DEFAULT_ASCENT = 0.8;
@@ -380,6 +385,164 @@ function createBoxGlyph(width, yMin, yMax) {
   return glyph;
 }
 
+function getSubstitutionLookupSize(length) {
+  // Lookup, subtable and coverage. A ligature also needs a set and components.
+  return length === 1 ? 22 : 28 + 2 * length;
+}
+
+function getSubstitutionCodePoints(text) {
+  // Controls and variation selectors can change the input to the lookup.
+  if (!/^\p{L}[\p{L}\p{M}]*$/u.test(text)) {
+    return null;
+  }
+  const codePoints = [];
+  let range;
+  for (const char of text.normalize("NFC")) {
+    const codePoint = char.codePointAt(0);
+    if (
+      /\p{Default_Ignorable_Code_Point}/u.test(char) ||
+      getAdvanceCodePoint(char) !== codePoint
+    ) {
+      return null;
+    }
+    if (!/\p{M}/u.test(char)) {
+      if (!isStrongLtrCodePoint(codePoint)) {
+        return null;
+      }
+      // A Unicode range is a conservative proxy for a shaping run. Latin
+      // letters can share a run across several distinct ranges.
+      const block = /\p{sc=Latin}/u.test(char)
+        ? "Latin"
+        : getUnicodeRangeFor(codePoint, typeof range === "number" ? range : -1);
+      if (block === -1 || (range !== undefined && range !== block)) {
+        return null;
+      }
+      range = block;
+    }
+    codePoints.push(codePoint);
+  }
+  return codePoints;
+}
+
+function addLigature(metrics, text, width) {
+  const { advanceScale, advances, substitutions } = metrics;
+  const units = toFontUnits(width / advanceScale);
+  if (!(units >= 0 && units <= 0xffff) || (!units && width !== 0)) {
+    return null;
+  }
+  const key = `${units} ${text}`;
+  const existing = substitutions?.rules.get(key);
+  if (existing) {
+    return existing;
+  }
+  const codePoints = getSubstitutionCodePoints(text);
+  if (!codePoints) {
+    return null;
+  }
+  const length =
+    (substitutions?.length ?? LAYOUT_HEADER_SIZE) +
+    LAYOUT_FEATURE_SIZE +
+    getSubstitutionLookupSize(codePoints.length);
+  if (length > 0xffff) {
+    return null;
+  }
+  for (const codePoint of codePoints) {
+    advances.getOrInsert(codePoint, 0);
+  }
+  const table = (metrics.substitutions ??= { rules: new Map(), length });
+  const rule = {
+    // A private feature is enabled only on the span that needs this rule.
+    feature: `P${table.rules.size.toString(36).toUpperCase().padStart(3, "0")}`,
+    codePoints,
+    units,
+    advance: (units * advanceScale) / UNITS_PER_EM,
+  };
+  table.rules.set(key, rule);
+  table.length = length;
+  return rule;
+}
+
+// GPOS and GSUB use the same lists. Each feature here has one lookup in the
+// default script, and the caller writes the lookup offsets and data.
+function createLayoutTable(tags, length) {
+  const count = tags.length;
+  const scriptList = 10;
+  const featureList = scriptList + 18 + 2 * count;
+  const lookupList = featureList + 2 + 12 * count;
+  const table = new DataBuilder({ exactLength: length });
+  table.setInt32(0x00010000);
+  table.setInt16(scriptList);
+  table.setInt16(featureList);
+  table.setInt16(lookupList);
+
+  table.setInt16(1); // Script count
+  table.setInt32(0x44464c54); // DFLT
+  table.setInt16(8); // Script offset
+  table.setInt16(4); // DefaultLangSys offset
+  table.setInt16(0); // Language system count
+  table.setInt16(0); // Reserved
+  table.setInt16(0xffff); // No required feature
+  table.setInt16(count);
+  for (let i = 0; i < count; i++) {
+    table.setInt16(i);
+  }
+
+  table.setInt16(count);
+  let featureOffset = 2 + 6 * count;
+  for (const tag of tags) {
+    table.setArray(stringToBytes(tag));
+    table.setInt16(featureOffset);
+    featureOffset += 6;
+  }
+  for (let i = 0; i < count; i++) {
+    table.setInt16(0); // FeatureParams
+    table.setInt16(1); // Lookup count
+    table.setInt16(i);
+  }
+  table.setInt16(count); // LookupList count
+  return table;
+}
+
+function createLigatureSubstitution(
+  { rules, length },
+  firstGlyphId,
+  charCodeToGlyphId
+) {
+  const tags = Array.from(rules.values(), rule => rule.feature);
+  const gsub = createLayoutTable(tags, length);
+  let offset = 2 + 2 * rules.size;
+  for (const { codePoints } of rules.values()) {
+    gsub.setInt16(offset);
+    offset += getSubstitutionLookupSize(codePoints.length);
+  }
+  let glyphId = firstGlyphId;
+  for (const { codePoints } of rules.values()) {
+    const single = codePoints.length === 1;
+    gsub.setInt16(single ? 1 : 4); // Single or ligature substitution
+    gsub.setInt16(0); // Lookup flags
+    gsub.setInt16(1); // Subtable count
+    gsub.setInt16(8); // Subtable offset
+    gsub.setInt16(single ? 2 : 1); // Substitution format
+    gsub.setInt16(8); // Coverage offset
+    gsub.setInt16(1); // Glyph or ligature set count
+    gsub.setInt16(single ? glyphId : 14); // Substitute or ligature set offset
+    gsub.setInt16(1); // Coverage format
+    gsub.setInt16(1); // Coverage glyph count
+    gsub.setInt16(charCodeToGlyphId.get(codePoints[0]));
+    if (!single) {
+      gsub.setInt16(1); // Ligature count
+      gsub.setInt16(4); // Ligature offset
+      gsub.setInt16(glyphId);
+      gsub.setInt16(codePoints.length);
+      for (let i = 1; i < codePoints.length; i++) {
+        gsub.setInt16(charCodeToGlyphId.get(codePoints[i]));
+      }
+    }
+    glyphId++;
+  }
+  return gsub.data;
+}
+
 function createKerningPositioning(pairs) {
   const pairSets = Map.groupBy(pairs, ([left]) => left);
   const count = pairSets.size;
@@ -390,53 +553,39 @@ function createKerningPositioning(pairs) {
     return null;
   }
 
-  const scriptList = 10;
-  const featureList = scriptList + 20;
-  const lookupList = featureList + 14;
-  const lookup = lookupList + 4;
-  const pairPos = lookup + 8;
-  const data = new Uint8Array(pairPos + pairPosLength);
-  const view = new DataView(data.buffer);
-  view.setUint32(0, 0x00010000); // version 1.0
-  view.setUint16(4, scriptList);
-  view.setUint16(6, featureList);
-  view.setUint16(8, lookupList);
-
-  // The default script and language select the first feature.
-  view.setUint16(scriptList, 1);
-  view.setUint32(scriptList + 2, 0x44464c54); // DFLT
-  view.setUint16(scriptList + 6, 8); // Script offset
-  view.setUint16(scriptList + 8, 4); // DefaultLangSys offset
-  view.setUint16(scriptList + 14, 0xffff); // No required feature.
-  view.setUint16(scriptList + 16, 1); // Feature count
-
-  view.setUint16(featureList, 1);
-  view.setUint32(featureList + 2, 0x6b65726e); // kern
-  view.setUint16(featureList + 6, 8); // Feature offset
-  view.setUint16(featureList + 10, 1); // Lookup count
-
-  view.setUint16(lookupList, 1);
-  view.setUint16(lookupList + 2, 4); // Lookup offset
-  view.setUint16(lookup, 2); // Pair adjustment
-  view.setUint16(lookup + 2, 0x0008); // Ignore marks.
-  view.setUint16(lookup + 4, 1); // Subtable count
-  view.setUint16(lookup + 6, 8); // First subtable offset
+  const lookupHeaderLength = 8;
+  const gpos = createLayoutTable(
+    ["kern"],
+    LAYOUT_HEADER_SIZE +
+      LAYOUT_FEATURE_SIZE +
+      lookupHeaderLength +
+      pairPosLength
+  );
+  gpos.setInt16(4); // Lookup offset
+  gpos.setInt16(2); // Pair adjustment
+  gpos.setInt16(0x0008); // Ignore marks.
+  gpos.setInt16(1); // Subtable count
+  gpos.setInt16(lookupHeaderLength);
+  const pairPos = gpos.length;
+  gpos.skip(pairPosLength);
+  const data = gpos.data;
+  const view = new DataView(data.buffer, pairPos);
 
   // Adjust the full advance of the first glyph. This keeps the selection
   // boundary at the start of the second glyph.
-  view.setUint16(pairPos, 1); // Pair positioning format 1
-  view.setUint16(pairPos + 2, coverageOffset);
-  view.setUint16(pairPos + 4, 4); // xAdvance
-  view.setUint16(pairPos + 8, count);
-  const coverage = pairPos + coverageOffset;
+  view.setUint16(0, 1); // Pair positioning format 1
+  view.setUint16(2, coverageOffset);
+  view.setUint16(4, 4); // xAdvance
+  view.setUint16(8, count);
+  const coverage = coverageOffset;
   view.setUint16(coverage, 1); // Coverage format 1
   view.setUint16(coverage + 2, count);
 
   let index = 0,
-    offset = pairPos + pairSetsOffset;
+    offset = pairSetsOffset;
   for (const [left, records] of pairSets) {
     view.setUint16(coverage + 4 + 2 * index, left);
-    view.setUint16(pairPos + 10 + 2 * index++, offset - pairPos);
+    view.setUint16(10 + 2 * index++, offset);
     view.setUint16(offset, records.length);
     offset += 2;
     for (const [, right, units] of records) {
@@ -502,6 +651,7 @@ function addKerningTable(builder, codePointPairs, charCodeToGlyphId) {
  * @param {boolean} [drawBoxes] - Debug: draw glyph bounds.
  * @param {number} [advanceScale] - PDF advance per unit of encoded advance.
  * @param {Map<number, number>} [kerning] - Advances by Unicode pair key.
+ * @param {object} [substitutions] - Span-local substitutions.
  * @returns {Uint8Array|null} The font, or null if the advances don't fit.
  */
 function buildTextLayerFont(
@@ -509,22 +659,31 @@ function buildTextLayerFont(
   ascent,
   drawBoxes = false,
   advanceScale = 1,
-  kerning
+  kerning,
+  substitutions
 ) {
-  const kerned = new Set();
+  const ligatures = substitutions?.rules;
+  const distinct = new Set();
+  if (ligatures) {
+    for (const { codePoints } of ligatures.values()) {
+      for (const codePoint of codePoints) {
+        distinct.add(codePoint);
+      }
+    }
+  }
   const pairs = [];
   for (const [key, advance] of kerning || []) {
     const left = Math.floor(key / KERNING_KEY_FACTOR);
     const right = key % KERNING_KEY_FACTOR;
     const units = toFontUnits(advance / advanceScale);
     if (units && advances.has(left) && advances.has(right)) {
-      kerned.add(left).add(right);
+      distinct.add(left).add(right);
       pairs.push([left, right, units]);
     }
   }
 
-  // Glyph 0 is .notdef. Unkerned characters with the same advance can share
-  // a glyph. The kern table identifies a pair by glyph IDs, not code points.
+  // Glyph 0 is .notdef. Characters can share a glyph by advance unless a
+  // kerning pair or substitution needs to identify them by glyph ID.
   const hmtxAdvances = [0];
   const glyphIdByWidth = new Map();
   const charCodeToGlyphId = new Map();
@@ -542,11 +701,11 @@ function buildTextLayerFont(
     ) {
       return null;
     }
-    const hasKerning = kerned.has(codePoint);
-    let glyphId = hasKerning ? undefined : glyphIdByWidth.get(units);
+    const needsGlyphId = distinct.has(codePoint);
+    let glyphId = needsGlyphId ? undefined : glyphIdByWidth.get(units);
     if (glyphId === undefined) {
       glyphId = hmtxAdvances.push(units) - 1;
-      if (!hasKerning) {
+      if (!needsGlyphId) {
         glyphIdByWidth.set(units, glyphId);
       }
       advanceSum += units;
@@ -556,6 +715,16 @@ function buildTextLayerFont(
     const char = Math.min(codePoint, 0xffff);
     firstChar = Math.min(firstChar, char);
     lastChar = Math.max(lastChar, char);
+  }
+  const firstLigatureGlyphId = hmtxAdvances.length;
+  let maxContext = 1;
+  if (ligatures) {
+    for (const { units, codePoints } of ligatures.values()) {
+      hmtxAdvances.push(units);
+      advanceSum += units;
+      advanceMax = Math.max(advanceMax, units);
+      maxContext = Math.max(maxContext, codePoints.length);
+    }
   }
   const numGlyphs = hmtxAdvances.length;
   if (numGlyphs > 0xffff) {
@@ -612,7 +781,7 @@ function buildTextLayerFont(
   os2.setUint16(74, Math.max(ascender, 1)); // usWinAscent
   os2.setUint16(76, -descender); // usWinDescent
   os2.setUint16(92, 0x20); // usBreakChar
-  os2.setUint16(94, 1); // usMaxContext
+  os2.setUint16(94, maxContext); // usMaxContext
 
   const hmtx = createTable("hmtx", 4 * numGlyphs);
   for (let i = 0; i < numGlyphs; i++) {
@@ -650,6 +819,16 @@ function buildTextLayerFont(
 
   if (pairs.length) {
     addKerningTable(builder, pairs, charCodeToGlyphId);
+  }
+  if (ligatures?.size) {
+    builder.addTable(
+      "GSUB",
+      createLigatureSubstitution(
+        substitutions,
+        firstLigatureGlyphId,
+        charCodeToGlyphId
+      )
+    );
   }
   return builder.toArray();
 }
@@ -803,6 +982,7 @@ class TextLayerFonts {
       kerning,
       advanceScale,
       spaceAdvance: advances.get(0x20),
+      substitutions: null,
     };
   }
 
@@ -819,13 +999,14 @@ class TextLayerFonts {
     const ascent = font.vertical
       ? 0.5
       : getAscentRatio(font, this.#heightScaled.has(font));
-    const { advances, kerning, advanceScale } = metrics;
+    const { advances, kerning, advanceScale, substitutions } = metrics;
     const data = buildTextLayerFont(
       advances,
       ascent,
       this.#drawBoxes,
       advanceScale,
-      kerning
+      kerning,
+      substitutions
     );
     if (!data) {
       return null;
@@ -840,6 +1021,7 @@ class TextLayerFonts {
 }
 
 export {
+  addLigature,
   buildTextLayerFont,
   getKerningKey,
   getTextAdvance,

@@ -447,6 +447,9 @@ class TextLayer {
     const fontSizeScale = TextLayer.#minFontSize;
     divStyle.fontSize = `${fontSize * fontSizeScale}px`;
     divStyle.fontFamily = fontFamily;
+    if (hasTextLayerFont && geom.textLayerLigature) {
+      divStyle.fontFeatureSettings = `"${geom.textLayerLigature}"`;
+    }
     if (useGlyphSpacing) {
       // Round in page units before compensating for the font advance scale.
       const spacingScale = fontSizeScale / (1000 * advanceScale);
