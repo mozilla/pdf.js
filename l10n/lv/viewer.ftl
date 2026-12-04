@@ -407,7 +407,7 @@ pdfjs-editor-comments-sidebar-close-button =
 pdfjs-editor-comments-sidebar-close-button-label = Aizvērt sānu joslu
 # Instructional copy to add a comment by selecting text or an annotations.
 pdfjs-editor-comments-sidebar-no-comments1 = Redzat kaut ko ievērības cienīgu? Iezīmējiet to un atstājiet komentāru.
-pdfjs-editor-comments-sidebar-no-comments-link = Uzziniet vairāk
+pdfjs-editor-comments-sidebar-no-comments-link = Uzzināt vairāk
 
 ## Alt-text dialog
 

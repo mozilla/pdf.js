@@ -300,6 +300,10 @@ pdfjs-editor-signature-add-signature-button-label = Apondre una signatura novèl
 pdfjs-free-text2 =
     .aria-label = Editor de tèxte
     .default-content = Començatz de picar…
+pdfjs-editor-comments-sidebar-close-button =
+    .aria-label = Tampar la barra laterala
+    .title = Tampar la barra laterala
+pdfjs-editor-comments-sidebar-close-button-label = Tampar la barra laterala
 
 ## Alt-text dialog
 
@@ -367,6 +371,8 @@ pdfjs-editor-undo-bar-close-button-label = Tampar
 ##  - layers.
 ## The thumbnails view is used to edit the pdf: remove/insert pages, ...
 
+pdfjs-views-manager-sidebar =
+    .aria-label = Barra laterala
 # Badge used to promote a new feature in the UI, keep it as short as possible.
 # It's spelled uppercase for English, but it can be translated as usual.
 pdfjs-new-badge-content = NÒU
