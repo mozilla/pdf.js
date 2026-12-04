@@ -15486,5 +15486,21 @@
     "rounds": 1,
     "type": "eq",
     "about": "Function-based shading in tiling patterns scaled by the pattern space."
+  },
+  {
+    "id": "issue22673",
+    "file": "pdfs/issue22673.pdf",
+    "md5": "85f0c746bc53132af717f00aa19afd44",
+    "rounds": 1,
+    "type": "eq",
+    "about": "Diagonal axial shading with a non-uniform pattern matrix."
+  },
+  {
+    "id": "axial_shading_pattern_matrix",
+    "file": "pdfs/axial_shading_pattern_matrix.pdf",
+    "md5": "edf1c3d84226b2eb02cec9ec0bf12ed7",
+    "rounds": 1,
+    "type": "eq",
+    "about": "Axial shadings with axis-aligned, skewed and BBox-clipped pattern matrices."
   }
 ]

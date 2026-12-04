@@ -78,7 +78,8 @@ class RadialAxialShadingPattern extends BaseShadingPattern {
     return (
       this._p0[0] === 0 &&
       this._p0[1] === 0 &&
-      (!this.isRadial() || (this._p1[0] === 0 && this._p1[1] === 0))
+      this._p1[0] === 0 &&
+      this._p1[1] === 0
     );
   }
 
@@ -112,6 +113,21 @@ class RadialAxialShadingPattern extends BaseShadingPattern {
       Util.applyTransform(secondPoint, transform);
     }
     if (this._type === "axial") {
+      if (transform) {
+        // The color bands are mapped by the inverse transpose of the
+        // transform, hence the second point is moved along their normal.
+        const [a, b, c, d] = transform;
+        const dx = this._p1[0] - this._p0[0];
+        const dy = this._p1[1] - this._p0[1];
+        const hx = d * dx - b * dy;
+        const hy = a * dy - c * dx;
+        const hh = hx * hx + hy * hy;
+        if (hh > 0) {
+          const s = ((a * d - b * c) * (dx * dx + dy * dy)) / hh;
+          secondPoint[0] = firstPoint[0] + s * hx;
+          secondPoint[1] = firstPoint[1] + s * hy;
+        }
+      }
       grad = ctx.createLinearGradient(
         firstPoint[0],
         firstPoint[1],
@@ -215,27 +231,25 @@ class RadialAxialShadingPattern extends BaseShadingPattern {
   getPattern(ctx, owner, inverse, pathType) {
     const transferMaps = owner.current.transferMapsFallback;
     if (pathType === PathType.STROKE || pathType === PathType.FILL) {
-      if (this.isOriginBased() && !transferMaps) {
+      if (!transferMaps && !this._bbox) {
         let transf = Util.transform(inverse, owner.baseTransform);
         if (this.matrix) {
           transf = Util.transform(transf, this.matrix);
         }
-        const precision = 1e-3;
-        const n1 = Math.hypot(transf[0], transf[1]);
-        const n2 = Math.hypot(transf[2], transf[3]);
-        const ps = (transf[0] * transf[2] + transf[1] * transf[3]) / (n1 * n2);
-        if (Math.abs(ps) < precision) {
-          // The images of the basis vectors are orthogonal.
-          if (this.isRadial()) {
-            // If the images of the basis vectors are a square then the
-            // circles are transformed to circles and we can use a gradient
-            // directly.
-            if (Math.abs(n1 - n2) < precision) {
-              return this._createGradient(ctx, transf);
-            }
-          } else {
-            // The rectangles are transformed to rectangles and we can use a
-            // gradient directly.
+        if (!this.isRadial()) {
+          return this._createGradient(ctx, transf);
+        }
+        if (this.isOriginBased()) {
+          // Circles stay circles only under a similarity.
+          const precision = 1e-3;
+          const n1 = Math.hypot(transf[0], transf[1]);
+          const n2 = Math.hypot(transf[2], transf[3]);
+          const ps =
+            (transf[0] * transf[2] + transf[1] * transf[3]) / (n1 * n2);
+          if (
+            Math.abs(ps) < precision &&
+            Math.abs(n1 - n2) < precision * Math.max(n1, n2)
+          ) {
             return this._createGradient(ctx, transf);
           }
         }
