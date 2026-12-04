@@ -4928,4 +4928,4 @@ class EvaluatorPreprocessor {
   }
 }
 
-export { EvaluatorPreprocessor, PartialEvaluator };
+export { EvalState, EvaluatorPreprocessor, PartialEvaluator };

@@ -73,6 +73,7 @@ import { bidi } from "./bidi.js";
 import { Catalog } from "./catalog.js";
 import { ColorSpaceUtils } from "./colorspace_utils.js";
 import { createImage } from "./editor/pdf_images.js";
+import { EvalState } from "./evaluator.js";
 import { FileSpec } from "./file_spec.js";
 import { getMetrics } from "./metrics.js";
 import { getSoundFormat } from "./sound.js";
@@ -1374,11 +1375,14 @@ class Annotation {
       isUsingOwnCanvas,
     ]);
 
+    const initialState = new EvalState();
+    initialState.ctm = Util.transform(transform, matrix);
     await evaluator.getOperatorList({
       stream: appearance,
       task,
       resources,
       operatorList: opList,
+      initialState,
       fallbackFontDict: this._fallbackFontDict,
     });
     opList.addOp(OPS.endAnnotation, []);
