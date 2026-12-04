@@ -186,7 +186,7 @@ class TextRuns {
 
     const scale = Math.hypot(a, b) / 1000;
     if (!scale || !Number.isFinite(scale)) {
-      return;
+      return null;
     }
 
     let leadingSpace = null;
@@ -236,7 +236,7 @@ class TextRuns {
         base.unicode += unicode;
         base.advance += advance;
         base.charSpacing += charSpacing;
-        return;
+        return null;
       }
       const gap = along / prevScale - base.advance;
       // The cursor can move back from the end of a glyph, e.g. when a
@@ -312,6 +312,51 @@ class TextRuns {
     this.#prevTextRise = textRise;
     this.#space = false;
     this.#trackingStart = false;
+    return glyph;
+  }
+
+  // Extend the last glyph to the end of another one drawn after it on its line,
+  // e.g. for the glyphs of a marked-content sequence with an /ActualText.
+  extendGlyph(glyph, fontName, transform, textRise, advance, charSpacing) {
+    const run = this.#run;
+    const prevTransform = this.#prevTransform;
+    if (
+      !run ||
+      glyph !== this.#prevGlyph ||
+      run.fontName !== fontName ||
+      !hasSameAxes(transform, prevTransform)
+    ) {
+      return;
+    }
+    const { scale, vertical } = run;
+    const axis = vertical ? 2 : 0;
+    const sign = vertical ? -1 : 1;
+    const pa = sign * prevTransform[axis],
+      pb = sign * prevTransform[axis + 1];
+    const baselineLength = 1000 * scale;
+    const along =
+      ((transform[4] - prevTransform[4]) * pa +
+        (transform[5] - prevTransform[5]) * pb) /
+      baselineLength;
+    const lineShift = getLineShift(
+      prevTransform,
+      this.#prevTextRise,
+      transform,
+      textRise,
+      pa,
+      pb,
+      baselineLength
+    );
+    if (
+      along >= -POSITION_TOLERANCE &&
+      Math.abs(lineShift) <=
+        Math.hypot(prevTransform[2 - axis], prevTransform[3 - axis])
+    ) {
+      glyph.advance = Math.max(glyph.advance, along / scale + advance);
+      glyph.charSpacing = charSpacing;
+      // The glyph covers the spaces drawn before the other one.
+      this.#space = false;
+    }
   }
 
   // Text without glyphs, e.g. an empty line in a form field, can end a line.

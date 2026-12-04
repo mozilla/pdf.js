@@ -26,6 +26,7 @@ import {
   FormatError,
   info,
   isArrayEqual,
+  normalizeUnicode,
   OPS,
   shadow,
   TextRenderingMode,
@@ -78,6 +79,10 @@ import {
   LocalTilingPatternCache,
   RegionalImageCache,
 } from "./image_utils.js";
+import {
+  lookupMarkedContentProps,
+  parseMarkedContentProps,
+} from "./evaluator_utils.js";
 import { TextExtraction, TextRuns } from "./text_extraction.js";
 import { BaseStream } from "./base_stream.js";
 import { CharCodeMap } from "./char_code_map.js";
@@ -90,7 +95,6 @@ import { getMetrics } from "./metrics.js";
 import { getUnicodeForGlyph } from "./unicode.js";
 import { Hellbox } from "./hellbox.js";
 import { MurmurHash3_64 } from "../shared/murmurhash3.js";
-import { parseMarkedContentProps } from "./evaluator_utils.js";
 import { PDFImage } from "./image.js";
 import { Stream } from "./stream.js";
 import { stringToPDFString } from "./string_utils.js";
@@ -2382,6 +2386,7 @@ class PartialEvaluator {
     keepWhiteSpace = false,
     prevRefs = null,
     markedContentScope = "",
+    actualText = null,
   }) {
     if (stream.isAsync) {
       const bytes = await stream.asyncGetBytes();
@@ -2411,6 +2416,9 @@ class PartialEvaluator {
 
     let markedContentLevel = 0;
     let textMarkedContentLevel = null;
+    // The level of the sequence giving `actualText`, which isn't closed here
+    // when inherited by a Form XObject.
+    let actualTextLevel = 0;
 
     const textContent = {
       items: [],
@@ -2590,7 +2598,9 @@ class PartialEvaluator {
         if (isWhitespace && !keepWhiteSpace) {
           textLayerFonts?.addGlyph(font, " ", extent);
           textRuns.addSpace();
-        } else if (!isInvisibleFormatMark) {
+        } else if (actualText?.str === " " && !keepWhiteSpace) {
+          textRuns.addSpace();
+        } else if (actualText || !isInvisibleFormatMark) {
           // TextRuns copies what it keeps from the shared transform.
           const transform = getCurrentTextTransform(glyphTransform);
           const x = transform[4],
@@ -2599,9 +2609,9 @@ class PartialEvaluator {
             x + ((vertical ? -transform[2] : transform[0]) * advance) / 1000;
           const endY =
             y + ((vertical ? -transform[3] : transform[1]) * advance) / 1000;
-          const unicode = enableNormalization
-            ? glyph.normalizedUnicode
-            : glyph.unicode;
+          const unicode =
+            actualText?.str ??
+            (enableNormalization ? glyph.normalizedUnicode : glyph.unicode);
           if (
             unicode &&
             Math.max(x, endX) >= viewBox[0] &&
@@ -2615,18 +2625,37 @@ class PartialEvaluator {
               transform[0] = -transform[0];
               transform[1] = -transform[1];
             }
-            textRuns.addGlyph(
-              loadedName,
-              transform,
-              rise,
-              unicode,
-              glyph.isUnicodeVisual,
-              extent,
-              charSpacingUnits,
-              spaceWidth,
-              vertical
-            );
-            textLayerFonts?.addGlyph(font, unicode, extent);
+            // The first glyph of the sequence gets its ActualText, which
+            // replaces the text of all its glyphs (see section 14.9.4), and
+            // the following ones extend it.
+            if (actualText?.glyph) {
+              textRuns.extendGlyph(
+                actualText.glyph,
+                loadedName,
+                transform,
+                rise,
+                extent,
+                charSpacingUnits
+              );
+            } else {
+              const textGlyph = textRuns.addGlyph(
+                loadedName,
+                transform,
+                rise,
+                unicode,
+                !actualText && glyph.isUnicodeVisual,
+                extent,
+                charSpacingUnits,
+                spaceWidth,
+                vertical
+              );
+              if (actualText) {
+                actualText.glyph = textGlyph;
+                actualText.font = font;
+              } else {
+                textLayerFonts?.addGlyph(font, unicode, extent);
+              }
+            }
           }
         }
         advanceTextMatrix((advance * fontSize) / 1000 + spacing, vertical);
@@ -2634,16 +2663,50 @@ class PartialEvaluator {
     }
 
     function closePendingMarkedContentItems(level = 0) {
-      if (!enableMarkedContent || markedContentLevel <= level) {
+      if (markedContentLevel <= level) {
         return;
       }
       textRuns.flush();
 
       for (; markedContentLevel > level; markedContentLevel--) {
-        textContent.items.push({
-          type: "endMarkedContent",
-        });
+        if (enableMarkedContent) {
+          textContent.items.push({
+            type: "endMarkedContent",
+          });
+        }
       }
+      if (actualText && markedContentLevel < actualTextLevel) {
+        // The glyph covers the whole sequence by now. A space in its text could
+        // override the advance inferred for the space of the text layer font.
+        const { glyph, font } = actualText;
+        if (glyph && !glyph.unicode.includes(" ")) {
+          textLayerFonts?.addGlyph(font, glyph.unicode, glyph.advance);
+        }
+        actualText = null;
+      }
+    }
+
+    // Spaces are inferred from the glyph positions, hence whitespace alone
+    // turns the glyphs into spaces and is otherwise trimmed and collapsed.
+    // Text without a visible character, e.g. a soft hyphen, is ignored.
+    function getActualText(props) {
+      const value = props?.get("ActualText");
+      if (typeof value !== "string") {
+        return null;
+      }
+      let str = stringToPDFString(value);
+      if (/^\s+$/.test(str)) {
+        str = " ";
+      } else {
+        str = str.trim().replaceAll(/\s+/g, " ");
+        if (!/[^\s\p{Cc}\p{Cf}]/u.test(str)) {
+          return null;
+        }
+        if (enableNormalization) {
+          str = normalizeUnicode(str);
+        }
+      }
+      return { str, glyph: null, font: null };
     }
 
     function enqueueChunk(batch = false) {
@@ -2896,9 +2959,15 @@ class PartialEvaluator {
                     keepWhiteSpace,
                     prevRefs: seenRefs,
                     markedContentScope: xObjMarkedContentScope,
+                    actualText,
                   })
                   .then(function () {
-                    if (textExtraction.chunkCount === chunkCount) {
+                    // In a sequence with an ActualText, the glyphs of the form
+                    // can give no text although they have some.
+                    if (
+                      !actualText &&
+                      textExtraction.chunkCount === chunkCount
+                    ) {
                       emptyXObjectCache.set(name, dict.objId, true);
                     }
                     resolveXObject();
@@ -2976,9 +3045,9 @@ class PartialEvaluator {
             return;
           case OPS.beginMarkedContent:
             textRuns.flush();
-            if (enableMarkedContent) {
-              markedContentLevel++;
+            markedContentLevel++;
 
+            if (enableMarkedContent) {
               textContent.items.push({
                 type: "beginMarkedContent",
                 tag: args[0] instanceof Name ? args[0].name : null,
@@ -2987,10 +3056,16 @@ class PartialEvaluator {
             break;
           case OPS.beginMarkedContentProps:
             textRuns.flush();
-            if (enableMarkedContent) {
-              markedContentLevel++;
+            markedContentLevel++;
 
-              const mcid = args[1] instanceof Dict ? args[1].get("MCID") : null;
+            const props = lookupMarkedContentProps(args[1], resources);
+            // The outermost ActualText applies to the nested sequences.
+            if (!actualText) {
+              actualText = getActualText(props);
+              actualTextLevel = markedContentLevel;
+            }
+            if (enableMarkedContent) {
+              const mcid = props?.get("MCID");
               textContent.items.push({
                 type: "beginMarkedContentProps",
                 id: Number.isInteger(mcid)
@@ -3002,16 +3077,9 @@ class PartialEvaluator {
             break;
           case OPS.endMarkedContent:
             textRuns.flush();
-            if (enableMarkedContent) {
-              if (markedContentLevel === 0) {
-                // Ignore unmatched EMC operators (issue 15629).
-                break;
-              }
-              markedContentLevel--;
-
-              textContent.items.push({
-                type: "endMarkedContent",
-              });
+            // Ignore unmatched EMC operators (issue 15629).
+            if (markedContentLevel > 0) {
+              closePendingMarkedContentItems(markedContentLevel - 1);
             }
             break;
         } // switch
