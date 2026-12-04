@@ -1995,6 +1995,47 @@ describe("PDF viewer", () => {
       );
     });
 
+    it("keeps the page under the pinch center far from the document start (bug 2100636)", async () => {
+      await Promise.all(
+        pages.map(async ([browserName, page]) => {
+          const pageNumber = "12";
+          await page.evaluate(n => {
+            window.PDFViewerApplication.pdfViewer.currentPageNumber = Number(n);
+          }, pageNumber);
+          const selector = `.page[data-page-number = "${pageNumber}"]`;
+          await page.waitForSelector(`${selector} .endOfContent`);
+
+          const { x, y, width, height } = await getRect(page, selector);
+          const centerX = x + width / 2;
+          const centerY = y + height / 2;
+          const getState = () =>
+            page.evaluate(
+              (cx, cy) => ({
+                scale: window.PDFViewerApplication.pdfViewer.currentScale,
+                pageNumber: document.elementFromPoint(cx, cy)?.closest(".page")
+                  ?.dataset.pageNumber,
+              }),
+              centerX,
+              centerY
+            );
+
+          let state = await getState();
+          expect(state.pageNumber).withContext(browserName).toBe(pageNumber);
+          for (const [startGap, endGap] of [
+            [25, 100],
+            [100, 25],
+          ]) {
+            await pinch(page, { centerX, centerY, startGap, endGap });
+            const previousScale = state.scale;
+            state = await getState();
+            const context = `In ${browserName}, ${startGap} -> ${endGap}`;
+            expect(state.scale).withContext(context).not.toBe(previousScale);
+            expect(state.pageNumber).withContext(context).toBe(pageNumber);
+          }
+        })
+      );
+    });
+
     it("keeps pinching when going from three fingers back to two", async () => {
       await Promise.all(
         pages.map(async ([browserName, page]) => {
