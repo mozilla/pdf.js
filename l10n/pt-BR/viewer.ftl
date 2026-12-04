@@ -180,7 +180,7 @@ pdfjs-digital-signature-properties-sub-signatures =
 pdfjs-print-progress-message = Preparando documento para impressão…
 # Variables:
 #   $progress (Number) - percent value
-pdfjs-print-progress-percent = { $progress } %
+pdfjs-print-progress-percent = { $progress }%
 pdfjs-print-progress-close-button = Cancelar
 pdfjs-printing-not-supported = Aviso: a impressão não é totalmente suportada neste navegador.
 pdfjs-printing-not-ready = Aviso: o PDF não está totalmente carregado para impressão.
