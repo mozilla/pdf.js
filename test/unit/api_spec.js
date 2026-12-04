@@ -5358,6 +5358,12 @@ page 1 / 3`);
         return loadPage({ data: buildTextPdf(content, fontEntries) });
       }
 
+      async function expectText(content, expected, options) {
+        const pdfPage = await loadTextPage(content);
+        const { items } = await pdfPage.getTextContent(options);
+        expect(mergeText(items)).toBe(expected);
+      }
+
       function fontEncoding(glyphs) {
         const firstChar = 128;
         const names = glyphs.map(glyph => glyph[0]);
@@ -5497,6 +5503,76 @@ page 1 / 3`);
           styles[items[0].fontName].textLayerFont.data
         );
         font.expectKerningPairs([["\u05d0", "\u05d1", -100]]);
+      });
+
+      it("breaks the line before lower text at the end of the stream", async function () {
+        await expectText(
+          "BT /F1 24 Tf 10 150 Td (A B) Tj " +
+            "/F1 12 Tf 1 0 0 1 150 127 Tm (C) Tj ET",
+          "A B\nC"
+        );
+      });
+
+      it("breaks the line before lower text followed by another line", async function () {
+        await expectText(
+          "BT /F1 24 Tf 10 150 Td (A B) Tj " +
+            "/F1 12 Tf 1 0 0 1 150 127 Tm (C D) Tj " +
+            "1 0 0 1 150 100 Tm (E) Tj ET",
+          "A B\nC D\nE"
+        );
+      });
+
+      it("breaks the line before lower text when the baseline is reflected", async function () {
+        await expectText(
+          "BT -100 Tz /F1 24 Tf 180 150 Td (A) Tj " +
+            "/F1 12 Tf 1 0 0 1 40 127 Tm (B) Tj ET",
+          "A\nB"
+        );
+      });
+
+      it("keeps lower text inline when the text returns to the baseline", async function () {
+        await expectText(
+          "BT /F1 24 Tf 10 150 Td (A) Tj " +
+            "/F1 8 Tf 1 0 0 1 30 140 Tm (i) Tj " +
+            "/F1 24 Tf 1 0 0 1 40 150 Tm (B) Tj ET",
+          "A i B"
+        );
+      });
+
+      it("keeps lower marked text inline", async function () {
+        await expectText(
+          "BT /F1 24 Tf 10 150 Td (A) Tj " +
+            "/F1 8 Tf 1 0 0 1 30 140 Tm " +
+            "/Span BMC (i) Tj EMC ".repeat(4) +
+            "/F1 24 Tf 1 0 0 1 45 150 Tm (B) Tj ET",
+          "A iiii B",
+          { enableMarkedContent: true }
+        );
+      });
+
+      it("keeps a superscript ending a line", async function () {
+        await expectText(
+          "BT /F1 12 Tf 10 150 Td (mc) Tj " +
+            "/F1 8 Tf 1 0 0 1 26 157 Tm (2) Tj " +
+            "/F1 12 Tf 1 0 0 1 10 136 Tm (D) Tj ET",
+          "mc2\nD"
+        );
+      });
+
+      it("keeps larger, lower text on the line", async function () {
+        await expectText(
+          "BT /F1 12 Tf 10 150 Td (A) Tj " +
+            "/F1 18 Tf 1 0 0 1 33 140 Tm (B) Tj ET",
+          "A B"
+        );
+      });
+
+      it("preserves a wide space between text on the same baseline", async function () {
+        await expectText(
+          "BT /F1 24 Tf 10 150 Td (A B) Tj " +
+            "/F1 12 Tf 1 0 0 1 150 150 Tm (C) Tj ET",
+          "A B C"
+        );
       });
 
       it("fits a trailing space without changing existing word gaps", async function () {
