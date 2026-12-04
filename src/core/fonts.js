@@ -1198,6 +1198,7 @@ class Font {
     this.toUnicode = properties.toUnicode;
     this.#encodingToUnicode = properties.encodingToUnicode ?? null;
     this.#hasIncludedToUnicodeMap = !!properties.hasIncludedToUnicodeMap;
+    this.vertical = !!properties.vertical;
 
     if (properties.type === "Type3") {
       for (let charCode = 0; charCode < 256; charCode++) {
@@ -1210,7 +1211,6 @@ class Font {
     }
 
     this.cidEncoding = properties.cidEncoding || "";
-    this.vertical = !!properties.vertical;
     if (this.vertical) {
       this.vmetrics = properties.vmetrics;
       this.defaultVMetrics = properties.defaultVMetrics;

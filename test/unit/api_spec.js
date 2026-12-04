@@ -186,6 +186,34 @@ describe("api", function () {
     ]);
   }
 
+  // The extra objects are numbered from 9.
+  function buildActualTextPdf(
+    content,
+    { resources = "", page = "", objects = [] } = {}
+  ) {
+    // The /F2 Type3 font maps its glyph to U+0000, as Chrome does for the
+    // digits of variable fonts (issue 12237), and to a soft hyphen.
+    const toUnicode =
+      "1 begincodespacerange <00> <FF> endcodespacerange " +
+      "2 beginbfchar <01> <0000> <02> <00AD> endbfchar";
+    return buildSinglePagePdf(
+      "/MediaBox [0 0 200 200] " +
+        `/Resources << /Font << /F1 4 0 R /F2 5 0 R >> ${resources} >> ` +
+        `/Contents 6 0 R ${page}`,
+      [
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 600 700] " +
+          "/FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << /g1 7 0 R >> " +
+          "/Encoding << /Differences [1 /g1 /g1] >> /FirstChar 1 " +
+          "/LastChar 2 /Widths [600 600] /ToUnicode 8 0 R >>",
+        streamObject(content),
+        streamObject("600 0 0 0 600 700 d1 0 0 600 700 re f"),
+        streamObject(toUnicode),
+        ...objects,
+      ]
+    );
+  }
+
   function getNamedNodeInXML(node, path) {
     for (const component of path.split(".")) {
       if (!node.childNodes) {
@@ -5996,6 +6024,34 @@ ABCD E`);
       await loadingTask.destroy();
     });
 
+    it("gets text content, with the spaces and line breaks around a Type3 font", async function () {
+      const content =
+        "BT /F1 20 Tf 10 100 Td (A ) Tj /F2 20 Tf <01> Tj " +
+        "/F1 20 Tf ( B) Tj 0 -24 Td /F2 20 Tf <01> Tj ET";
+      const loadingTask = getDocument({
+        data: buildSinglePagePdf(
+          "/MediaBox [0 0 200 200] " +
+            "/Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R",
+          [
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 600 700] " +
+              "/FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << /x 7 0 R >> " +
+              "/Encoding << /Differences [1 /x] >> /FirstChar 1 /LastChar 1 " +
+              "/Widths [600] >>",
+            streamObject(content),
+            streamObject("600 0 0 0 600 700 d1 0 0 600 700 re f"),
+          ]
+        ),
+      });
+      const pdfDoc = await loadingTask.promise;
+      const pdfPage = await pdfDoc.getPage(1);
+      const { items } = await pdfPage.getTextContent();
+
+      expect(mergeText(items)).toEqual("A x B\nx");
+
+      await loadingTask.destroy();
+    });
+
     it("gets text content, preserving various word spaces", async function () {
       const loadingTask = getDocument(
         buildGetDocumentParams("issue18768_word_spaces.pdf")
@@ -6305,6 +6361,205 @@ Caron Broadcasting, Inc., an Ohio corporation (“Lessee”).`)
           "familiar PDF format invented by Adobe\n" +
           "Systems and now standardized as ISO 32000.[5]"
       );
+
+      await loadingTask.destroy();
+    });
+
+    it("gets text content with ActualText (issue 12237)", async function () {
+      const total = "BT /F1 20 Tf 10 100 Td (Total: ) Tj";
+      const span = (props, glyphs = "<01> Tj", text = " EUR") =>
+        `${total} /Span ${props} BDC /F2 20 Tf ${glyphs} EMC ` +
+        `/F1 20 Tf (${text}) Tj ET`;
+      const form = "BT /F2 20 Tf 10 100 Td <01> Tj ET";
+
+      for (const [context, content, expected, options] of [
+        [
+          "a glyph mapped to U+0000",
+          span("<</ActualText (7)>>"),
+          "Total: 7 EUR",
+        ],
+        [
+          "a UTF-16BE string",
+          span("<</ActualText <FEFF00E9>>>"),
+          "Total: é EUR",
+        ],
+        ["a non-string value", span("<</ActualText 7>>"), "Total: \u0000 EUR"],
+        ["no ActualText", span("<<>>"), "Total: \u0000 EUR"],
+        [
+          "two glyphs on one line",
+          span("<</ActualText (78)>>", "[<01> -200 <01>] TJ", "%"),
+          "Total: 78%",
+        ],
+        [
+          "a space between two glyphs",
+          `${total} /Span <</ActualText (78)>> BDC /F2 20 Tf <01> Tj ` +
+            "/F1 20 Tf ( ) Tj /F2 20 Tf <01> Tj EMC /F1 20 Tf [-100 (%)] TJ ET",
+          "Total: 78%",
+        ],
+        [
+          "nested sequences",
+          span(
+            "<</ActualText (78)>>",
+            "<01> Tj /Span <</ActualText (9)>> BDC <01> Tj EMC"
+          ),
+          "Total: 78 EUR",
+        ],
+        [
+          "a named property list",
+          span("/P0"),
+          "Total: 7 EUR",
+          { resources: "/Properties << /P0 << /ActualText (7) >> >>" },
+        ],
+        [
+          "a sequence without glyphs",
+          span("<</ActualText (7)>>", ""),
+          "Total: EUR",
+        ],
+        [
+          "a sequence over two lines",
+          span("<</ActualText (77)>>", "<01> Tj 0 -24 Td <01> Tj"),
+          "Total: 77\nEUR",
+        ],
+        [
+          "a sequence left open in a text object",
+          `${total} /Span <</ActualText (7)>> BDC /F2 20 Tf <01> Tj ET ` +
+            "BT /F1 20 Tf 10 70 Td (EUR) Tj ET",
+          "Total: 7\nEUR",
+        ],
+        [
+          "a Form XObject in a sequence",
+          "/Span <</ActualText (78)>> BDC /X0 Do " +
+            "BT /F2 20 Tf 22 100 Td <01> Tj ET EMC",
+          "78",
+          {
+            resources: "/XObject << /X0 9 0 R >>",
+            objects: [
+              streamObject(
+                form,
+                "/Type /XObject /Subtype /Form /BBox [0 0 200 200] " +
+                  "/Resources << /Font << /F2 5 0 R >> >>"
+              ),
+            ],
+          },
+        ],
+        [
+          "a Form XObject drawn in a sequence and after it",
+          "/Span <</ActualText (7)>> BDC BT /F2 20 Tf 10 100 Td <01> Tj ET " +
+            "/X0 Do EMC /X0 Do",
+          "7EUR",
+          {
+            resources: "/XObject << /X0 9 0 R >>",
+            objects: [
+              streamObject(
+                "BT /F1 20 Tf 22 100 Td (EUR) Tj ET",
+                "/Type /XObject /Subtype /Form /BBox [0 0 200 200] " +
+                  "/Resources << /Font << /F1 4 0 R >> >>"
+              ),
+            ],
+          },
+        ],
+        [
+          "surrounding whitespace",
+          span("<</ActualText (\\t7 )>>"),
+          "Total: 7 EUR",
+        ],
+        [
+          "a whitespace ActualText",
+          "BT /F1 20 Tf 10 100 Td (Total:) Tj /Span <</ActualText ( )>> BDC " +
+            "/F2 20 Tf <01> Tj EMC /F1 20 Tf (7) Tj ET",
+          "Total: 7",
+        ],
+        [
+          "a tab around a space",
+          "BT /F1 20 Tf 10 100 Td (Total:) Tj " +
+            "/Span <</ActualText <FEFF0009>>> BDC ( ) Tj EMC (7) Tj ET",
+          "Total: 7",
+        ],
+        [
+          "a soft hyphen",
+          "BT /F1 20 Tf 10 100 Td (Mitarbei) Tj " +
+            "/Span <</ActualText <FEFF00AD>>> BDC (-) Tj EMC ET",
+          "Mitarbei-",
+        ],
+        [
+          "a glyph mapped to a soft hyphen",
+          span("<</ActualText (-)>>", "<02> Tj"),
+          "Total: - EUR",
+        ],
+        [
+          "a ligature, without and with normalization",
+          span("<</ActualText <FEFFFB01>>>"),
+          ["Total: \uFB01 EUR", "Total: fi EUR"],
+        ],
+      ]) {
+        const loadingTask = getDocument({
+          data: buildActualTextPdf(content, options),
+        });
+        const pdfDoc = await loadingTask.promise;
+        const pdfPage = await pdfDoc.getPage(1);
+
+        for (const enableMarkedContent of [false, true]) {
+          for (const enableNormalization of [false, true]) {
+            const { items } = await pdfPage.getTextContent({
+              enableMarkedContent,
+              enableNormalization,
+            });
+            expect(mergeText(items))
+              .withContext(
+                `${context}, enableMarkedContent ${enableMarkedContent}, ` +
+                  `enableNormalization ${enableNormalization}`
+              )
+              .toEqual(
+                Array.isArray(expected)
+                  ? expected[Number(enableNormalization)]
+                  : expected
+              );
+          }
+        }
+
+        await loadingTask.destroy();
+      }
+    });
+
+    it("gets the highlighted text with ActualText (issue 12237)", async function () {
+      const loadingTask = getDocument({
+        data: buildActualTextPdf(
+          "BT /F1 20 Tf 10 100 Td (Total: ) Tj /Span <</ActualText (7)>> BDC " +
+            "/F2 20 Tf <01> Tj EMC /F1 20 Tf ( EUR) Tj ET",
+          {
+            page: "/Annots [9 0 R]",
+            objects: [
+              "<< /Type /Annot /Subtype /Highlight /Rect [0 90 200 130] " +
+                "/QuadPoints [0 130 200 130 0 90 200 90] >>",
+            ],
+          }
+        ),
+      });
+      const pdfDoc = await loadingTask.promise;
+      const pdfPage = await pdfDoc.getPage(1);
+      const [annotation] = await pdfPage.getAnnotations();
+
+      expect(annotation.overlaidText).toEqual("Total: 7 EUR");
+
+      await loadingTask.destroy();
+    });
+
+    it("gets the marked content id from a named property list", async function () {
+      const loadingTask = getDocument({
+        data: buildActualTextPdf(
+          "BT /F1 20 Tf 10 100 Td /Span /P0 BDC (Total) Tj EMC ET",
+          { resources: "/Properties << /P0 << /MCID 0 >> >>" }
+        ),
+      });
+      const pdfDoc = await loadingTask.promise;
+      const pdfPage = await pdfDoc.getPage(1);
+      const { items } = await pdfPage.getTextContent();
+
+      expect(items.map(item => item.id ?? item.type ?? item.str)).toEqual([
+        "p3R_mc0",
+        "Total",
+        "endMarkedContent",
+      ]);
 
       await loadingTask.destroy();
     });
