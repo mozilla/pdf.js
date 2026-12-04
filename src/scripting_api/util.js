@@ -336,6 +336,15 @@ class Util {
     return buf.join("");
   }
 
+  static #normalizeYear(year) {
+    if (year < 50) {
+      year += 2000;
+    } else if (year < 100) {
+      year += 1900;
+    }
+    return year;
+  }
+
   #createDateActions(cFormat) {
     const actions = [];
 
@@ -360,12 +369,7 @@ class Util {
           });
         } else if (y) {
           actions.push((n, data) => {
-            if (n < 50) {
-              n += 2000;
-            } else if (n < 100) {
-              n += 1900;
-            }
-            data.year = n;
+            data.year = Util.#normalizeYear(n);
             return true;
           });
         } else if (H) {
@@ -507,7 +511,7 @@ class Util {
       yy: {
         pattern: "(\\d{2})",
         action: (value, data) => {
-          data.year = 2000 + parseInt(value);
+          data.year = Util.#normalizeYear(parseInt(value));
         },
       },
       HH: {

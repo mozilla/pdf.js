@@ -1413,6 +1413,51 @@ describe("Scripting", function () {
         expect(new Date(value)).toEqual(new Date("07/15/2007 12:00:00"));
       });
 
+      it("should correctly parse two-digit years", async () => {
+        let value = await myeval(
+          `util.scand("mm/dd/yy", "01/02/00").getFullYear()`
+        );
+        expect(value).toEqual(2000);
+
+        value = await myeval(
+          `util.scand("mm/dd/yy", "01/02/49").getFullYear()`
+        );
+        expect(value).toEqual(2049);
+
+        value = await myeval(
+          `util.scand("mm/dd/yy", "01/02/50").getFullYear()`
+        );
+        expect(value).toEqual(1950);
+
+        value = await myeval(
+          `util.scand("mm/dd/yy", "01/02/99").getFullYear()`
+        );
+        expect(value).toEqual(1999);
+
+        value = await myeval(`util.scand("mm/dd/yy", "1/2/49").getFullYear()`);
+        expect(value).toEqual(2049);
+
+        value = await myeval(`util.scand("mm/dd/yy", "1/2/50").getFullYear()`);
+        expect(value).toEqual(1950);
+
+        value = await myeval(
+          `util.scand("mm/dd/yy", "01-02-50").getFullYear()`
+        );
+        expect(value).toEqual(1950);
+      });
+
+      it("should preserve four-digit years", async () => {
+        let value = await myeval(
+          `util.scand("mm/dd/yyyy", "1/2/1950").getFullYear()`
+        );
+        expect(value).toEqual(1950);
+
+        value = await myeval(
+          `util.scand("mm/dd/yyyy", "1/2/2050").getFullYear()`
+        );
+        expect(value).toEqual(2050);
+      });
+
       it("should parse several dates with the same format", async () => {
         const value = await myeval(
           `["3:30 pm", "4:45 pm", "9:15 pm"].map(d => util.scand("h:MM tt", d).getHours())`
