@@ -208,12 +208,11 @@ function getAscentRatio(
  * @param {Map} samples - Advance counts by character or ligature.
  * @param {number|string} key
  * @param {number} advance
- * @param {number} [count]
  * @returns {Map<number, number>} Updated counts for the key.
  */
-function addCount(samples, key, advance, count = 1) {
+function addCount(samples, key, advance) {
   const counts = samples.getOrInsertComputed(key, makeMap);
-  return counts.set(advance, (counts.get(advance) || 0) + count);
+  return counts.set(advance, (counts.get(advance) || 0) + 1);
 }
 
 /**
@@ -232,17 +231,17 @@ function getMostFrequent(counts) {
   return best;
 }
 
-function addKerningSample(samples, key, advance, count = 1) {
+function addKerningSample(samples, key, advance) {
   if (samples.get(key) === null || !Number.isFinite(advance)) {
     return;
   }
-  const counts = addCount(samples, key, roundTextGap(advance), count);
+  const counts = addCount(samples, key, roundTextGap(advance));
   if (counts.size > MAX_KERNING_VALUES_PER_PAIR) {
     samples.set(key, null);
   }
 }
 
-function selectKerningPairs(samples, ligaturePairs) {
+function selectKerningPairs(samples) {
   const candidates = [];
   for (const [key, counts] of samples) {
     if (!counts) {
@@ -253,9 +252,7 @@ function selectKerningPairs(samples, ligaturePairs) {
     if (
       value &&
       Math.abs(value) <= 1000 &&
-      (count >= 2 ||
-        (value < 0 && value >= -MAX_SINGLE_KERNING) ||
-        ligaturePairs?.has(key)) &&
+      (count >= 2 || (value < 0 && value >= -MAX_SINGLE_KERNING)) &&
       count >= MIN_KERNING_SHARE * Math.sumPrecise(counts.values())
     ) {
       candidates.push({ key, value, count });
@@ -313,39 +310,6 @@ function getAdvances(stats) {
     advances.set(0x20, gaps[gaps.length >> 1]);
   }
   return advances;
-}
-
-function getKerning({ kerning, ligatures }, advances) {
-  if (!ligatures.size) {
-    return selectKerningPairs(kerning);
-  }
-  // A ligature's remaining advance is distributed over its internal
-  // pairs. Count those observations together with the gaps in the PDF.
-  const samples = new Map(kerning);
-  const ligaturePairs = new Set();
-  for (const [unicode, counts] of ligatures) {
-    const codePoints = getAdvanceCodePoints(unicode);
-    if (codePoints.some(isRtlCodePoint)) {
-      continue;
-    }
-    const width = codePoints.reduce(
-      (sum, codePoint) => sum + advances.get(codePoint),
-      0
-    );
-    for (let i = 1; i < codePoints.length; i++) {
-      const key = getKerningKey(codePoints[i - 1], codePoints[i]);
-      const observed = kerning.get(key);
-      if (observed && samples.get(key) === observed) {
-        samples.set(key, new Map(observed));
-      }
-      ligaturePairs.add(key);
-      for (const [advance, frequency] of counts) {
-        const value = (advance - width) / (codePoints.length - 1);
-        addKerningSample(samples, key, value, frequency);
-      }
-    }
-  }
-  return selectKerningPairs(samples, ligaturePairs);
 }
 
 /**
@@ -965,7 +929,7 @@ class TextLayerFonts {
       0x20,
       Math.max(DEFAULT_SPACE_ADVANCE, (advanceScale * 1000) / UNITS_PER_EM)
     );
-    const kerning = getKerning(stats, advances);
+    const kerning = selectKerningPairs(stats.kerning);
     // Keep the fitter in PDF units, using the same advances as the font.
     for (const [key, value] of advances) {
       const advance = quantizeAdvance(value, advanceScale);
