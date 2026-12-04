@@ -153,10 +153,6 @@ const RENDERING_CANCELLED_TIMEOUT = 100; // ms
  * @property {boolean} [useWasm] - Attempt to use WebAssembly in order to
  *    improve e.g. image decoding performance.
  *    The default value is `true`.
- * @property {boolean} [stopAtErrors] - Reject certain promises, e.g.
- *   `getOperatorList`, `getTextContent`, and `RenderTask`, when the associated
- *   PDF data cannot be successfully parsed, instead of attempting to recover
- *   whatever possible of the data. The default value is `false`.
  * @property {boolean} [isOffscreenCanvasSupported] - Determines if we can use
  *   `OffscreenCanvas` in the worker. Primarily used to improve performance of
  *   image conversion/rendering.
@@ -264,7 +260,6 @@ function getDocument(src = {}) {
   const iccUrl = getFactoryUrlProp(src.iccUrl);
   const standardFontDataUrl = getFactoryUrlProp(src.standardFontDataUrl);
   const wasmUrl = getFactoryUrlProp(src.wasmUrl);
-  const ignoreErrors = src.stopAtErrors !== true;
   const isOffscreenCanvasSupported =
     typeof src.isOffscreenCanvasSupported === "boolean"
       ? src.isOffscreenCanvasSupported
@@ -400,7 +395,7 @@ function getDocument(src = {}) {
     enableXfa,
     evaluatorOptions: {
       disableFontFace,
-      ignoreErrors,
+      ignoreErrors: true,
       isOffscreenCanvasSupported,
       isImageDecoderSupported,
       canvasMaxAreaInBytes,
