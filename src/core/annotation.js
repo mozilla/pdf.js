@@ -1418,10 +1418,7 @@ class Annotation {
     let firstPositionY = Infinity;
     let firstPosition = null;
     const sink = {
-      desiredSize: Math.Infinity,
-      ready: true,
-
-      enqueue(chunk, size) {
+      enqueue(chunk) {
         for (const item of chunk.items) {
           if (item.str === undefined) {
             continue;

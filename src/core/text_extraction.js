@@ -13,7 +13,6 @@
  * limitations under the License.
  */
 
-import { AbortException, TEXT_CONTENT_CHUNK_SIZE } from "../shared/util.js";
 import {
   addLigature,
   getKerningKey,
@@ -23,6 +22,7 @@ import {
   roundTextGap,
   TextLayerFonts,
 } from "./text_layer_font.js";
+import { AbortException } from "../shared/util.js";
 import { bidi } from "./bidi.js";
 
 // These scripts can be fitted using the generated font's advances and the
@@ -1064,7 +1064,7 @@ class TextExtraction {
 
   #sink;
 
-  // The number of chunks enqueued by the evaluator.
+  // The number of chunks collected during evaluation.
   chunkCount = 0;
 
   /**
@@ -1084,24 +1084,13 @@ class TextExtraction {
     this.fonts = idFactory ? new TextLayerFonts(idFactory, debugFonts) : null;
   }
 
-  get ready() {
-    if (!this.fonts) {
-      return this.#sink?.ready ?? Promise.resolve();
+  ensureNotCancelled() {
+    if (this.#sink?.isCancelled) {
+      throw new AbortException("Text content stream cancelled.");
     }
-    return this.#sink.isCancelled
-      ? Promise.reject(new AbortException("Text content stream cancelled."))
-      : Promise.resolve();
   }
 
-  get desiredSize() {
-    if (this.fonts) {
-      // The whole page is buffered to generate the fonts.
-      return Infinity;
-    }
-    return this.#sink ? this.#sink.desiredSize : TEXT_CONTENT_CHUNK_SIZE;
-  }
-
-  enqueue(chunk) {
+  collect(chunk) {
     this.chunkCount++;
     const { fonts } = this;
     const intersector = this.#intersector;
@@ -1171,7 +1160,7 @@ class TextExtraction {
 
   send() {
     const { fonts } = this;
-    if (!fonts || this.#sink.isCancelled) {
+    if (!fonts || this.#sink.isCancelled || this.#chunks.length === 0) {
       return;
     }
     // Fit all spans before serializing the fonts, since fitting can add
@@ -1182,31 +1171,30 @@ class TextExtraction {
       metrics.getOrInsertComputed(font, computeMetrics);
     const getMetrics = name => getFontMetrics(this.#fonts.get(name));
     const items = [];
-    const chunkEnds = this.#chunks.map(chunk => {
+    const styles = Object.create(null);
+    for (const chunk of this.#chunks) {
       this.#layoutItems(chunk.items, getMetrics, items);
-      return items.length;
-    });
+      Object.assign(styles, chunk.styles);
+    }
     compactSpaces(items, getMetrics);
 
     const textLayerFonts = new Map();
     const build = font => fonts.build(font, getFontMetrics(font));
-    let start = 0;
-    for (let i = 0; i < this.#chunks.length; i++) {
-      const chunk = this.#chunks[i];
-      for (const name of Object.keys(chunk.styles)) {
-        const textLayerFont = textLayerFonts.getOrInsertComputed(
-          this.#fonts.get(name),
-          build
-        );
-        if (textLayerFont) {
-          chunk.styles[name].textLayerFont = textLayerFont;
-        }
+    for (const name of Object.keys(styles)) {
+      const textLayerFont = textLayerFonts.getOrInsertComputed(
+        this.#fonts.get(name),
+        build
+      );
+      if (textLayerFont) {
+        styles[name].textLayerFont = textLayerFont;
       }
-      const end = chunkEnds[i];
-      chunk.items = items.slice(start, end).filter(Boolean);
-      start = end;
-      this.#sink.enqueue(chunk, chunk.items.length);
     }
+    const content = {
+      items: items.filter(Boolean),
+      styles,
+      lang: this.#chunks[0].lang,
+    };
+    this.#sink.enqueue(content, content.items.length);
   }
 }
 

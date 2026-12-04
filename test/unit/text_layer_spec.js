@@ -28,6 +28,7 @@ import { getDocument } from "../../src/display/api.js";
 import { OutputScale } from "../../src/display/output_scale.js";
 import { PageViewport } from "../../src/display/page_viewport.js";
 import { TextHighlighter } from "../../web/text_highlighter.js";
+import { yieldToEventLoop } from "../../src/display/display_utils.js";
 
 function getTextLayout({ textDivs }) {
   return textDivs.map(({ style: { fontSize, transform } }) => ({
@@ -299,6 +300,62 @@ describe("textLayer", function () {
       textLayer.cancel();
       container.remove();
     }
+  });
+
+  describe("when processing many text items", function () {
+    const itemCount = 100;
+    let textLayer, onNextTask;
+
+    beforeEach(function () {
+      textLayer = createSyntheticTextLayer(
+        Array.from({ length: itemCount }, () => ({
+          width: 10,
+          height: 10,
+          transform: [10, 0, 0, 10, 10, 700],
+        }))
+      );
+      onNextTask = null;
+      let now = 0;
+      spyOn(Date, "now").and.callFake(() => {
+        if (onNextTask && textLayer.textDivs.length > 0) {
+          // Queue the callback before the text layer queues its continuation.
+          yieldToEventLoop().then(onNextTask);
+          onNextTask = null;
+        }
+        return (now += 100);
+      });
+    });
+
+    afterEach(function () {
+      textLayer.cancel();
+    });
+
+    it("yields to the event loop", async function () {
+      let countDuringRender = 0;
+      onNextTask = () => {
+        countDuringRender = textLayer.textDivs.length;
+      };
+
+      await textLayer.render();
+      expect(countDuringRender).toBeGreaterThan(0);
+      expect(countDuringRender).toBeLessThan(itemCount);
+      expect(textLayer.textDivs.length).toEqual(itemCount);
+    });
+
+    it("stops when cancelled while yielding", async function () {
+      let countAtCancellation = itemCount;
+      onNextTask = () => {
+        countAtCancellation = textLayer.textDivs.length;
+        textLayer.cancel();
+      };
+
+      await expectAsync(textLayer.render()).toBeRejectedWith(
+        jasmine.any(AbortException)
+      );
+      await yieldToEventLoop();
+      expect(countAtCancellation).toBeLessThan(itemCount);
+      expect(textLayer.textDivs.length).toEqual(countAtCancellation);
+    });
   });
 
   describe("with text layer fonts", function () {

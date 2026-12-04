@@ -369,23 +369,21 @@ describe("text layer font", function () {
     extraction.fonts.addGlyph(font1, "a", 500);
     // E.g. a font with the same name as the one of the current item.
     extraction.fonts.addGlyph(font2, "b", 500);
-    extraction.enqueue({ items: [], styles: { f1: {} } });
+    extraction.collect({ items: [], styles: { f1: {} } });
     extraction.send();
 
     expect(sink.chunks[0].styles.f1.textLayerFont.name).toEqual("g_d0_tf1");
     expect(id).toEqual(1);
   });
 
-  it("stops the text content extraction when its stream is cancelled", async function () {
+  it("stops the text content extraction when its stream is cancelled", function () {
     const sink = createSink();
     const extraction = new TextExtraction(sink, { idFactory });
-    await expectAsync(extraction.ready).toBeResolved();
-    extraction.enqueue({ items: [], styles: {} });
+    expect(() => extraction.ensureNotCancelled()).not.toThrow();
+    extraction.collect({ items: [], styles: {} });
 
     sink.isCancelled = true;
-    await expectAsync(extraction.ready).toBeRejectedWith(
-      jasmine.any(AbortException)
-    );
+    expect(() => extraction.ensureNotCancelled()).toThrowError(AbortException);
     extraction.send();
     expect(sink.chunks).toEqual([]);
   });
