@@ -5404,6 +5404,24 @@ page 1 / 3`);
         }
       }
 
+      it("gets text content when an ExtGState re-sets the current font", async function () {
+        const content =
+          "/GS0 gs BT 10 150 Td (A) Tj ET /GS0 gs BT 10 120 Td (B) Tj ET";
+        const pdfPage = await loadPage({
+          data: buildSinglePagePdf(
+            "/MediaBox [0 0 200 200] /Contents 4 0 R " +
+              "/Resources << /ExtGState << /GS0 << /Font [5 0 R 12] >> >> >>",
+            [
+              streamObject(content),
+              "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            ]
+          ),
+        });
+
+        const { items } = await pdfPage.getTextContent();
+        expect(items.map(item => item.str)).toEqual(["A", "", "B"]);
+      });
+
       it("fits alternate glyph widths for the same Unicode character", async function () {
         const pdfPage = await loadTextPage(
           "BT /F1 20 Tf 10 150 Td <808180818081> Tj 0 -30 Td <8283> Tj ET",

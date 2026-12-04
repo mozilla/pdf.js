@@ -2926,7 +2926,7 @@ class PartialEvaluator {
             }
 
             next(
-              new Promise(function (resolveGState, rejectGState) {
+              new Promise(function (resolveGState) {
                 if (!isValidName) {
                   throw new FormatError("GState must be referred to by name.");
                 }
@@ -2953,11 +2953,13 @@ class PartialEvaluator {
                 }
                 textRuns.flush();
 
-                handleSetFont(
-                  /* fontName = */ null,
-                  /* fontRef = */ gStateFont[0],
-                  /* fontSize = */ gStateFont[1]
-                ).then(resolveGState, rejectGState);
+                resolveGState(
+                  handleSetFont(
+                    /* fontName = */ null,
+                    /* fontRef = */ gStateFont[0],
+                    /* fontSize = */ gStateFont[1]
+                  )
+                );
               }).catch(reason => {
                 if (reason instanceof AbortException) {
                   return;
