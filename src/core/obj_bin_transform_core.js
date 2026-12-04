@@ -73,9 +73,8 @@ function compileSystemFontInfo(info) {
       stringsLength: styleStringsLength,
     } = encodeStrings(["style", "weight"], info.style));
   }
-  const lengthEstimate = 4 + stringsLength + styleStringsLength;
 
-  const buffer = new ArrayBuffer(lengthEstimate);
+  const buffer = new ArrayBuffer(4 + stringsLength + styleStringsLength);
   const data = new Uint8Array(buffer);
   const view = new DataView(buffer);
   let offset = 0;
@@ -86,8 +85,11 @@ function compileSystemFontInfo(info) {
   if (encodedStyleStrings) {
     offset = writeStrings(encodedStyleStrings, data, view, offset);
   }
-  assert(offset <= buffer.byteLength, "compileSystemFontInfo: Buffer overflow");
-  return buffer.transferToFixedLength(offset);
+  assert(
+    offset === buffer.byteLength,
+    "compileSystemFontInfo: Buffer overflow"
+  );
+  return buffer;
 }
 
 function compileFontInfo(font) {
@@ -131,18 +133,17 @@ function compileFontInfo(font) {
     font
   );
 
-  const lengthEstimate =
+  const buffer = new ArrayBuffer(
     FONT_INFO.OFFSET_STRINGS +
-    4 +
-    stringsLength +
-    4 +
-    (systemFontInfoBuffer?.byteLength ?? 0) +
-    4 +
-    (cssFontInfoBuffer?.byteLength ?? 0) +
-    4 +
-    (font.data?.length ?? 0);
-
-  const buffer = new ArrayBuffer(lengthEstimate);
+      4 +
+      stringsLength +
+      4 +
+      (systemFontInfoBuffer?.byteLength ?? 0) +
+      4 +
+      (cssFontInfoBuffer?.byteLength ?? 0) +
+      4 +
+      (font.data?.length ?? 0)
+  );
   const data = new Uint8Array(buffer);
   const view = new DataView(buffer);
   let offset = 0;
@@ -203,9 +204,8 @@ function compileFontInfo(font) {
     data.set(font.data, offset + 4);
     offset += 4 + font.data.length;
   }
-
-  assert(offset <= buffer.byteLength, "compileFontInfo: Buffer overflow");
-  return buffer.transferToFixedLength(offset);
+  assert(offset === buffer.byteLength, "compileFontInfo: Buffer overflow");
+  return buffer;
 }
 
 function compilePatternInfo(ir) {
