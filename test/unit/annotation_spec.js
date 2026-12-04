@@ -2956,6 +2956,65 @@ describe("annotation", function () {
           "ET Q EMC\nendstream\nendobj\n"
       );
     });
+
+    it("should use the field value as text content when only whitespace differs", async function () {
+      const textWidgetRef = Ref.get(271, 0);
+      const resourcesDict = textWidgetDict.get("DR");
+      const appearanceDict = new Dict();
+      appearanceDict.set("Resources", resourcesDict);
+      const appearanceStatesDict = new Dict();
+      textWidgetDict.set("AP", appearanceStatesDict);
+      const xref = (partialEvaluator.xref = new XRefMock([
+        { ref: textWidgetRef, data: textWidgetDict },
+        helvRefObj,
+      ]));
+      resourcesDict.assignXref(xref);
+
+      const getTextContent = async (content, value) => {
+        appearanceStatesDict.set(
+          "N",
+          new StringStream(content, appearanceDict)
+        );
+        textWidgetDict.set("V", value);
+        const annotation = await AnnotationFactory.create(
+          xref,
+          textWidgetRef,
+          annotationGlobalsMock,
+          idFactoryMock
+        );
+        await annotation.extractTextContent(
+          partialEvaluator,
+          new WorkerTask("test text widget text content"),
+          [-Infinity, -Infinity, Infinity, Infinity]
+        );
+        return annotation.data.textContent;
+      };
+
+      const twoLines = "BT /Helv 5 Tf 5 TL 2 5 Td (First) Tj T* (Last) Tj ET";
+      expect(await getTextContent(twoLines, "First\n\nLast")).toEqual([
+        "First",
+        "",
+        "Last",
+      ]);
+      expect(await getTextContent(twoLines, " First \n\t\nLast\n")).toEqual([
+        " First ",
+        "\t",
+        "Last",
+        "",
+      ]);
+      expect(await getTextContent(twoLines, "FirstLast")).toEqual([
+        "First",
+        "Last",
+      ]);
+
+      // Leading whitespace in the appearance must be in the value too.
+      const leadingSpace = "BT /Helv 5 Tf 2 5 Td ( First) Tj ET";
+      expect(await getTextContent(leadingSpace, "First")).toEqual([" First"]);
+      expect(await getTextContent(leadingSpace, "\nFirst")).toEqual([
+        "",
+        "First",
+      ]);
+    });
   });
 
   describe("ButtonWidgetAnnotation", function () {
