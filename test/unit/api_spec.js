@@ -35,6 +35,7 @@ import {
 import {
   assemblePdf,
   buildGetDocumentParams,
+  buildSinglePagePdf,
   buildTextPdf,
   buildToUnicodeTextPdf,
   buildVerticalTextPdf,
@@ -44,6 +45,7 @@ import {
   getCrossOriginHostname,
   ICC_URL,
   STANDARD_FONT_DATA_URL,
+  streamObject,
   TEST_PDFS_PATH,
   TestPdfsServer,
   WASM_URL,
@@ -70,6 +72,7 @@ import { Metadata } from "../../src/display/metadata.js";
 import { PageViewport } from "../../src/display/page_viewport.js";
 import { RenderingCancelledException } from "../../src/display/display_utils.js";
 import { StringStream } from "../../src/core/stream.js";
+import { stringToUTF16HexString } from "../../src/core/string_utils.js";
 
 const RENDERER_SRC = "../../build/generic/build/pdf.renderer.mjs";
 const WORKER_SRC = "../../build/generic/build/pdf.worker.mjs";
@@ -170,20 +173,12 @@ describe("api", function () {
     return assemblePdf(objects);
   }
 
-  function streamObject(data, entries = "") {
-    return `<< /Length ${data.length} ${entries} >>\nstream\n${data}\nendstream`;
+  function actualTextEntry(text) {
+    return `/ActualText <FEFF${stringToUTF16HexString(text)}>`;
   }
 
-  function buildSinglePagePdf(
-    entries = "/MediaBox [0 0 100 100]",
-    objects = []
-  ) {
-    return assemblePdf([
-      "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
-      "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
-      `3 0 obj\n<< /Type /Page /Parent 2 0 R ${entries} >>\nendobj\n`,
-      ...objects.map((object, i) => `${i + 4} 0 obj\n${object}\nendobj\n`),
-    ]);
+  function showActualText(text, operators) {
+    return `/Span << ${actualTextEntry(text)} >> BDC ${operators} EMC`;
   }
 
   function buildEmptyPagePdf(numPages = 1) {
@@ -5410,7 +5405,7 @@ page 1 / 3`);
       });
 
       function loadTextPage(content, fontEntries) {
-        return loadPage({ data: buildTextPdf(content, fontEntries) });
+        return loadPage({ data: buildTextPdf(content, { fontEntries }) });
       }
 
       it("streams page and form text together in order", async function () {
@@ -5553,6 +5548,185 @@ page 1 / 3`);
         expect(item.str).toBe("a1");
         expect(item.textLayerLigature).toBeUndefined();
         expect(item.textLayerAdvance).toBeUndefined();
+      });
+
+      it("replaces the glyphs of an ActualText sequence", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td (foo ) Tj " +
+            "/Span << /MCID 0 /ActualText (CDE) >> BDC [(A) -200 (B)] TJ EMC " +
+            "( bar) Tj ET"
+        );
+
+        const { items } = await pdfPage.getTextContent({
+          enableMarkedContent: false,
+        });
+        expect(mergeText(items)).toEqual("foo CDE bar");
+
+        const { items: markedItems } = await pdfPage.getTextContent();
+        const start = markedItems.findIndex(
+          ({ type }) => type === "beginMarkedContentProps"
+        );
+        const end = markedItems.findIndex(
+          ({ type }, index) => index > start && type === "endMarkedContent"
+        );
+        expect(markedItems[start]?.id).toMatch(/_mc0$/);
+        expect(end).toBeGreaterThan(start);
+        expect(mergeText(markedItems.slice(start + 1, end)).trim()).toBe("CDE");
+        expect(mergeText(markedItems)).toBe("foo CDE bar");
+      });
+
+      it("fits single and multi-character replacements in a font used only by ActualText", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td " +
+            `${showActualText("CDE", "[(A) -200 (B)] TJ")} 0 -30 Td ` +
+            `${showActualText("C", "(A) Tj")} ET`
+        );
+
+        const { items, styles } =
+          await pdfPage.getTextContent(textLayerOptions);
+        const [ligature, replacement] = items.filter(({ str }) => str);
+        expect(ligature.str).toBe("CDE");
+        expect(ligature.width).toBeCloseTo(30.68, 2);
+        expect(ligature.textLayerLigature).toBeDefined();
+        expect(ligature.textLayerAdvance * 20).toBeCloseTo(ligature.width, 2);
+
+        expect(replacement.str).toBe("C");
+        expect(replacement.width).toBeCloseTo(13.34, 2);
+        const { data, advanceScale } =
+          styles[replacement.fontName].textLayerFont;
+        const font = new FontTestData(data);
+        expect(
+          (font.getAdvance(replacement.str.codePointAt(0)) *
+            advanceScale *
+            20) /
+            1000
+        ).toBeCloseTo(replacement.width, 2);
+      });
+
+      it("keeps the spaces out of a one-character ActualText", async function () {
+        // X draws " ." like a leader dot, which gives a " ." kerning pair.
+        const pdfPage = await loadPage({
+          data: buildToUnicodeTextPdf(
+            "BT /F1 20 Tf 10 150 Td (X X) Tj 0 -30 Td " +
+              "/Span << /ActualText (.) >> BDC (B) Tj EMC ( ) Tj " +
+              "/Span << /ActualText (.) >> BDC (B) Tj EMC ET",
+            [["X", " ."]]
+          ),
+        });
+
+        const { items } = await pdfPage.getTextContent();
+        const leaders = items.filter(item => item.transform?.[5] === 120);
+        expect(leaders.map(({ str }) => str)).toEqual([".", " ", "."]);
+        expect(leaders[2].width).toBeCloseTo(13.34, 2);
+        expect(leaders[2].letterSpacing).toBeUndefined();
+      });
+
+      it("projects the source glyphs onto the ActualText baseline", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td /Span << /ActualText (XY) >> BDC " +
+            "(A) Tj 0.6 0.8 -0.8 0.6 24 150 Tm (B) Tj EMC ET"
+        );
+
+        const { items } = await pdfPage.getTextContent();
+        const item = items.find(({ str }) => str === "XY");
+        expect(item.width).toBeCloseTo(22.004, 3);
+      });
+
+      it("keeps a hyphen replaced by a soft hyphen at a line end", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td (Mitarbei) Tj " +
+            `${showActualText("\u00ad", "(-) Tj")} 0 -30 Td (terinnen) Tj ET`
+        );
+
+        const { items } = await pdfPage.getTextContent({
+          enableMarkedContent: false,
+        });
+        expect(mergeText(items)).toEqual("Mitarbei-\nterinnen");
+      });
+
+      it("reads the replacement and MCID from named marked-content properties", async function () {
+        const text = "אב12";
+        const pdfPage = await loadPage({
+          data: buildTextPdf(
+            "BT /F1 20 Tf 10 150 Td /Span /P0 BDC (AB) Tj EMC ET",
+            {
+              resources: `/Properties << /P0 << /MCID 0 ${actualTextEntry(text)} >> >>`,
+            }
+          ),
+        });
+
+        const {
+          items: [begin, item, end],
+        } = await pdfPage.getTextContent();
+        expect(begin.id).toMatch(/_mc0$/);
+        expect(item.str).toBe(text);
+        expect(item.dir).toBe("rtl");
+        expect(end.type).toBe("endMarkedContent");
+      });
+
+      it("keeps the spaces and line breaks around an empty ActualText", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td (foo ) Tj " +
+            `${showActualText("", "(hidden) Tj")} ( bar) Tj 0 -30 Td ` +
+            `${showActualText("", "(line) Tj")} 0 -30 Td (two) Tj ET`
+        );
+
+        const { items } = await pdfPage.getTextContent({
+          enableMarkedContent: false,
+        });
+        expect(mergeText(items)).toEqual("foo bar\ntwo");
+      });
+
+      it("replaces the line breaks of an ActualText with spaces", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td " +
+            `${showActualText("a\r\nb\u2028c\u0085d\u2029e", "(ab) Tj")} ET`
+        );
+
+        const { items } = await pdfPage.getTextContent({
+          enableMarkedContent: false,
+        });
+        expect(mergeText(items)).toBe("a b c d e");
+      });
+
+      it("replaces the tabs and removes the other control characters of an ActualText", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td (foo) Tj " +
+            `${showActualText("\x07", "(X) Tj")} 0 -30 Td ` +
+            `${showActualText("b\x07", "(Y) Tj")} 0 -30 Td ` +
+            `${showActualText("\x07c\td", "(Z) Tj")} ET`
+        );
+
+        const { items } = await pdfPage.getTextContent({
+          enableMarkedContent: false,
+        });
+        expect(mergeText(items)).toEqual("foo\nb\nc d");
+      });
+
+      it("uses a whitespace ActualText as a space", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td (Yes) Tj " +
+            `${showActualText("\t", "( ) Tj")} (No) Tj 0 -30 Td (Yes) Tj ` +
+            `${showActualText("\u2002", "(X) Tj")} (No) Tj ET`
+        );
+
+        const { items } = await pdfPage.getTextContent({
+          enableMarkedContent: false,
+        });
+        expect(mergeText(items)).toEqual("Yes No\nYes No");
+      });
+
+      it("keeps the text of a form XObject drawn in an ActualText", async function () {
+        const form = "BT /F1 20 Tf 10 150 Td (FORM) Tj ET";
+        const pdfPage = await loadPage({
+          data: buildTextPdf(showActualText("REPLACED", "/Fm Do"), {
+            resources: "/XObject << /Fm 6 0 R >>",
+            objects: [streamObject(form, "/Subtype /Form /BBox [0 0 200 200]")],
+          }),
+        });
+
+        const { items } = await pdfPage.getTextContent();
+        expect(mergeText(items)).toEqual("FORM");
       });
 
       it("kerns across a combining mark in the text layer", async function () {
@@ -9638,6 +9812,87 @@ deployment as easy as distributing a source ﬁle. They are used for
 small scripts as well as for`);
 
       await loadingTask.destroy();
+    });
+
+    async function expectHighlightedActualText(
+      text,
+      operators,
+      rect,
+      expected
+    ) {
+      const [x0, y0, x1, y1] = rect;
+      const loadingTask = getDocument({
+        data: buildTextPdf(
+          `BT /F1 20 Tf 10 150 Td ${showActualText(text, operators)} ET`,
+          {
+            pageEntries: "/Annots [6 0 R]",
+            objects: [
+              `<< /Type /Annot /Subtype /Highlight /Rect [${rect.join(" ")}] ` +
+                `/QuadPoints [${x0} ${y1} ${x1} ${y1} ${x0} ${y0} ${x1} ${y0}] >>`,
+            ],
+          }
+        ),
+      });
+      const page = await (await loadingTask.promise).getPage(1);
+      const [annot] = await page.getAnnotations();
+      expect(annot.overlaidText).toBe(expected);
+
+      await loadingTask.destroy();
+    }
+
+    it("should extract a narrow glyph of an ActualText under a highlight", async function () {
+      await expectHighlightedActualText(
+        "IW",
+        "(IW) Tj",
+        [9, 145, 15, 170],
+        "I"
+      );
+    });
+
+    it("should fit a highlighted ActualText when the glyph count differs", async function () {
+      await expectHighlightedActualText(
+        "XY",
+        "(ABCD) Tj",
+        [20, 145, 30, 170],
+        "X"
+      );
+    });
+
+    it("should extract a raised glyph of an ActualText under a highlight", async function () {
+      await expectHighlightedActualText(
+        "AB",
+        "(A) Tj 10 Ts (B) Tj",
+        [22, 158, 38, 185],
+        "B"
+      );
+    });
+
+    it("should extract a glyph of an ActualText on another line under a highlight", async function () {
+      await expectHighlightedActualText(
+        "AB",
+        "(A) Tj 0 -30 Td (B) Tj",
+        [9, 115, 25, 140],
+        "B"
+      );
+    });
+
+    it("should extract a digit of a mixed-direction ActualText under a highlight", async function () {
+      // The glyphs are drawn in visual order.
+      await expectHighlightedActualText(
+        "אב12",
+        "(12BA) Tj",
+        [9, 145, 20, 170],
+        "1"
+      );
+    });
+
+    it("should extract a glyph of an ActualText starting with a left-to-right letter under a highlight", async function () {
+      await expectHighlightedActualText(
+        "Aאב",
+        "(ABA) Tj",
+        [9, 145, 20, 170],
+        "A"
+      );
     });
 
     it("should avoid spurious spaces in overlaid text", async function () {
