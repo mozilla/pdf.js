@@ -870,7 +870,7 @@ describe("pdf_find_controller", function () {
         pageIndex: 0,
         matchIndex: 0,
       },
-      pageMatches: [[138]],
+      pageMatches: [[139]],
       pageMatchesLength: [[8]],
     });
 

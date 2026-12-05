@@ -5394,9 +5394,9 @@ page 1 / 3`);
 
     describe("text layer extraction", function () {
       let loadingTask;
-      async function loadPage(params) {
+      async function loadPage(params, pageNumber = 1) {
         loadingTask = getDocument(params);
-        return (await loadingTask.promise).getPage(1);
+        return (await loadingTask.promise).getPage(pageNumber);
       }
 
       afterEach(async function () {
@@ -5444,6 +5444,30 @@ page 1 / 3`);
             chunks.map(({ items }) => mergeText(items).replaceAll(/\s/g, ""))
           ).toEqual(["BeforeFormAfter"]);
         }
+      });
+
+      it("preserves letter-spaced words with a ToUnicode space (issue 22626)", async function () {
+        const pdfPage = await loadPage(
+          buildGetDocumentParams("issue22626.pdf")
+        );
+        const { items } = await pdfPage.getTextContent();
+        expect(mergeText(items)).toEqual("TRACK TACK");
+      });
+
+      it("omits spaces where TJ cancels negative character spacing (issue 11306)", async function () {
+        const pdfPage = await loadPage(
+          buildGetDocumentParams("issue11306.pdf"),
+          4
+        );
+        const { items } = await pdfPage.getTextContent();
+        expect(mergeText(items)).toContain("Young Lady, You're Scaring Me");
+      });
+
+      it("keeps a word gap with negative character spacing", async function () {
+        await expectText(
+          "BT /F1 12 Tf -1.2 Tc 10 150 Td [(AB) -250 (CD)] TJ ET",
+          "AB CD"
+        );
       });
 
       function fontEncoding(glyphs) {
