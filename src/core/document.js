@@ -695,6 +695,7 @@ class Page {
     task,
     enableMarkedContent,
     enableNormalization,
+    enableTextLayerFonts = true,
     sink,
     intersector = null,
   }) {
@@ -715,7 +716,8 @@ class Page {
     const partialEvaluator = this._createPartialEvaluator(handler);
     // The text is buffered until the fonts of the page are known.
     const textExtraction = new TextExtraction(sink, {
-      idFactory: intersector ? null : this._localIdFactory,
+      idFactory:
+        enableTextLayerFonts && !intersector ? this._localIdFactory : null,
       debugFonts: this.evaluatorOptions.debugTextLayerFonts,
       intersector,
     });

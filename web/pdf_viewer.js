@@ -816,7 +816,9 @@ class PDFViewer {
       const page = await this.pdfDocument.getPage(pageNum);
       // By default the text is normalized, which is fine because we want a
       // normalized string.
-      const { items } = await page.getTextContent();
+      const { items } = await page.getTextContent({
+        enableTextLayerFonts: false,
+      });
       for (const item of items) {
         if (item.str) {
           buffer.push(item.str);

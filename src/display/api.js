@@ -1196,6 +1196,9 @@ class PDFDocumentProxy {
  *   content items in the items array of TextContent. The default is `true`.
  * @property {boolean} [enableNormalization] - When true the text is
  *   normalized in the worker-thread. The default is `true`.
+ * @property {boolean} [enableTextLayerFonts] - When true generate the fonts,
+ *   and fit the spacing of the text items, used by the text layer. Disable it
+ *   when only the text is needed. The default is `true`.
  */
 
 /**
@@ -1800,12 +1803,17 @@ class PDFPageProxy {
    * @param {getTextContentParameters} params - getTextContent parameters.
    * @returns {ReadableStream} Stream for reading text content chunks.
    */
-  streamTextContent({ enableMarkedContent, enableNormalization } = {}) {
+  streamTextContent({
+    enableMarkedContent,
+    enableNormalization,
+    enableTextLayerFonts,
+  } = {}) {
     return this._transport.messageHandler.sendWithStream("GetTextContent", {
       pageId: this.#pagesMapper.getPageId(this._pageIndex + 1) - 1,
       pageIndex: this._pageIndex,
       enableMarkedContent: enableMarkedContent !== false,
       enableNormalization: enableNormalization !== false,
+      enableTextLayerFonts: enableTextLayerFonts !== false,
     });
   }
 
