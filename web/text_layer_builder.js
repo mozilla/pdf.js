@@ -59,6 +59,8 @@ class TextLayerBuilder {
 
   #renderingDone = false;
 
+  #renderingPromise = null;
+
   #textLayer = null;
 
   static #textLayers = new Map();
@@ -105,7 +107,32 @@ class TextLayerBuilder {
       return;
     }
 
+    if (this.#renderingPromise && !textContentParams) {
+      // Fetching the text content can take a while for complex pages, hence
+      // rather than restarting it (e.g. on every zoom step) keep waiting for
+      // the pending rendering and only update its viewport.
+      this.#textLayer.update({
+        viewport,
+      });
+      await this.#renderingPromise;
+      return;
+    }
+
     this.cancel();
+    const promise = this.#render(viewport, images, textContentParams);
+    if (!textContentParams) {
+      this.#renderingPromise = promise;
+    }
+    try {
+      await promise;
+    } finally {
+      if (this.#renderingPromise === promise) {
+        this.#renderingPromise = null;
+      }
+    }
+  }
+
+  async #render(viewport, images, textContentParams) {
     this.#textLayer = new TextLayer({
       textContentSource: this.pdfPage.streamTextContent(
         textContentParams || { enableNormalization: false }
@@ -154,6 +181,7 @@ class TextLayerBuilder {
    * Cancel rendering of the text layer.
    */
   cancel() {
+    this.#renderingPromise = null;
     this.#textLayer?.cancel();
     this.#textLayer = null;
     this.#renderingDone = false;
