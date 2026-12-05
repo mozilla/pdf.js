@@ -1158,6 +1158,7 @@ class Driver {
               initPromise = page
                 .getTextContent({
                   enableNormalization: false,
+                  includeTextLayerFonts: true,
                 })
                 .then(textContent =>
                   task.type === "text"

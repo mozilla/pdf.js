@@ -37,7 +37,8 @@ import { yieldToEventLoop } from "./display_utils.js";
  * @typedef {object} TextLayerParameters
  * @property {ReadableStream | TextContent} textContentSource - Text content to
  *   render, i.e. the value returned by the page's `streamTextContent` or
- *   `getTextContent` method.
+ *   `getTextContent` method. Pass `{ includeTextLayerFonts: true }` to them
+ *   for the text to match the PDF glyphs.
  * @property {HTMLElement} container - The DOM node that will contain the text
  *   runs.
  * @property {PageViewport} viewport - The target viewport to properly layout

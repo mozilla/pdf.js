@@ -651,7 +651,9 @@ class PageView {
     this.#textLayerEl = container;
 
     const textLayer = new TextLayer({
-      textContentSource: this.#renderedPage.streamTextContent(),
+      textContentSource: this.#renderedPage.streamTextContent({
+        includeTextLayerFonts: true,
+      }),
       container,
       viewport,
     });

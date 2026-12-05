@@ -107,9 +107,10 @@ class TextLayerBuilder {
 
     this.cancel();
     this.#textLayer = new TextLayer({
-      textContentSource: this.pdfPage.streamTextContent(
-        textContentParams || { enableNormalization: false }
-      ),
+      textContentSource: this.pdfPage.streamTextContent({
+        includeTextLayerFonts: true,
+        ...(textContentParams || { enableNormalization: false }),
+      }),
       images,
       container: this.div,
       viewport,
