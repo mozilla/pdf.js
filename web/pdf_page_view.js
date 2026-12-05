@@ -855,7 +855,10 @@ class PDFPageView extends BasePDFPageView {
     }
     if (
       this.annotationLayer &&
-      (!keepAnnotationLayer || !this.annotationLayer.div)
+      (!keepAnnotationLayer ||
+        // Keep a pending first rendering, to avoid fetching the annotations
+        // again (e.g. on every zoom step).
+        (!this.annotationLayer.div && !this.annotationLayer.isRendering))
     ) {
       this.annotationLayer.cancel();
       this.annotationLayer = null;

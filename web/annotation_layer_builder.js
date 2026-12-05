@@ -78,6 +78,8 @@ class AnnotationLayerBuilder {
 
   #linksInjected = false;
 
+  #renderingPromise = null;
+
   /**
    * @param {AnnotationLayerBuilderOptions} options
    */
@@ -121,6 +123,14 @@ class AnnotationLayerBuilder {
   }
 
   /**
+   * @type {boolean} Whether the annotations are being fetched and rendered for
+   *   the first time, i.e. before `div` is available.
+   */
+  get isRendering() {
+    return !!this.#renderingPromise;
+  }
+
+  /**
    * @param {AnnotationLayerBuilderRenderOptions} options
    * @returns {Promise<void>} A promise that is resolved when rendering of the
    *   annotations is complete.
@@ -131,6 +141,23 @@ class AnnotationLayerBuilder {
     structTreeLayer = null,
     optionalContentConfigPromise = null,
   }) {
+    if (!this.div && this.#renderingPromise) {
+      // Fetching the annotations can take a while for complex pages, hence
+      // rather than fetching them again (e.g. on every zoom step) wait for the
+      // pending rendering and then update it with the latest parameters.
+      await this.#renderingPromise.catch(() => {});
+      if (this._cancelled) {
+        return;
+      }
+      await this.render({
+        viewport,
+        intent,
+        structTreeLayer,
+        optionalContentConfigPromise,
+      });
+      return;
+    }
+
     if (this.div) {
       const optionalContentConfig = await optionalContentConfigPromise;
 
@@ -146,6 +173,26 @@ class AnnotationLayerBuilder {
       return;
     }
 
+    const promise = this.#render(
+      viewport,
+      intent,
+      structTreeLayer,
+      optionalContentConfigPromise
+    ).finally(() => {
+      if (this.#renderingPromise === promise) {
+        this.#renderingPromise = null;
+      }
+    });
+    this.#renderingPromise = promise;
+    await promise;
+  }
+
+  async #render(
+    viewport,
+    intent,
+    structTreeLayer,
+    optionalContentConfigPromise
+  ) {
     const [annotations, hasJSActions, fieldObjects, optionalContentConfig] =
       await Promise.all([
         this.pdfPage.getAnnotations({ intent }),
