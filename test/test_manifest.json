@@ -3552,9 +3552,9 @@
     "link": true,
     "rounds": 1,
     "firstPage": 1,
-    "lastPage": 2,
+    "lastPage": 3,
     "type": "eq",
-    "about": "Type3 fonts with pattern resources; both pages need to be tested, otherwise the bug won't manifest."
+    "about": "Type3 fonts with pattern resources; multiple pages need to be tested, otherwise the bug won't manifest."
   },
   {
     "id": "issue16127-partial",
