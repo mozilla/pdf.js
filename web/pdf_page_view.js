@@ -1063,6 +1063,8 @@ class PDFPageView extends BasePDFPageView {
     }
 
     const { width, height } = viewport;
+    const prevViewport = this.#originalViewport,
+      prevHasRestrictedScaling = this.#hasRestrictedScaling;
     this.#originalViewport = viewport;
 
     const { canvas, prevCanvas } = this._createCanvas(newCanvas => {
@@ -1097,12 +1099,22 @@ class PDFPageView extends BasePDFPageView {
 
     const resultPromise = this._drawCanvas(
       this._getRenderingContext(canvas, transform, recordBBoxes, recordImages),
-      () => {
-        if (prevCanvas) {
+      failed => {
+        this._resetCanvas();
+        if (!prevCanvas) {
+          return;
+        }
+        if (failed) {
+          // Don't cover the page background with a stale canvas.
           prevCanvas.remove();
           prevCanvas.width = prevCanvas.height = 0;
+          return;
         }
-        this._resetCanvas();
+        // Keep showing the last completed rendering, scaled with CSS, rather
+        // than a blank page until a later rendering finishes.
+        this.canvas = prevCanvas;
+        this.#originalViewport = prevViewport;
+        this.#hasRestrictedScaling = prevHasRestrictedScaling;
       },
       renderTask => {
         // Ensure that the thumbnails won't become partially (or fully) blank,

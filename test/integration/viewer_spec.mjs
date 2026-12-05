@@ -1534,6 +1534,57 @@ describe("PDF viewer", () => {
         });
       });
     });
+
+    describe("when the page rendering is cancelled", () => {
+      const forEachPage = setupPages("100%", 1, -1);
+
+      it("must keep the previous rendering visible", async () => {
+        await forEachPage(async (browserName, page) => {
+          await page.waitForFunction(
+            () =>
+              window.PDFViewerApplication.pdfViewer.getPageView(0)
+                ?.renderingState === /* RenderingStates.FINISHED = */ 3
+          );
+
+          const handle = await createPromise(page, resolve => {
+            const { eventBus, pdfViewer } = window.PDFViewerApplication;
+            const pageView = pdfViewer.getPageView(0);
+            const { canvas } = pageView;
+            const controller = new AbortController();
+            eventBus.on(
+              "pagerender",
+              ({ source }) => {
+                if (source !== pageView) {
+                  return;
+                }
+                controller.abort();
+                // Cancel the new rendering before it completes, as e.g.
+                // another zoom step does.
+                source.reset({
+                  keepAnnotationLayer: true,
+                  keepAnnotationEditorLayer: true,
+                  keepXfaLayer: true,
+                  keepTextLayer: true,
+                  keepCanvasWrapper: true,
+                });
+                resolve({
+                  sameCanvas: source.canvas === canvas,
+                  isConnected: canvas.isConnected,
+                  width: canvas.width,
+                });
+              },
+              { signal: controller.signal }
+            );
+            pdfViewer.currentScale = 1.5;
+          });
+          const { sameCanvas, isConnected, width } = await awaitPromise(handle);
+
+          expect(sameCanvas).withContext(`In ${browserName}`).toBeTrue();
+          expect(isConnected).withContext(`In ${browserName}`).toBeTrue();
+          expect(width).withContext(`In ${browserName}`).toBeGreaterThan(0);
+        });
+      });
+    });
   });
 
   describe("SecondaryToolbar", () => {
