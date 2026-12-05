@@ -844,7 +844,7 @@ class PartialEvaluator {
     }
   }
 
-  async #createTransferMap(fn) {
+  async _createTransferMap(fn) {
     const transferFn = await this._pdfFunctionFactory.create(fn),
       tmp = new Float32Array(1);
     return Uint8Array.from({ length: 256 }, (_, i) => {
@@ -873,7 +873,7 @@ class PartialEvaluator {
     // we will build a map of integer values in range 0..255 to be fast.
     const transferObj = smask.get("TR");
     if (isPDFFunction(transferObj)) {
-      smaskOptions.transferMap = await this.#createTransferMap(transferObj);
+      smaskOptions.transferMap = await this._createTransferMap(transferObj);
     }
 
     return this.buildFormXObject(
@@ -913,7 +913,7 @@ class PartialEvaluator {
       } else if (!isPDFFunction(transferObj)) {
         return null; // Not a valid transfer function object.
       }
-      transferMaps.push(await this.#createTransferMap(transferObj));
+      transferMaps.push(await this._createTransferMap(transferObj));
       numEffectfulFns++;
     }
 
@@ -4381,8 +4381,8 @@ class TranslatedFont {
         for (const dependency of operatorList.dependencies) {
           type3Dependencies.add(dependency);
         }
-      } catch {
-        warn(`Type3 font resource "${key}" is not available.`);
+      } catch (ex) {
+        warn(`Type3 font resource "${key}" is not available: "${ex}".`);
         charProcOperatorList.set(key, new OperatorList().getIR());
       }
     }
