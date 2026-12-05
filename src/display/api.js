@@ -1065,8 +1065,9 @@ class PDFDocumentProxy {
    *  This routes editor annotations when the viewer contains multiple copies
    *  of a source page.
    * @param {object} [options]
-   * @param {SaveDocumentParameters["printToPDF"]} [options.printToPDF] -
-   *   Generates appearances for edited annotations in the extracted pages.
+   * @param {function(Array<object>): Promise<Uint8Array | null>}
+   *   [options.printToPDF] - Generates appearances for edited annotations in
+   *   the extracted pages.
    * @param {boolean | "non-forms"} [options.flatten] - Flatten extracted
    *   annotations; see {@link SaveDocumentParameters}. The default value is
    *   `false`.
