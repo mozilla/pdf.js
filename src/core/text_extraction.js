@@ -1055,11 +1055,12 @@ function compactSpaces(items, getMetrics) {
 
 /**
  * Infers the word spaces of the runs. With the text layer fonts, also infers
- * the font kerning and buffers the page to fit the spans to the advances of
- * the generated fonts.
+ * the font kerning and fits the spans to the advances of the generated fonts.
  */
 class TextExtraction {
-  #chunks = [];
+  #buffered;
+
+  #content = null;
 
   #fonts = new Map();
 
@@ -1074,16 +1075,24 @@ class TextExtraction {
    * @param {object | null} sink - Receives the text content, if any.
    * @param {object} [options]
    * @param {object} [options.idFactory] - To generate the text layer fonts.
+   * @param {boolean} [options.buffered] - Buffer the text until `send`, which
+   *   enqueues it in a single chunk. Implied by `idFactory`.
    * @param {boolean} [options.debugFonts]
    * @param {Intersector} [options.intersector] - Gets the glyphs instead of the
    *   sink.
    */
   constructor(
     sink,
-    { idFactory = null, debugFonts = false, intersector = null } = {}
+    {
+      idFactory = null,
+      buffered = false,
+      debugFonts = false,
+      intersector = null,
+    } = {}
   ) {
     this.#sink = sink;
     this.#intersector = intersector;
+    this.#buffered = buffered || !!idFactory;
     this.fonts = idFactory ? new TextLayerFonts(idFactory, debugFonts) : null;
   }
 
@@ -1097,7 +1106,7 @@ class TextExtraction {
     this.chunkCount++;
     const { fonts } = this;
     const intersector = this.#intersector;
-    const { items } = chunk;
+    const { items, styles, lang } = chunk;
     for (let i = 0, ii = items.length; i < ii; i++) {
       const run = items[i];
       if (!run.glyphs) {
@@ -1125,15 +1134,25 @@ class TextExtraction {
     if (intersector) {
       return;
     }
-    if (fonts) {
-      this.#chunks.push({ ...chunk });
+    const collected = fonts ? items : this.#layoutItems(items);
+    if (!this.#buffered) {
+      this.#sink?.enqueue({ items: collected, styles, lang }, collected.length);
       return;
     }
-    const laidOut = this.#layoutItems(items, null);
-    this.#sink?.enqueue({ ...chunk, items: laidOut }, laidOut.length);
+
+    const content = (this.#content ??= {
+      items: [],
+      styles: Object.create(null),
+      lang,
+    });
+    for (const item of collected) {
+      content.items.push(item);
+    }
+    Object.assign(content.styles, styles);
   }
 
-  #layoutItems(items, getMetrics, result = []) {
+  #layoutItems(items, getMetrics) {
+    const result = [];
     for (const entry of items) {
       const { run } = entry;
       if (!run) {
@@ -1162,10 +1181,19 @@ class TextExtraction {
   }
 
   send() {
-    const { fonts } = this;
-    if (!fonts || this.#sink.isCancelled || this.#chunks.length === 0) {
+    const content = this.#content;
+    if (!content || this.#sink.isCancelled) {
       return;
     }
+    this.#content = null;
+    if (this.fonts) {
+      content.items = this.#fitItems(content.items, content.styles);
+    }
+    this.#sink.enqueue(content, content.items.length);
+  }
+
+  #fitItems(entries, styles) {
+    const { fonts } = this;
     // Fit all spans before serializing the fonts, since fitting can add
     // fixed-width space glyphs to their advances.
     const metrics = new Map();
@@ -1173,12 +1201,7 @@ class TextExtraction {
     const getFontMetrics = font =>
       metrics.getOrInsertComputed(font, computeMetrics);
     const getMetrics = name => getFontMetrics(this.#fonts.get(name));
-    const items = [];
-    const styles = Object.create(null);
-    for (const chunk of this.#chunks) {
-      this.#layoutItems(chunk.items, getMetrics, items);
-      Object.assign(styles, chunk.styles);
-    }
+    const items = this.#layoutItems(entries, getMetrics);
     compactSpaces(items, getMetrics);
 
     const textLayerFonts = new Map();
@@ -1192,12 +1215,7 @@ class TextExtraction {
         styles[name].textLayerFont = textLayerFont;
       }
     }
-    const content = {
-      items: items.filter(Boolean),
-      styles,
-      lang: this.#chunks[0].lang,
-    };
-    this.#sink.enqueue(content, content.items.length);
+    return items.filter(Boolean);
   }
 }
 

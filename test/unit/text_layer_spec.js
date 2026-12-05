@@ -86,6 +86,8 @@ function createSyntheticTextLayer(
 }
 
 describe("textLayer", function () {
+  const textLayerOptions = { includeTextLayerFonts: true };
+
   const basicApiText = [
     "Table Of Content",
     "Chapter 1 ",
@@ -124,11 +126,11 @@ describe("textLayer", function () {
   }
 
   it("creates textLayer from ReadableStream", async function () {
-    await expectBasicApiText(page => page.streamTextContent());
+    await expectBasicApiText(page => page.streamTextContent(textLayerOptions));
   });
 
   it("creates textLayer from TextContent", async function () {
-    await expectBasicApiText(page => page.getTextContent());
+    await expectBasicApiText(page => page.getTextContent(textLayerOptions));
   });
 
   it("creates textLayers in parallel, from ReadableStream", async function () {
@@ -382,6 +384,7 @@ describe("textLayer", function () {
       const pdfDocument = await loadingTask.promise;
       const page = await pdfDocument.getPage(1);
       textContent = await page.getTextContent({
+        ...textLayerOptions,
         enableNormalization: false,
       });
       viewport = page.getViewport({ scale: 1 });
@@ -556,7 +559,7 @@ describe("textLayer", function () {
     try {
       const page = await (await loadingTask.promise).getPage(1);
       textLayer = new TextLayer({
-        textContentSource: page.streamTextContent(),
+        textContentSource: page.streamTextContent(textLayerOptions),
         container,
         viewport: page.getViewport({ scale: 1 }),
       });
@@ -610,7 +613,7 @@ describe("textLayer", function () {
     });
     const container = createTextLayerContainer();
     const page = await (await loadingTask.promise).getPage(1);
-    const textContent = await page.getTextContent();
+    const textContent = await page.getTextContent(textLayerOptions);
     const textLayer = new TextLayer({
       textContentSource: textContent,
       container,
@@ -695,7 +698,10 @@ describe("textLayer", function () {
       range = document.createRange();
       container = createTextLayerContainer();
       textLayer = new TextLayer({
-        textContentSource: page.streamTextContent(textOptions),
+        textContentSource: page.streamTextContent({
+          ...textLayerOptions,
+          ...textOptions,
+        }),
         container,
         viewport: page.getViewport({ scale: 1 }),
       });
