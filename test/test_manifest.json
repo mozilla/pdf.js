@@ -15502,5 +15502,13 @@
     "rounds": 1,
     "type": "eq",
     "about": "Axial shadings with axis-aligned, skewed and BBox-clipped pattern matrices."
+  },
+  {
+    "id": "annotation_shading_ctm",
+    "file": "pdfs/annotation_shading_ctm.pdf",
+    "md5": "df56ccccafa7dce0b22b8117f8f7eefc",
+    "rounds": 1,
+    "type": "eq",
+    "about": "Function-based shading in annotation appearances scaled to their rect."
   }
 ]
