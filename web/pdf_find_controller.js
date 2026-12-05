@@ -886,6 +886,7 @@ class PDFFindController {
     let deferred = Promise.resolve();
     const textOptions = {
       enableNormalization: false,
+      enableTextLayerFonts: false,
     };
     const pdfDoc = this._pdfDocument;
     for (let i = 0, ii = this._linkService.pagesCount; i < ii; i++) {

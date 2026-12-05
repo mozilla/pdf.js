@@ -5324,6 +5324,35 @@ page 1 / 3`);
       await loadingTask.destroy();
     });
 
+    it("gets text content, without the fonts of the text layer", async function () {
+      const loadingTask = getDocument(
+        buildGetDocumentParams("tracemonkey.pdf")
+      );
+      const pdfDoc = await loadingTask.promise;
+      const pdfPage = await pdfDoc.getPage(1);
+
+      const getText = ({ items }) =>
+        items.map(({ str, hasEOL }) => str + (hasEOL ? "\n" : "")).join("");
+
+      const withFonts = await pdfPage.getTextContent({
+        enableNormalization: false,
+      });
+      const withoutFonts = await pdfPage.getTextContent({
+        enableNormalization: false,
+        enableTextLayerFonts: false,
+      });
+      expect(getText(withoutFonts)).toEqual(getText(withFonts));
+
+      for (const style of Object.values(withoutFonts.styles)) {
+        expect(style.textLayerFont).toBeUndefined();
+      }
+      for (const item of withoutFonts.items) {
+        expect(item.letterSpacing).toBeUndefined();
+      }
+
+      await loadingTask.destroy();
+    });
+
     it("positions text after an overprinted accent in the text layer", async function () {
       const loadingTask = getDocument(tracemonkeyGetDocumentParams);
       const pdfDoc = await loadingTask.promise;
