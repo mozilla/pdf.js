@@ -5932,6 +5932,36 @@ page 1 / 3`);
         );
       });
 
+      it("fits word gaps around symbols and fractions", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 10 Tf 10 150 Td [(20) -150 (\\260C) -250 (or) -150 (\\275)] TJ ET"
+        );
+
+        const { items, styles } =
+          await pdfPage.getTextContent(textLayerOptions);
+
+        expect(items.map(({ str }) => str)).toEqual(["20 °C or ½"]);
+        expectSpaceWidths(items[0], styles, [150, 250, 150]);
+      });
+
+      it("fits letter spacing around modifier and mathematical letters", async function () {
+        const pdfPage = await loadPage({
+          data: buildToUnicodeTextPdf(
+            "BT /F1 10 Tf 1 Tc 10 150 Td (kaQ X = H) Tj ET",
+            [
+              ["Q", "ː"],
+              ["X", "𝑥"],
+              ["H", "ℎ"],
+            ]
+          ),
+        });
+
+        const { items } = await pdfPage.getTextContent(textLayerOptions);
+
+        expect(items.map(({ str }) => str)).toEqual(["kaː 𝑥 = ℎ"]);
+        expect(items[0].letterSpacing).toBeCloseTo(0.1, 3);
+      });
+
       it("splits a span with two letter spacings at a word boundary", async function () {
         const pdfPage = await loadTextPage(
           "BT /F1 8 Tf 10 150 Td (Lorem ipsum dolor sit ) Tj " +

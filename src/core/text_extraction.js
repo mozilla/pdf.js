@@ -26,11 +26,13 @@ import {
 import { bidi, getLogicalDirection, getVisualPositions } from "./bidi.js";
 import { stringToPDFString } from "./string_utils.js";
 
-// These scripts can be fitted using the generated font's advances and the
-// visual glyph order. Fullwidth digits and Kana prolonged sound marks have
-// script Common. Contextual and mixed-direction runs use width fitting.
+// Check printable ASCII before the larger Unicode set.
+const SIMPLE_ASCII = /^[\x20-\x7e]+$/;
+// Fit these scripts and script-independent characters using the generated
+// font's advances. Emoji presentation and variation selectors can change the
+// glyphs used by the browser.
 const SIMPLE_TEXT =
-  /^[ 0-9\u30fc\uff10-\uff19\uff70\p{sc=Latin}\p{sc=Greek}\p{sc=Cyrillic}\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{Mn}\p{P}\p{Sc}\p{Sm}\p{Sk}]+$/u;
+  /^[[ \p{scx=Latin}\p{scx=Greek}\p{scx=Cyrillic}\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}\p{scx=Lao}[\p{scx=Common}&&[\p{L}\p{N}]]\p{Mn}\p{P}\p{S}]--[\p{Emoji_Presentation}\p{Variation_Selector}]]+$/v;
 const SIMPLE_RTL_TEXT =
   /^[ \ufb50-\ufdff\ufe70-\ufefc\p{sc=Hebr}\p{Mn}\p{P}]+$/u;
 const MIN_SPACE_GAP = 30;
@@ -734,7 +736,7 @@ function getSpanText(glyphs, first, last, rtl, fixedSpaces) {
 function hasSimpleGlyphOrder({ str, dir }, parts, visualText) {
   return dir === "rtl"
     ? SIMPLE_RTL_TEXT.test(str) && str === parts.toReversed().join("")
-    : SIMPLE_TEXT.test(str) && str === visualText;
+    : (SIMPLE_ASCII.test(str) || SIMPLE_TEXT.test(str)) && str === visualText;
 }
 
 function widthFittedItem(item, metrics, visualText) {

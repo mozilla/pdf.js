@@ -15510,5 +15510,13 @@
     "rounds": 1,
     "type": "eq",
     "about": "Function-based shading in annotation appearances scaled to their rect."
+  },
+  {
+    "id": "text_layer_symbols",
+    "file": "pdfs/text_layer_symbols.pdf",
+    "md5": "6313abedfde88e3214e321f54fc51f3e",
+    "rounds": 1,
+    "type": "text",
+    "about": "Text layer spacing fitted across symbols, superscripts, modifier and math italic letters."
   }
 ]
