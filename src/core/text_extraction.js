@@ -16,6 +16,7 @@
 import { AbortException, normalizeUnicode } from "../shared/util.js";
 import {
   addLigature,
+  getJoinedAdvances,
   getKerningKey,
   getTextAdvance,
   isZeroWidth,
@@ -46,9 +47,12 @@ const SIMPLE_ASCII = /^[\x20-\x7e]+$/;
 // glyphs used by the browser.
 const SIMPLE_TEXT =
   /^[[ \p{scx=Latin}\p{scx=Greek}\p{scx=Cyrillic}\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}\p{scx=Lao}[\p{scx=Common}&&[\p{L}\p{N}]]\p{Mn}\p{P}\p{S}]--[\p{Emoji_Presentation}\p{Variation_Selector}]]+$/v;
+// Arabic uses the contextual forms of the generated font.
 const SIMPLE_RTL_TEXT =
-  /^[ \ufb50-\ufdff\ufe70-\ufefc\p{sc=Hebr}\p{Mn}\p{P}]+$/u;
-const ARABIC_REGEXP = /\p{sc=Arabic}/u;
+  /^[[ \p{sc=Hebr}\p{sc=Arab}\p{Mn}\p{P}]--[\p{Nd}\p{Cf}]]+$/v;
+// The Arabic letters joined by the browser, unlike the presentation forms.
+const CURSIVE_REGEXP =
+  /[[\p{sc=Arabic}&&\p{L}]--[\ufb50-\ufdff\ufe70-\ufefc]]/v;
 const MIN_SPACE_GAP = 30;
 // Firefox rounds spacing below this size to zero at 100% zoom.
 const MIN_CSS_SPACING = 1 / 160;
@@ -1215,6 +1219,8 @@ function widthFittedItem(item, metrics, visualText) {
     str.length > 1 &&
     /\S/.test(str) &&
     (item.dir !== "rtl" || !/\p{Bidi_Mirrored}/u.test(visualText)) &&
+    // The advances of the letters depend on their contextual forms.
+    !CURSIVE_REGEXP.test(visualText) &&
     !/\p{Variation_Selector}/u.test(visualText) &&
     visualText === visualText.normalize("NFC")
   ) {
@@ -1228,7 +1234,7 @@ function widthFittedItem(item, metrics, visualText) {
 
 // Check every glyph origin since many small gaps can add up.
 function spacingFits(
-  { glyphs, first, last, tolerance },
+  { glyphs, first, last, tolerance, endDelta },
   { letterSpacing, spaceWidth, fixedSpaces }
 ) {
   let error = 0;
@@ -1249,7 +1255,7 @@ function spacingFits(
       return false;
     }
   }
-  return true;
+  return Math.abs(error + endDelta) <= tolerance;
 }
 
 function fitSpacing(span, minSpacing, font) {
@@ -1340,19 +1346,35 @@ function fitUnevenSpaces(span, letterSpacing, minSpacing, font) {
   return spacingFits(span, spacing) ? spacing : null;
 }
 
+// The glyphs are in visual order and the browser shapes them in logical order.
+function getVisualJoinedAdvances(glyphs, first, last, font) {
+  const parts = [];
+  for (let i = last; i >= first; i--) {
+    parts.push(glyphs[i]);
+    if (i > first && glyphs[i].space) {
+      parts.push(" ");
+    }
+  }
+  return getJoinedAdvances(parts, font)
+    .filter((_, i) => parts[i] !== " ")
+    .reverse();
+}
+
 // Compute the spacing the browser needs on top of the generated font's
 // advances to reach each glyph's position in the PDF.
-function measureGlyphGaps(glyphs, first, last, font, tolerance) {
+function measureGlyphGaps(glyphs, first, last, font, tolerance, joinedWidths) {
   const { kerning } = font;
   const codePoints = [];
-  let previous, previousWidth, previousLastCodePoint, previousLength;
+  let previousWidth, previousLastCodePoint, previousLength;
   for (let i = first; i <= last; i++) {
     const glyph = glyphs[i];
     const { space, unicode } = glyph;
     codePoints.length = 0;
-    const width = getTextAdvance(unicode, font, codePoints);
+    const width = joinedWidths
+      ? joinedWidths[i - first]
+      : getTextAdvance(unicode, font, codePoints);
     if (
-      !codePoints.length ||
+      (!joinedWidths && !codePoints.length) ||
       !Number.isFinite(width) ||
       unicode.includes(" ")
     ) {
@@ -1360,22 +1382,25 @@ function measureGlyphGaps(glyphs, first, last, font, tolerance) {
     }
     // A PDF font may draw the same character with two different widths.
     // Letter spacing can fit the next origin but cannot size the glyph itself.
+    // A cursive glyph alone in its span would lose its contextual form.
     if (
+      !joinedWidths &&
       codePoints.length === 1 &&
       width > 0 &&
       Math.abs(width - glyph.advance) > tolerance
     ) {
       glyph.textLayerAdvance = width / 1000;
     }
-    if (previous) {
-      const kern = space
-        ? 0
-        : (kerning.get(getKerningKey(previousLastCodePoint, codePoints[0])) ??
-          0);
-      glyph.delta = glyph.offset - previous.offset - previousWidth - kern;
-      glyph.letterCount = previousLength + Number(space);
+    if (i > first) {
+      const kern =
+        space || joinedWidths
+          ? 0
+          : (kerning.get(getKerningKey(previousLastCodePoint, codePoints[0])) ??
+            0);
+      glyph.delta = glyph.offset - glyphs[i - 1].offset - previousWidth - kern;
+      // Letter spacing would break cursive joining.
+      glyph.letterCount = joinedWidths ? 0 : previousLength + Number(space);
     }
-    previous = glyph;
     previousWidth = width;
     previousLastCodePoint = codePoints.at(-1);
     previousLength = codePoints.length;
@@ -1478,7 +1503,7 @@ function getBidiRun(run, unmirrored, fonts, font) {
     if (
       fonts &&
       dir === "rtl" &&
-      ARABIC_REGEXP.test(str) &&
+      CURSIVE_REGEXP.test(str) &&
       isReversedText(str, parts)
     ) {
       fonts.addJoiningForms(font, parts.toReversed());
@@ -1615,7 +1640,7 @@ function layoutSpan(
   const { glyphs, scale, vertical } = run;
   const { str, dir } = fullItem;
   const rtl = dir === "rtl";
-  // Contextual shaping and mixed bidi need browser measurement.
+  // Use browser measurement for mixed bidi and other kinds of shaping.
   const simpleOrder = rtl
     ? SIMPLE_RTL_TEXT.test(str) &&
       str === getSpanText(glyphs, start, last, !unmirrored)
@@ -1636,22 +1661,50 @@ function layoutSpan(
   }
   // If a glyph cannot be measured, only split at the wide gaps.
   const tolerance = POSITION_TOLERANCE / scale;
-  const fit = measureGlyphGaps(glyphs, start, last, font, tolerance);
+  const cursive = rtl && CURSIVE_REGEXP.test(str);
+  const joinedWidths =
+    cursive && getVisualJoinedAdvances(glyphs, start, last, font);
+  const fit = measureGlyphGaps(
+    glyphs,
+    start,
+    last,
+    font,
+    tolerance,
+    joinedWidths
+  );
 
   const firstItem = items.length;
   const minSpacing = (1000 * MIN_CSS_SPACING) / fontSize;
 
-  const getSpacing = (first, end) =>
-    fitSpacing({ glyphs, first, last: end, tolerance }, minSpacing, font);
+  const getSpacing = (first, end) => {
+    // The last glyph has no following origin to constrain its width.
+    const endDelta = cursive
+      ? joinedWidths[end - start] - glyphs[end].advance
+      : 0;
+    return fitSpacing(
+      { glyphs, first, last: end, tolerance, endDelta },
+      minSpacing,
+      font
+    );
+  };
 
   // Find a fitting prefix of what remains, preferably ending at a word
   // boundary. Galloping and a loop keep many short spans cheap and shallow.
-  function appendFitted(first, end) {
-    let fails = end;
-    while (first <= end) {
-      let fits = first;
+  function appendFitted(startGlyph, end) {
+    const ends = [];
+    for (let i = startGlyph; i < end; i++) {
+      // Keep each cursive word together to preserve its contextual forms.
+      if (!cursive || glyphs[i + 1].space) {
+        ends.push(i);
+      }
+    }
+    ends.push(end);
+    let fails = ends.length - 1;
+    for (let startIndex = 0; startIndex < ends.length;) {
+      const first = startIndex ? ends[startIndex - 1] + 1 : startGlyph;
+      let fits = startIndex;
       for (let step = 1; fits + step < fails; step *= 2) {
-        if (!getSpacing(first, fits + step)) {
+        if (!getSpacing(first, ends[fits + step])) {
           fails = fits + step;
           break;
         }
@@ -1659,24 +1712,26 @@ function layoutSpan(
       }
       while (fails - fits > 1) {
         const middle = (fits + fails) >> 1;
-        if (getSpacing(first, middle)) {
+        if (getSpacing(first, ends[middle])) {
           fits = middle;
         } else {
           fails = middle;
         }
       }
       let split = fits;
-      for (let i = fits; fits < end && i >= first; i--) {
-        if (glyphs[i + 1].space) {
-          if (i === fits || getSpacing(first, i)) {
-            split = i;
+      if (!cursive && ends[fits] < end) {
+        for (let i = fits; i >= startIndex; i--) {
+          if (glyphs[ends[i] + 1].space) {
+            if (i === fits || getSpacing(first, ends[i])) {
+              split = i;
+            }
+            break;
           }
-          break;
         }
       }
-      emit(first, split, getSpacing(first, split));
-      first = split + 1;
-      fails = end + 1;
+      emit(first, ends[split], getSpacing(first, ends[split]));
+      startIndex = split + 1;
+      fails = ends.length;
     }
   }
 

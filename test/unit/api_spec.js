@@ -5961,25 +5961,51 @@ page 1 / 3`);
         }
       }
 
-      it("shapes Arabic letters with their contextual PDF advances", async function () {
-        // "بيت" drawn from left to right, then its letters drawn isolated.
-        const isolated =
-          "(\\203) Tj 25 0 Td (\\204) Tj 25 0 Td (\\205) Tj 25 0 Td ";
-        await expectArabicAdvances(
-          buildTextPdf(
-            "BT /F1 20 Tf 100 150 Td (\\200\\201\\202) Tj ET " +
-              `BT /F1 20 Tf 10 120 Td ${isolated.repeat(2)}ET`,
-            fontOptions([
-              ["uni062A", 550],
-              ["uni064A", 200],
-              ["uni0628", 300],
-              ["afii57418", 600],
-              ["afii57450", 500],
-              ["afii57416", 600],
-            ])
-          ),
-          [["بيت", 1050]]
+      function buildArabicWordsPdf(extraLine = "") {
+        // The isolated widths are sampled most often, setting nominal advances.
+        return buildTextPdf(
+          "BT /F1 20 Tf 50 150 Td [<808182> -400 <808182>] TJ " +
+            extraLine +
+            "1 0 0 1 10 120 Tm " +
+            "<83> Tj 22 0 Td <84> Tj 20 0 Td <85> Tj 22 0 Td ".repeat(3) +
+            "ET",
+          fontOptions([
+            ["uni062A", 500],
+            ["uni064A", 250],
+            ["uni0628", 375],
+            ["afii57418", 600],
+            ["afii57450", 500],
+            ["afii57416", 600],
+          ])
         );
+      }
+
+      it("shapes Arabic letters with their contextual PDF advances", async function () {
+        await expectArabicAdvances(buildArabicWordsPdf(), [["بيت بيت", 2750]]);
+      });
+
+      it("fits an Arabic span with its contextual forms and no letter spacing", async function () {
+        const pdfPage = await loadPage({ data: buildArabicWordsPdf() });
+        const { items } = await pdfPage.getTextContent(textLayerOptions);
+        expect(items[0]).toEqual(
+          jasmine.objectContaining({
+            str: "بيت بيت",
+            dir: "rtl",
+            letterSpacing: 0,
+            wordSpacing: -0.1,
+          })
+        );
+      });
+
+      it("scales an Arabic word whose contextual advances miss the PDF width", async function () {
+        const pdfPage = await loadPage({
+          data: buildArabicWordsPdf("0 -25 Td [<808182> -500 <808185>] TJ "),
+        });
+        const { items } = await pdfPage.getTextContent(textLayerOptions);
+        const [, widerWord, fittedWord] = items;
+        expect([widerWord.str, fittedWord.str]).toEqual(["بيت", " بيت"]);
+        expect(widerWord.letterSpacing).toBeUndefined();
+        expect(fittedWord.letterSpacing).toBe(0);
       });
 
       it("shapes isolated and joined lam-alef ligatures with distinct PDF advances", async function () {
@@ -6029,8 +6055,7 @@ page 1 / 3`);
           expect(items.length).toBe(1);
           const [item] = items;
           expect(item.dir).toBe("rtl");
-          // Normalized, U+FC0E is the ligature "تم", which isn't fitted in
-          // an RTL span.
+          // Normalized, U+FC0E is the ligature "تم".
           expect(item.str).toBe(
             enableNormalization
               ? "\ufeb3\ufef4 تمَ"
@@ -6040,7 +6065,8 @@ page 1 / 3`);
           // carries a mark and is separated from its neighbor by 5 pt.
           expect(item.transform[4]).toBeCloseTo(81, 6);
           expect(item.transform[4] + item.width).toBeCloseTo(110, 6);
-          expect(item.letterSpacing).toBe(enableNormalization ? undefined : 0);
+          // No letter spacing, which would break the joining.
+          expect(item.letterSpacing).toBe(0);
         }
       });
 
