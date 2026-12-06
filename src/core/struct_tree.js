@@ -58,6 +58,12 @@ class StructTreeRoot {
 
   structParentIds = null;
 
+  #actualTexts = null;
+
+  #computeActualTexts = null;
+
+  #elementActualTexts = null;
+
   #elementsByPage = null;
 
   constructor(xref, rootDict, rootRef) {
@@ -101,6 +107,77 @@ class StructTreeRoot {
     return this.kidRefToPosition
       ? (this.kidRefToPosition.get(kidRef) ?? NaN)
       : -1;
+  }
+
+  /**
+   * Map the MCIDs of a content stream to the /ActualText of the outermost
+   * structure element containing them.
+   * @param {number} structParents - The stream's /StructParents entry.
+   * @returns {Map<number, {text: string}> | null}
+   */
+  getActualTexts(structParents) {
+    return (this.#actualTexts ??= new Map()).getOrInsertComputed(
+      structParents,
+      (this.#computeActualTexts ??= this.#buildActualTexts.bind(this))
+    );
+  }
+
+  #buildActualTexts(structParents) {
+    const parents = this.parentTree.get(structParents);
+    let actualTexts = null;
+    if (Array.isArray(parents)) {
+      for (const [mcid, parent] of parents.entries()) {
+        const entry = this.#getElementActualText(parent);
+        if (entry) {
+          (actualTexts ??= new Map()).set(mcid, entry);
+        }
+      }
+    }
+    return actualTexts;
+  }
+
+  /**
+   * Get the /ActualText of the outermost structure element containing a
+   * content item, e.g. a form XObject referenced by an OBJR.
+   * @param {number} structParent - The item's /StructParent entry.
+   * @returns {{text: string} | null}
+   */
+  getActualText(structParent) {
+    return this.#getElementActualText(this.parentTree.get(structParent));
+  }
+
+  #getElementActualText(parent) {
+    const cache = (this.#elementActualTexts ??= new WeakMap());
+    const ancestors = new Set();
+    let entry = null;
+    for (
+      let dict = this.xref.fetchIfRef(parent);
+      dict instanceof Dict && dict !== this.dict;
+      dict = dict.get("P")
+    ) {
+      const cached = cache.get(dict);
+      if (cached !== undefined) {
+        entry = cached;
+        break;
+      }
+      if (ancestors.has(dict)) {
+        // A cyclic chain has no outermost element.
+        entry = false;
+        break;
+      }
+      ancestors.add(dict);
+    }
+    // Descendants share their outermost replacement's identity.
+    for (const dict of [...ancestors].reverse()) {
+      if (entry === null) {
+        const text = dict.get("ActualText");
+        if (typeof text === "string") {
+          entry = { text };
+        }
+      }
+      cache.set(dict, entry);
+    }
+    return entry || null;
   }
 
   getElementsForPage(pageRef) {

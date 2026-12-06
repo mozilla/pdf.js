@@ -103,9 +103,13 @@ function streamObject(data, entries = "") {
   return `<< /Length ${data.length} ${entries} >>\nstream\n${data}\nendstream`;
 }
 
-function buildSinglePagePdf(entries = "/MediaBox [0 0 100 100]", objects = []) {
+function buildSinglePagePdf(
+  entries = "/MediaBox [0 0 100 100]",
+  objects = [],
+  catalogEntries = ""
+) {
   return assemblePdf([
-    "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+    `1 0 obj\n<< /Type /Catalog /Pages 2 0 R ${catalogEntries} >>\nendobj\n`,
     "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
     `3 0 obj\n<< /Type /Page /Parent 2 0 R ${entries} >>\nendobj\n`,
     ...objects.map((object, i) => `${i + 4} 0 obj\n${object}\nendobj\n`),
@@ -115,12 +119,13 @@ function buildSinglePagePdf(entries = "/MediaBox [0 0 100 100]", objects = []) {
 function buildPdfWithFont(
   content,
   objects,
-  { resources = "", pageEntries = "" } = {}
+  { resources = "", pageEntries = "", catalogEntries = "" } = {}
 ) {
   return buildSinglePagePdf(
     "/MediaBox [0 0 200 200] /Contents 4 0 R " +
       `/Resources << /Font << /F1 5 0 R >> ${resources} >> ${pageEntries}`,
-    [streamObject(content), ...objects]
+    [streamObject(content), ...objects],
+    catalogEntries
   );
 }
 
