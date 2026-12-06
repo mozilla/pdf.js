@@ -15510,5 +15510,13 @@
     "rounds": 1,
     "type": "eq",
     "about": "Function-based shading in annotation appearances scaled to their rect."
+  },
+  {
+    "id": "issue22668",
+    "file": "pdfs/issue22668.pdf",
+    "md5": "9be12cac29985e353ded4ebe1b5314d8",
+    "rounds": 1,
+    "type": "eq",
+    "about": "Stroked text with a non-uniform text matrix or horizontal scaling."
   }
 ]

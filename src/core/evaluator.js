@@ -1045,11 +1045,25 @@ class PartialEvaluator {
       const isAddToPathSet = !!(
         state.textRenderingMode & TextRenderingMode.ADD_TO_PATH_FLAG
       );
+      const fillStrokeMode =
+        state.textRenderingMode & TextRenderingMode.FILL_STROKE_MASK;
       if (
         isAddToPathSet ||
         state.fillColorSpace.name === "Pattern" ||
         state.strokeColorSpace.name === "Pattern" ||
-        font.disableFontFace
+        font.disableFontFace ||
+        // The glyph outlines are stroked in user space when the text space
+        // isn't uniformly scaled, see `showText` in src/display/canvas.js.
+        // Use the same (single) precision as the text matrix sent there.
+        ((fillStrokeMode === TextRenderingMode.STROKE ||
+          fillStrokeMode === TextRenderingMode.FILL_STROKE) &&
+          !Util.isUniformScale(
+            new Float32Array(state.textMatrix),
+            state.textHScale
+          )) ||
+        // A Type3 glyph inherits the text state of the text drawing it, which
+        // isn't known here.
+        this.parsingType3Font
       ) {
         PartialEvaluator.buildFontPaths(
           font,
@@ -1946,6 +1960,9 @@ class PartialEvaluator {
           case OPS.setTextRenderingMode:
             stateManager.state.textRenderingMode = args[0];
             break;
+          case OPS.beginText:
+            stateManager.state.textMatrix = IDENTITY_MATRIX;
+            break;
 
           case OPS.setFillColorSpace: {
             const fillCS = self._getColorSpace(
@@ -2252,6 +2269,7 @@ class PartialEvaluator {
             continue;
           }
           case OPS.setTextMatrix:
+            stateManager.state.textMatrix = args;
             operatorList.addOp(fn, [new Float32Array(args)]);
             continue;
           case OPS.markPoint:
@@ -2325,6 +2343,9 @@ class PartialEvaluator {
             }
             markedContentLevel--;
             break;
+          case OPS.setHScale:
+            stateManager.state.textHScale = args[0] / 100;
+          /* falls through */
           default:
             // Avoid postMessage errors from `Dict` arguments.
             if (args?.some(argIsDict)) {
@@ -4607,6 +4628,10 @@ class EvalState {
   font = null;
 
   textRenderingMode = TextRenderingMode.FILL;
+
+  textMatrix = IDENTITY_MATRIX;
+
+  textHScale = 1;
 
   _fillColorSpace = ColorSpaceUtils.gray;
 

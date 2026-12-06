@@ -19,6 +19,7 @@ import {
   createValidAbsoluteUrl,
   getUuid,
   stringToBytes,
+  Util,
 } from "../../src/shared/util.js";
 
 describe("util", function () {
@@ -138,6 +139,22 @@ describe("util", function () {
       const uuid = getUuid();
       expect(typeof uuid).toEqual("string");
       expect(uuid.length).toBeGreaterThanOrEqual(32);
+    });
+  });
+
+  describe("Util.isUniformScale", function () {
+    it("should accept uniform scales, rotations and reflections", function () {
+      expect(Util.isUniformScale([1, 0, 0, 1])).toEqual(true);
+      expect(Util.isUniformScale([12, 0, 0, -12])).toEqual(true);
+      expect(Util.isUniformScale([0.866, 0.5, -0.5, 0.866])).toEqual(true);
+      expect(Util.isUniformScale([0, 0, 0, 0])).toEqual(true);
+      expect(Util.isUniformScale([1, 0, 0, 2], 2)).toEqual(true);
+    });
+
+    it("should reject non-uniform scales and skews", function () {
+      expect(Util.isUniformScale([2, 0, 0, 1])).toEqual(false);
+      expect(Util.isUniformScale([1, 0, 0, 1], 1.5)).toEqual(false);
+      expect(Util.isUniformScale([1, 0, 0.5, 1])).toEqual(false);
     });
   });
 });

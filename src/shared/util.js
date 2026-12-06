@@ -890,6 +890,19 @@ class Util {
     output[1] = Math.sqrt(first - second || 1);
   }
 
+  /**
+   * Check if the transform, with its x-axis scaled by `scaleX`, scales all the
+   * directions equally (i.e. it's a uniform scale combined with a rotation
+   * and/or a reflection), hence it maps circles onto circles.
+   */
+  static isUniformScale([a, b, c, d], scaleX = 1) {
+    const normX = (a ** 2 + b ** 2) * scaleX ** 2;
+    const normY = c ** 2 + d ** 2;
+    const dot = (a * c + b * d) * scaleX;
+    const epsilon = 1e-3 * (normX + normY);
+    return !(Math.abs(normX - normY) > epsilon || Math.abs(dot) > epsilon);
+  }
+
   // Normalize rectangle rect=[x1, y1, x2, y2] so that (x1,y1) < (x2,y2)
   // For coordinate systems whose origin lies in the bottom-left, this
   // means normalization to (BL,TR) ordering. For systems with origin in the

@@ -2629,13 +2629,25 @@ class CanvasGraphics {
     return newPath;
   }
 
+  /**
+   * Stroke the glyph outline, drawn with the `glyphTransform`, in the user
+   * space defined by `userTransform`, with the current line width.
+   */
+  #strokePathInUserSpace(path, glyphTransform, userTransform) {
+    const ctx = this.ctx;
+    ctx.setTransform(...userTransform);
+    ctx.lineWidth = this.current.lineWidth || this.getSinglePixelWidth();
+    ctx.stroke(this.#getScaledPath(path, glyphTransform, userTransform));
+  }
+
   paintChar(
     opIdx,
     character,
     x,
     y,
     patternFillTransform,
-    patternStrokeTransform
+    patternStrokeTransform,
+    userStrokeTransform
   ) {
     const ctx = this.ctx;
     const current = this.current;
@@ -2655,7 +2667,8 @@ class CanvasGraphics {
       (font.disableFontFace ||
         isAddToPathSet ||
         patternFill ||
-        patternStroke) &&
+        patternStroke ||
+        userStrokeTransform) &&
       !font.missingFile
     ) {
       path = font.getPathGenerator(this.commonObjs, character);
@@ -2710,6 +2723,13 @@ class CanvasGraphics {
           ctx.stroke(
             this.#getScaledPath(path, currentTransform, patternStrokeTransform)
           );
+        } else if (userStrokeTransform) {
+          currentTransform ||= ctx.getTransform();
+          this.#strokePathInUserSpace(
+            path,
+            currentTransform,
+            userStrokeTransform
+          );
         } else {
           ctx.lineWidth /= fontSize;
           ctx.stroke(path);
@@ -2743,7 +2763,19 @@ class CanvasGraphics {
             )
             .recordDependencies(opIdx, Dependencies.stroke);
         }
-        ctx.strokeText(character, x, y);
+        if (path && userStrokeTransform) {
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.scale(fontSize, -fontSize);
+          this.#strokePathInUserSpace(
+            path,
+            ctx.getTransform(),
+            userStrokeTransform
+          );
+          ctx.restore();
+        } else {
+          ctx.strokeText(character, x, y);
+        }
       }
     }
 
@@ -2849,6 +2881,33 @@ class CanvasGraphics {
       !font.disableFontFace &&
       !current.patternFill;
 
+    // Only compute pattern transforms if the text rendering mode actually
+    // uses fill/stroke. This avoids expensive pattern calculations each call
+    // when a patternFill/patternStroke is set, but unused.
+    const fillStrokeMode =
+      current.textRenderingMode & TextRenderingMode.FILL_STROKE_MASK;
+    const needsFill =
+      fillStrokeMode === TextRenderingMode.FILL ||
+      fillStrokeMode === TextRenderingMode.FILL_STROKE;
+    const needsStroke =
+      fillStrokeMode === TextRenderingMode.STROKE ||
+      fillStrokeMode === TextRenderingMode.FILL_STROKE;
+
+    // The line width is defined in user space, hence when the text space isn't
+    // uniformly scaled the glyph outlines are stroked in user space, otherwise
+    // the stroke would be thicker in one direction (issue 22668).
+    // NOTE: The same check is done in `handleText` in src/core/evaluator.js,
+    // to ensure that the glyph outlines are available.
+    const userStrokeTransform =
+      needsStroke &&
+      !current.patternStroke &&
+      !Util.isUniformScale(
+        current.textMatrix || [1, 0, 0, 1],
+        current.textHScale
+      )
+        ? getCurrentTransform(ctx)
+        : null;
+
     ctx.save();
     if (current.textMatrix) {
       ctx.transform(...current.textMatrix);
@@ -2862,18 +2921,6 @@ class CanvasGraphics {
     }
 
     let patternFillTransform, patternStrokeTransform;
-
-    // Only compute pattern transforms if the text rendering mode actually
-    // uses fill/stroke. This avoids expensive pattern calculations each call
-    // when a patternFill/patternStroke is set, but unused.
-    const fillStrokeMode =
-      current.textRenderingMode & TextRenderingMode.FILL_STROKE_MASK;
-    const needsFill =
-      fillStrokeMode === TextRenderingMode.FILL ||
-      fillStrokeMode === TextRenderingMode.FILL_STROKE;
-    const needsStroke =
-      fillStrokeMode === TextRenderingMode.STROKE ||
-      fillStrokeMode === TextRenderingMode.FILL_STROKE;
 
     let lineWidth = current.lineWidth;
     const scale = current.textMatrixScale;
@@ -3064,7 +3111,8 @@ class CanvasGraphics {
             scaledX,
             scaledY,
             patternFillTransform,
-            patternStrokeTransform
+            patternStrokeTransform,
+            userStrokeTransform
           );
           if (accent) {
             const scaledAccentX =
@@ -3077,7 +3125,8 @@ class CanvasGraphics {
               scaledAccentX,
               scaledAccentY,
               patternFillTransform,
-              patternStrokeTransform
+              patternStrokeTransform,
+              userStrokeTransform
             );
           }
         }
