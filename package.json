@@ -44,7 +44,7 @@
     "postcss-discard-comments": "^9.0.8",
     "postcss-values-parser": "^8.0.0",
     "prettier": "^3.10.2",
-    "puppeteer": "^25.17.0",
+    "puppeteer": "^26.0.0",
     "stylelint": "^18.2.0",
     "stylelint-prettier": "^5.1.0",
     "svglint": "^4.2.1",
