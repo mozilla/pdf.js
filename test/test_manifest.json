@@ -15518,5 +15518,16 @@
     "rounds": 1,
     "type": "text",
     "about": "Text layer spacing fitted across symbols, superscripts, modifier and math italic letters."
+  },
+  {
+    "id": "issue22694",
+    "file": "pdfs/issue22694.pdf",
+    "md5": "e9b35683e474d8f9f2954597246d21e3",
+    "rounds": 1,
+    "link": true,
+    "firstPage": 28,
+    "lastPage": 28,
+    "type": "eq",
+    "about": "Simple GBK-fallback font (FangSong_GB2312) whose Latin glyphs use the /Widths."
   }
 ]

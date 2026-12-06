@@ -9581,6 +9581,43 @@ have written that much by now. So, here’s to squashing bugs.`);
         .toArray();
     }
 
+    async function checkGBKFallback(withDescriptor) {
+      const fontName = "/#B7#C2#CB#CE_GB2312";
+      const descriptor = withDescriptor
+        ? ` /FontDescriptor << /Type /FontDescriptor /FontName ${fontName}` +
+          " /Flags 32 /FontBBox [0 -200 1000 800] >>"
+        : "";
+      const fontDict =
+        `<< /Type /Font /Subtype /TrueType /BaseFont ${fontName}` +
+        " /Encoding /WinAnsiEncoding /FirstChar 65 /LastChar 66" +
+        ` /Widths [500 600]${descriptor} >>`;
+      const pdfPage = await loadPage({
+        cMapUrl: CMAP_URL,
+        data: buildFontPdf(
+          [fontDict],
+          "BT /F1 20 Tf 10 50 Td <41D6D042> Tj ET"
+        ),
+      });
+      const opList = await pdfPage.getOperatorList();
+      const { fnArray, argsArray } = opList;
+      const [glyphs] = argsArray[fnArray.indexOf(OPS.showText)];
+      expect(glyphs.map(({ unicode, width }) => [unicode, width])).toEqual([
+        ["A", 500],
+        ["\u4e2d", 1000],
+        ["B", 600],
+      ]);
+      const [font] = (await getFonts(pdfPage, opList)).values();
+      expect(font.isMonospace).toBeTrue();
+    }
+
+    it("preserves simple font widths with the GBK fallback (issue 22694)", async function () {
+      await checkGBKFallback(true);
+    });
+
+    it("uses the GBK fallback for normalized font names without a descriptor", async function () {
+      await checkGBKFallback(false);
+    });
+
     it("draws the char code fallbacks of a generated standard font (issue 11915)", async function () {
       const pdfPage = await loadPage(buildGetDocumentParams("issue11915.pdf"));
       const opList = await pdfPage.getOperatorList();

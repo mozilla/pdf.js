@@ -3150,7 +3150,6 @@ class PartialEvaluator {
       nonEmbeddedFont &&
       properties.name?.charCodeAt(0) >= 0xb7
     ) {
-      const fontName = properties.name;
       // This list is built from some names from Pdfium and mupdf:
       //  - https://pdfium.googlesource.com/pdfium/+/master/core/fpdfapi/font/cpdf_font.cpp#41
       //  - https://fossies.org/linux/mupdf/source/pdf/pdf-font.c#l_820
@@ -3159,8 +3158,8 @@ class PartialEvaluator {
         "\xBA\xDA\xCC\xE5", // SimHei
         "\xBF\xAC\xCC\xE5", // SimKai
         "\xB7\xC2\xCB\xCE", // SimFang
-        "\xBF\xAC\xCC\xE5_GB2312", // SimKai
-        "\xB7\xC2\xCB\xCE_GB2312", // SimFang
+        "\xBF\xAC\xCC\xE5-GB2312", // SimKai
+        "\xB7\xC2\xCB\xCE-GB2312", // SimFang
         "\xC1\xA5\xCA\xE9", // SimLi
         "\xD0\xC2\xCB\xCE", // SimSun
         "\xB7\xC2\xCB\xCE\xCC\xE5", // SimFang variant
@@ -3169,17 +3168,15 @@ class PartialEvaluator {
 
       // Check for common Chinese font names and their GBK-encoded equivalents
       // (which may appear as Latin-1 when incorrectly decoded).
-      if (chineseFontNames.includes(fontName)) {
+      if (chineseFontNames.includes(normalizeFontName(properties.name))) {
         baseEncodingName = null;
-        properties.defaultEncoding = "Adobe-GB1-UCS2";
         properties.composite = true;
-        properties.cidEncoding = Name.get("GBK-EUC-H");
-        const cMap = await CMapFactory.create({
-          encoding: properties.cidEncoding,
+        properties.cidEncoding = "GBK-EUC-H";
+        properties.cMap = await CMapFactory.create({
+          encoding: Name.get(properties.cidEncoding),
           fetchBuiltInCMap: this._fetchBuiltInCMapBound,
           useCMap: null,
         });
-        properties.cMap = cMap;
         properties.vertical = properties.cMap.vertical;
         properties.cidSystemInfo = {
           registry: "Adobe",
@@ -3249,7 +3246,6 @@ class PartialEvaluator {
         builtToUnicode
       );
     }
-    return properties;
   }
 
   /**
@@ -3543,17 +3539,45 @@ class PartialEvaluator {
     return map;
   }
 
-  extractWidths(dict, descriptor, properties) {
-    const xref = this.xref;
+  extractWidths(
+    dict,
+    descriptor,
+    properties,
+    { isCIDFont = false, baseFontMetrics } = {}
+  ) {
+    const { composite, firstChar, cMap, vertical } = properties;
+    // The encoding fallback can use a CMap for a simple font (issue22694).
+    const simpleWidths = isCIDFont ? null : dict.getArray("Widths");
+    const hasSimpleWidths = Array.isArray(simpleWidths);
     let glyphsWidths = [];
+    if (hasSimpleWidths) {
+      for (const [index, width] of simpleWidths.entries()) {
+        const charCode = firstChar + index;
+        // When a CMap is used, glyph widths are looked up by CID.
+        const widthCode = cMap ? cMap.lookup(charCode) : charCode;
+        if (typeof width === "number" && typeof widthCode === "number") {
+          glyphsWidths[widthCode] = width;
+        }
+      }
+    }
+
+    if (!composite && baseFontMetrics) {
+      properties.defaultWidth = baseFontMetrics.defaultWidth;
+      properties.widths = hasSimpleWidths
+        ? glyphsWidths
+        : this.buildCharCodeToWidth(baseFontMetrics.widths, properties);
+      return;
+    }
+
+    const xref = this.xref;
     let defaultWidth = 0;
     const glyphsVMetrics = [];
     let defaultVMetrics;
-    if (properties.composite) {
+    if (composite) {
       const dw = dict.get("DW");
       defaultWidth = typeof dw === "number" ? Math.ceil(dw) : 1000;
 
-      const widths = dict.get("W");
+      const widths = hasSimpleWidths ? null : dict.get("W");
       if (Array.isArray(widths)) {
         for (let i = 0, ii = widths.length; i < ii; i++) {
           let start = xref.fetchIfRef(widths[i++]);
@@ -3584,7 +3608,7 @@ class PartialEvaluator {
         }
       }
 
-      if (properties.vertical) {
+      if (vertical) {
         const dw2 = dict.getArray("DW2");
         let vmetrics = isNumberArray(dw2, 2)
           ? dw2
@@ -3629,59 +3653,41 @@ class PartialEvaluator {
           }
         }
       }
+    } else if (hasSimpleWidths) {
+      const missingWidth = descriptor.get("MissingWidth");
+      defaultWidth = typeof missingWidth === "number" ? missingWidth : 0;
     } else {
-      const widths = dict.get("Widths");
-      if (Array.isArray(widths)) {
-        let j = properties.firstChar;
-        for (const w of widths) {
-          const width = xref.fetchIfRef(w);
-          if (typeof width === "number") {
-            glyphsWidths[j] = width;
-          }
-          j++;
-        }
-        const missingWidth = descriptor.get("MissingWidth");
-        defaultWidth = typeof missingWidth === "number" ? missingWidth : 0;
-      } else {
-        // Trying get the BaseFont metrics (see comment above).
-        const baseFontName = dict.get("BaseFont");
-        if (baseFontName instanceof Name) {
-          const metrics = this.getBaseFontMetrics(baseFontName.name);
+      const baseFontName = dict.get("BaseFont");
+      if (baseFontName instanceof Name) {
+        const metrics = this.getBaseFontMetrics(baseFontName.name);
 
-          glyphsWidths = this.buildCharCodeToWidth(metrics.widths, properties);
-          defaultWidth = metrics.defaultWidth;
-        }
+        glyphsWidths = this.buildCharCodeToWidth(metrics.widths, properties);
+        defaultWidth = metrics.defaultWidth;
       }
-    }
-
-    // Heuristic: detection of monospace font by checking all non-zero widths
-    let isMonospace = true;
-    let firstWidth = defaultWidth;
-    for (const glyph in glyphsWidths) {
-      const glyphWidth = glyphsWidths[glyph];
-      if (!glyphWidth) {
-        continue;
-      }
-      if (!firstWidth) {
-        firstWidth = glyphWidth;
-        continue;
-      }
-      if (firstWidth !== glyphWidth) {
-        isMonospace = false;
-        break;
-      }
-    }
-    if (isMonospace) {
-      properties.flags |= FontFlags.FixedPitch;
-    } else {
-      // Clear the flag.
-      properties.flags &= ~FontFlags.FixedPitch;
     }
 
     properties.defaultWidth = defaultWidth;
     properties.widths = glyphsWidths;
     properties.defaultVMetrics = defaultVMetrics;
     properties.vmetrics = glyphsVMetrics;
+
+    properties.flags |= FontFlags.FixedPitch;
+    // The fallback's half-width glyphs do not affect fixed-pitch detection.
+    if (composite && hasSimpleWidths) {
+      return;
+    }
+    let firstWidth = defaultWidth;
+    for (const glyph in glyphsWidths) {
+      const glyphWidth = glyphsWidths[glyph];
+      if (!glyphWidth) {
+        continue;
+      }
+      firstWidth ||= glyphWidth;
+      if (firstWidth !== glyphWidth) {
+        properties.flags &= ~FontFlags.FixedPitch;
+        break;
+      }
+    }
   }
 
   isSerifFont(baseFontName) {
@@ -3953,8 +3959,6 @@ class PartialEvaluator {
           name: baseFontName,
           loadedName,
           systemFontInfo: null,
-          widths: metrics.widths,
-          defaultWidth: metrics.defaultWidth,
           isSimulatedFlags: true,
           flags,
           firstChar,
@@ -3965,8 +3969,6 @@ class PartialEvaluator {
           italicAngle: 0,
           isType3Font,
         };
-        const widths = dict.get("Widths");
-
         if (this.options.useSystemFonts) {
           properties.systemFontInfo = getFontSubstitution(
             this.systemFontCache,
@@ -3977,28 +3979,11 @@ class PartialEvaluator {
           );
         }
 
-        const newProperties = await this.extractDataStructures(
-          dict,
-          properties
-        );
-        if (Array.isArray(widths)) {
-          const glyphWidths = [];
-          let j = firstChar;
-          for (const w of widths) {
-            const width = this.xref.fetchIfRef(w);
-            if (typeof width === "number") {
-              glyphWidths[j] = width;
-            }
-            j++;
-          }
-          newProperties.widths = glyphWidths;
-        } else {
-          newProperties.widths = this.buildCharCodeToWidth(
-            metrics.widths,
-            newProperties
-          );
-        }
-        return new Font(baseFontName, null, newProperties, this.options);
+        await this.extractDataStructures(dict, properties);
+        this.extractWidths(dict, Dict.empty, properties, {
+          baseFontMetrics: metrics,
+        });
+        return new Font(baseFontName, null, properties, this.options);
       }
     }
 
@@ -4199,10 +4184,10 @@ class PartialEvaluator {
       properties.vertical = properties.cMap.vertical;
     }
 
-    const newProperties = await this.extractDataStructures(dict, properties);
-    this.extractWidths(dict, descriptor, newProperties);
+    await this.extractDataStructures(dict, properties);
+    this.extractWidths(dict, descriptor, properties, { isCIDFont: composite });
 
-    const font = new Font(fontName.name, fontFile, newProperties, this.options);
+    const font = new Font(fontName.name, fontFile, properties, this.options);
     // The embedded font may have been too corrupt to parse, in which case
     // we ended up in the fallback path without a substitution selected.
     // Try the substitution map now so text renders in a font close to what
