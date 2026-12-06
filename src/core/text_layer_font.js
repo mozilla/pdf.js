@@ -15,7 +15,12 @@
 
 import { BBOX_INIT, makeMap, stringToBytes, Util } from "../shared/util.js";
 import { createCmapTable, createNameTable, createPostTable } from "./fonts.js";
-import { isRtlCodePoint, isStrongLtrCodePoint } from "./bidi.js";
+import {
+  getJoiningForms,
+  isRtlCodePoint,
+  isStrongLtrCodePoint,
+  JoiningForm,
+} from "./bidi.js";
 import { DataBuilder } from "./data_builder.js";
 import { getUnicodeRangeFor } from "./unicode.js";
 import { OpenTypeFileBuilder } from "./opentype_file_builder.js";
@@ -49,6 +54,16 @@ const ZERO_WIDTH_REGEXP = /^[\p{Mn}\p{Default_Ignorable_Code_Point}]+$/u;
 const SARA_AM_DECOMPOSITIONS = new Map([
   [0x0e33, [0x0e4d, 0x0e32]],
   [0x0eb3, [0x0ecd, 0x0eb2]],
+]);
+// The features of the contextual forms, by `JoiningForm`.
+const FORM_FEATURES = [null, "isol", "init", "medi", "fina"];
+const LAM = 0x0644;
+// The mandatory ligatures of a lam with an alef.
+const LAM_ALEFS = new Set([
+  "\u0644\u0622",
+  "\u0644\u0623",
+  "\u0644\u0625",
+  "\u0644\u0627",
 ]);
 // For debugging, the glyphs can be their boxes, in font units.
 const DEBUG_STROKE_WIDTH = 80;
@@ -112,6 +127,16 @@ function getKerningKey(left, right) {
   return left * KERNING_KEY_FACTOR + right;
 }
 
+// A code point in a `JoiningForm`.
+function getFormKey(codePoint, form) {
+  return codePoint * FORM_FEATURES.length + form;
+}
+
+function parseFormKey(key) {
+  const form = key % FORM_FEATURES.length;
+  return [(key - form) / FORM_FEATURES.length, form];
+}
+
 function getAdvanceCodePoint(char) {
   const codePoint = char.codePointAt(0);
   return SARA_AM_DECOMPOSITIONS.get(codePoint)?.[1] ?? codePoint;
@@ -162,6 +187,7 @@ function createStats() {
     ligatures: new Map(),
     kerning: new Map(),
     spaceGaps: [],
+    joining: null,
   };
 }
 
@@ -312,6 +338,45 @@ function getAdvances(stats) {
   return advances;
 }
 
+function getMostFrequentValues(samples) {
+  return new Map(
+    samples.entries().map(([key, counts]) => [key, getMostFrequent(counts)])
+  );
+}
+
+// The forms changing an advance, then the lam-alef ligatures, whose input
+// starts with a lam form glyph to tell the isolated and joined ones apart.
+function getJoiningSubstitutions(forms, lamAlefs, advances, advanceScale) {
+  const lamForms = new Set(
+    lamAlefs.keys().map(key => getFormKey(LAM, parseFormKey(key)[1]))
+  );
+  for (const key of lamForms) {
+    forms.getOrInsert(key, advances.get(LAM));
+  }
+  const rules = [],
+    codePoints = new Set();
+  const addRule = (feature, input, advance) =>
+    rules.push({ feature, input, units: toFontUnits(advance / advanceScale) });
+  for (const [key, advance] of forms) {
+    const [codePoint, form] = parseFormKey(key);
+    if (advance !== advances.get(codePoint) || lamForms.has(key)) {
+      codePoints.add(codePoint);
+      addRule(FORM_FEATURES[form], [key], advance);
+    }
+  }
+  for (const [key, advance] of lamAlefs) {
+    const [alef, form] = parseFormKey(key);
+    addRule(
+      "rlig",
+      [getFormKey(LAM, form), getFormKey(alef, JoiningForm.FINAL)],
+      advance
+    );
+  }
+  return rules.length
+    ? { rules, codePoints, length: getSubstitutionLength(getLookups(rules)) }
+    : null;
+}
+
 /**
  * @param {number} width
  * @param {number} yMin
@@ -349,9 +414,34 @@ function createBoxGlyph(width, yMin, yMax) {
   return glyph;
 }
 
-function getSubstitutionLookupSize(length) {
-  // Lookup, subtable and coverage. A ligature also needs a set and components.
-  return length === 1 ? 22 : 28 + 2 * length;
+// Includes the offset preceding each ligature record in its set.
+function getLigatureSize(componentCount) {
+  return 4 + 2 * componentCount;
+}
+
+// Lookup, subtable and coverage, the ligatures being in a set by first glyph.
+function getLookupSize(rules) {
+  if (rules[0].input.length === 1) {
+    return 18 + 4 * rules.length;
+  }
+  let size = 18 + 6 * new Set(rules.map(({ input }) => input[0])).size;
+  for (const { input } of rules) {
+    size += getLigatureSize(input.length);
+  }
+  return size;
+}
+
+// The rules of a feature share its lookup.
+function getLookups(rules) {
+  return Map.groupBy(rules, ({ feature }) => feature);
+}
+
+function getSubstitutionLength(lookups) {
+  let length = LAYOUT_HEADER_SIZE;
+  for (const lookup of lookups.values()) {
+    length += LAYOUT_FEATURE_SIZE + getLookupSize(lookup);
+  }
+  return length;
 }
 
 function getSubstitutionCodePoints(text) {
@@ -404,9 +494,9 @@ function addLigature(metrics, text, width) {
     return null;
   }
   const length =
-    (substitutions?.length ?? LAYOUT_HEADER_SIZE) +
+    (substitutions?.length ?? metrics.joining?.length ?? LAYOUT_HEADER_SIZE) +
     LAYOUT_FEATURE_SIZE +
-    getSubstitutionLookupSize(codePoints.length);
+    getLookupSize([{ input: codePoints }]);
   if (length > 0xffff) {
     return null;
   }
@@ -451,58 +541,110 @@ function createLayoutTable(tags, length) {
     table.setInt16(i);
   }
 
+  // The features are sorted by tag, the lookups keeping the given order.
+  const lookups = tags
+    .keys()
+    .toArray()
+    .sort((a, b) => (tags[a] < tags[b] ? -1 : 1));
   table.setInt16(count);
   let featureOffset = 2 + 6 * count;
-  for (const tag of tags) {
-    table.setArray(stringToBytes(tag));
+  for (const lookup of lookups) {
+    table.setArray(stringToBytes(tags[lookup]));
     table.setInt16(featureOffset);
     featureOffset += 6;
   }
-  for (let i = 0; i < count; i++) {
+  for (const lookup of lookups) {
     table.setInt16(0); // FeatureParams
     table.setInt16(1); // Lookup count
-    table.setInt16(i);
+    table.setInt16(lookup);
   }
   table.setInt16(count); // LookupList count
   return table;
 }
 
-function createLigatureSubstitution(
-  { rules, length },
-  firstGlyphId,
-  charCodeToGlyphId
-) {
-  const tags = Array.from(rules.values(), rule => rule.feature);
-  const gsub = createLayoutTable(tags, length);
-  let offset = 2 + 2 * rules.size;
-  for (const { codePoints } of rules.values()) {
-    gsub.setInt16(offset);
-    offset += getSubstitutionLookupSize(codePoints.length);
+function writeLookupHeader(table, type, flags = 0) {
+  table.setInt16(type);
+  table.setInt16(flags);
+  table.setInt16(1); // Subtable count
+  table.setInt16(8); // Subtable offset
+}
+
+function writeCoverage(table, glyphIds) {
+  table.setInt16(1); // Coverage format
+  table.setInt16(glyphIds.length);
+  for (const glyphId of glyphIds) {
+    table.setInt16(glyphId);
   }
-  let glyphId = firstGlyphId;
-  for (const { codePoints } of rules.values()) {
-    const single = codePoints.length === 1;
-    gsub.setInt16(single ? 1 : 4); // Single or ligature substitution
-    gsub.setInt16(0); // Lookup flags
-    gsub.setInt16(1); // Subtable count
-    gsub.setInt16(8); // Subtable offset
-    gsub.setInt16(single ? 2 : 1); // Substitution format
-    gsub.setInt16(8); // Coverage offset
-    gsub.setInt16(1); // Glyph or ligature set count
-    gsub.setInt16(single ? glyphId : 14); // Substitute or ligature set offset
-    gsub.setInt16(1); // Coverage format
-    gsub.setInt16(1); // Coverage glyph count
-    gsub.setInt16(charCodeToGlyphId.get(codePoints[0]));
-    if (!single) {
-      gsub.setInt16(1); // Ligature count
-      gsub.setInt16(4); // Ligature offset
+}
+
+function writeSingleSubstitution(gsub, rules) {
+  const count = rules.length;
+  writeLookupHeader(gsub, 1);
+  gsub.setInt16(2); // Substitution format
+  gsub.setInt16(6 + 2 * count); // Coverage offset
+  gsub.setInt16(count);
+  for (const { glyphId } of rules) {
+    gsub.setInt16(glyphId);
+  }
+  writeCoverage(
+    gsub,
+    rules.map(({ input }) => input[0])
+  );
+}
+
+function writeLigatureSubstitution(gsub, rules) {
+  const sets = Map.groupBy(rules, ({ input }) => input[0]);
+  const count = sets.size;
+  writeLookupHeader(gsub, 4);
+  gsub.setInt16(1); // Substitution format
+  gsub.setInt16(6 + 2 * count); // Coverage offset
+  gsub.setInt16(count); // Ligature set count
+  let offset = 10 + 4 * count;
+  for (const set of sets.values()) {
+    gsub.setInt16(offset);
+    offset += 2;
+    for (const { input } of set) {
+      offset += getLigatureSize(input.length);
+    }
+  }
+  writeCoverage(gsub, sets.keys().toArray());
+  for (const set of sets.values()) {
+    gsub.setInt16(set.length); // Ligature count
+    let ligatureOffset = 2 + 2 * set.length;
+    for (const { input } of set) {
+      gsub.setInt16(ligatureOffset);
+      ligatureOffset += getLigatureSize(input.length) - 2;
+    }
+    for (const { input, glyphId } of set) {
       gsub.setInt16(glyphId);
-      gsub.setInt16(codePoints.length);
-      for (let i = 1; i < codePoints.length; i++) {
-        gsub.setInt16(charCodeToGlyphId.get(codePoints[i]));
+      gsub.setInt16(input.length);
+      for (let i = 1; i < input.length; i++) {
+        gsub.setInt16(input[i]);
       }
     }
-    glyphId++;
+  }
+}
+
+function createSubstitutionTable(rules) {
+  const lookups = getLookups(rules);
+  const length = getSubstitutionLength(lookups);
+  if (length > 0xffff) {
+    return null;
+  }
+  const gsub = createLayoutTable(lookups.keys().toArray(), length);
+  let offset = 2 + 2 * lookups.size;
+  for (const lookup of lookups.values()) {
+    gsub.setInt16(offset);
+    offset += getLookupSize(lookup);
+  }
+  for (const lookup of lookups.values()) {
+    // The coverage glyphs are sorted.
+    lookup.sort((a, b) => a.input[0] - b.input[0]);
+    if (lookup[0].input.length === 1) {
+      writeSingleSubstitution(gsub, lookup);
+    } else {
+      writeLigatureSubstitution(gsub, lookup);
+    }
   }
   return gsub.data;
 }
@@ -526,10 +668,7 @@ function createKerningPositioning(pairs) {
       pairPosLength
   );
   gpos.setInt16(4); // Lookup offset
-  gpos.setInt16(2); // Pair adjustment
-  gpos.setInt16(0x0008); // Ignore marks.
-  gpos.setInt16(1); // Subtable count
-  gpos.setInt16(lookupHeaderLength);
+  writeLookupHeader(gpos, 2, 0x0008); // Pair adjustment, ignoring marks.
   const pairPos = gpos.length;
   gpos.skip(pairPosLength);
   const data = gpos.data;
@@ -616,6 +755,7 @@ function addKerningTable(builder, codePointPairs, charCodeToGlyphId) {
  * @param {number} [advanceScale] - PDF advance per unit of encoded advance.
  * @param {Map<number, number>} [kerning] - Advances by Unicode pair key.
  * @param {object} [substitutions] - Span-local substitutions.
+ * @param {object} [joining] - Contextual form substitutions.
  * @returns {Uint8Array|null} The font, or null if the advances don't fit.
  */
 function buildTextLayerFont(
@@ -624,10 +764,16 @@ function buildTextLayerFont(
   drawBoxes = false,
   advanceScale = 1,
   kerning,
-  substitutions
+  substitutions,
+  joining
 ) {
   const ligatures = substitutions?.rules;
   const distinct = new Set();
+  for (const { input } of joining?.rules ?? []) {
+    for (const key of input) {
+      distinct.add(parseFormKey(key)[0]);
+    }
+  }
   if (ligatures) {
     for (const { codePoints } of ligatures.values()) {
       for (const codePoint of codePoints) {
@@ -680,15 +826,34 @@ function buildTextLayerFont(
     firstChar = Math.min(firstChar, char);
     lastChar = Math.max(lastChar, char);
   }
-  const firstLigatureGlyphId = hmtxAdvances.length;
+  const rules = [];
   let maxContext = 1;
-  if (ligatures) {
-    for (const { units, codePoints } of ligatures.values()) {
-      hmtxAdvances.push(units);
-      advanceSum += units;
-      advanceMax = Math.max(advanceMax, units);
-      maxContext = Math.max(maxContext, codePoints.length);
+  function addRule(feature, input, units) {
+    advanceSum += units;
+    advanceMax = Math.max(advanceMax, units);
+    maxContext = Math.max(maxContext, input.length);
+    const glyphId = hmtxAdvances.push(units) - 1;
+    rules.push({ feature, input, glyphId });
+    return glyphId;
+  }
+  if (joining) {
+    // The lam-alef ligatures take the form glyphs as input.
+    const formGlyphIds = new Map();
+    const getGlyphId = key =>
+      formGlyphIds.get(key) ?? charCodeToGlyphId.get(parseFormKey(key)[0]);
+    for (const { feature, input, units } of joining.rules) {
+      const glyphId = addRule(feature, input.map(getGlyphId), units);
+      if (input.length === 1) {
+        formGlyphIds.set(input[0], glyphId);
+      }
     }
+  }
+  for (const { feature, units, codePoints } of ligatures?.values() ?? []) {
+    addRule(
+      feature,
+      codePoints.map(cp => charCodeToGlyphId.get(cp)),
+      units
+    );
   }
   const numGlyphs = hmtxAdvances.length;
   if (numGlyphs > 0xffff) {
@@ -784,15 +949,12 @@ function buildTextLayerFont(
   if (pairs.length) {
     addKerningTable(builder, pairs, charCodeToGlyphId);
   }
-  if (ligatures?.size) {
-    builder.addTable(
-      "GSUB",
-      createLigatureSubstitution(
-        substitutions,
-        firstLigatureGlyphId,
-        charCodeToGlyphId
-      )
-    );
+  if (rules.length) {
+    const gsub = createSubstitutionTable(rules);
+    if (!gsub) {
+      return null;
+    }
+    builder.addTable("GSUB", gsub);
   }
   return builder.toArray();
 }
@@ -826,6 +988,13 @@ class TextLayerFonts {
    */
   #getStats(font) {
     return this.#stats.getOrInsertComputed(font, createStats);
+  }
+
+  #getAdvanceCodePoints(text) {
+    return this.#advanceCodePoints.getOrInsertComputed(
+      text,
+      getAdvanceCodePoints
+    );
   }
 
   /**
@@ -871,6 +1040,49 @@ class TextLayerFonts {
 
   /**
    * @param {Font} font
+   * @param {Array<object|string>} glyphs - The glyphs, and the spaces between
+   *   them, in logical order.
+   */
+  addJoiningForms(font, glyphs) {
+    const codePoints = [],
+      starts = [];
+    for (const glyph of glyphs) {
+      starts.push(codePoints.length);
+      for (const char of glyph.unicode ?? glyph) {
+        codePoints.push(char.codePointAt(0));
+      }
+    }
+    const forms = getJoiningForms(codePoints);
+    // Advance counts by form key of the letters, and of the lam-alefs by the
+    // form key of their alef with the lam form.
+    const joining = (this.#getStats(font).joining ??= {
+      forms: new Map(),
+      lamAlefs: new Map(),
+    });
+    for (let i = 0, ii = glyphs.length; i < ii; i++) {
+      const start = starts[i];
+      const form = forms[start];
+      if (!form) {
+        continue;
+      }
+      const { unicode, advance } = glyphs[i];
+      if (LAM_ALEFS.has(unicode)) {
+        addCount(
+          joining.lamAlefs,
+          getFormKey(codePoints[start + 1], form),
+          advance
+        );
+      } else if (
+        unicode.length === 1 ||
+        this.#getAdvanceCodePoints(unicode).length === 1
+      ) {
+        addCount(joining.forms, getFormKey(codePoints[start], form), advance);
+      }
+    }
+  }
+
+  /**
+   * @param {Font} font
    * @param {number} gap - The gap replaced by a space, in 1/1000 em.
    */
   addSpaceGap(font, gap) {
@@ -880,14 +1092,8 @@ class TextLayerFonts {
   }
 
   addKerning(font, leftText, rightText, advance) {
-    const codePoints = this.#advanceCodePoints;
-    const left = codePoints
-      .getOrInsertComputed(leftText, getAdvanceCodePoints)
-      .at(-1);
-    const right = codePoints.getOrInsertComputed(
-      rightText,
-      getAdvanceCodePoints
-    )[0];
+    const left = this.#getAdvanceCodePoints(leftText).at(-1);
+    const right = this.#getAdvanceCodePoints(rightText)[0];
     if (left !== undefined && right !== undefined) {
       addKerningSample(
         this.#getStats(font).kerning,
@@ -914,14 +1120,20 @@ class TextLayerFonts {
       return null;
     }
     const advances = getAdvances(stats);
+    const forms = stats.joining && getMostFrequentValues(stats.joining.forms);
+    const lamAlefs =
+      stats.joining && getMostFrequentValues(stats.joining.lamAlefs);
+    const advanceMaps = forms ? [advances, forms, lamAlefs] : [advances];
     // Use the smallest power of two that fits every advance in hmtx.
     let advanceScale = 1;
-    for (const advance of advances.values()) {
-      if (!Number.isFinite(advance) || advance < 0) {
-        return null;
-      }
-      while (advance > MAX_ADVANCE * advanceScale) {
-        advanceScale *= 2;
+    for (const widths of advanceMaps) {
+      for (const advance of widths.values()) {
+        if (!Number.isFinite(advance) || advance < 0) {
+          return null;
+        }
+        while (advance > MAX_ADVANCE * advanceScale) {
+          advanceScale *= 2;
+        }
       }
     }
     // A default space must occupy at least one encoded unit.
@@ -929,23 +1141,36 @@ class TextLayerFonts {
       0x20,
       Math.max(DEFAULT_SPACE_ADVANCE, (advanceScale * 1000) / UNITS_PER_EM)
     );
-    const kerning = selectKerningPairs(stats.kerning);
     // Keep the fitter in PDF units, using the same advances as the font.
-    for (const [key, value] of advances) {
-      const advance = quantizeAdvance(value, advanceScale);
-      if (advance === 0 && value > 0) {
-        return null;
+    for (const widths of advanceMaps) {
+      for (const [key, value] of widths) {
+        const advance = quantizeAdvance(value, advanceScale);
+        if (advance === 0 && value > 0) {
+          return null;
+        }
+        widths.set(key, advance);
       }
-      advances.set(key, advance);
     }
+    const joining =
+      forms && getJoiningSubstitutions(forms, lamAlefs, advances, advanceScale);
+    const kerning = selectKerningPairs(stats.kerning);
     for (const [key, value] of kerning) {
-      kerning.set(key, quantizeAdvance(value, advanceScale));
+      // The pairs use the nominal glyphs, which the forms replace.
+      if (
+        joining?.codePoints.has(Math.floor(key / KERNING_KEY_FACTOR)) ||
+        joining?.codePoints.has(key % KERNING_KEY_FACTOR)
+      ) {
+        kerning.delete(key);
+      } else {
+        kerning.set(key, quantizeAdvance(value, advanceScale));
+      }
     }
     return {
       advances,
       kerning,
       advanceScale,
       spaceAdvance: advances.get(0x20),
+      joining,
       substitutions: null,
     };
   }
@@ -963,14 +1188,15 @@ class TextLayerFonts {
     const ascent = font.vertical
       ? 0.5
       : getAscentRatio(font, this.#heightScaled.has(font));
-    const { advances, kerning, advanceScale, substitutions } = metrics;
+    const { advances, kerning, advanceScale, substitutions, joining } = metrics;
     const data = buildTextLayerFont(
       advances,
       ascent,
       this.#drawBoxes,
       advanceScale,
       kerning,
-      substitutions
+      substitutions,
+      joining
     );
     if (!data) {
       return null;
