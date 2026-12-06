@@ -3158,8 +3158,8 @@ class PartialEvaluator {
         "\xBA\xDA\xCC\xE5", // SimHei
         "\xBF\xAC\xCC\xE5", // SimKai
         "\xB7\xC2\xCB\xCE", // SimFang
-        "\xBF\xAC\xCC\xE5_GB2312", // SimKai
-        "\xB7\xC2\xCB\xCE_GB2312", // SimFang
+        "\xBF\xAC\xCC\xE5-GB2312", // SimKai
+        "\xB7\xC2\xCB\xCE-GB2312", // SimFang
         "\xC1\xA5\xCA\xE9", // SimLi
         "\xD0\xC2\xCB\xCE", // SimSun
         "\xB7\xC2\xCB\xCE\xCC\xE5", // SimFang variant
@@ -3168,7 +3168,7 @@ class PartialEvaluator {
 
       // Check for common Chinese font names and their GBK-encoded equivalents
       // (which may appear as Latin-1 when incorrectly decoded).
-      if (chineseFontNames.includes(properties.name)) {
+      if (chineseFontNames.includes(normalizeFontName(properties.name))) {
         baseEncodingName = null;
         properties.composite = true;
         properties.cidEncoding = "GBK-EUC-H";
