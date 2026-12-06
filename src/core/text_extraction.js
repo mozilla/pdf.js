@@ -98,6 +98,11 @@ function getSpaceThreshold(spaceWidth, leftAdvance, rightAdvance) {
   );
 }
 
+// A TJ can cancel a negative Tc, so the glyphs still touch.
+function isVisibleSpace(gap, charSpacing) {
+  return charSpacing >= 0 || gap > MIN_SPACE_THRESHOLD;
+}
+
 function hasSameAxes(left, right) {
   return (
     left[0] === right[0] &&
@@ -451,8 +456,9 @@ class TextRuns {
           !backwards &&
           a * pa + b * pb > 0 &&
           ((this.#space && gap > MIN_SPACE_GAP) ||
-            gap - base.charSpacing >
-              getSpaceThreshold(prevSpaceWidth, base.advance, advance))
+            (gap - base.charSpacing >
+              getSpaceThreshold(prevSpaceWidth, base.advance, advance) &&
+              isVisibleSpace(gap, base.charSpacing)))
         ) {
           leadingSpace = makeSpaceItem(
             prevTransform,
@@ -670,7 +676,8 @@ function inferSpaces({ glyphs, spaceWidth }, fonts, font, unmirrored) {
       // gap already encoded by the author.
       right.space = right.space
         ? gap > MIN_SPACE_GAP
-        : adjustedGap > (pairTracking > 0 ? 0.8 : 1) * threshold;
+        : adjustedGap > (pairTracking > 0 ? 0.8 : 1) * threshold &&
+          isVisibleSpace(gap, left.charSpacing);
       if (!fonts) {
         continue;
       }

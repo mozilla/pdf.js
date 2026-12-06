@@ -14,12 +14,12 @@
  */
 
 import { CFFCompiler, CFFParser } from "../../src/core/cff_parser.js";
+import { CMap, CMapFactory, IdentityCMap } from "../../src/core/cmap.js";
 import {
   CMAP_URL,
   DefaultBinaryDataFactory,
   fetchBuiltInCMapHelper,
 } from "./test_utils.js";
-import { CMapFactory, IdentityCMap } from "../../src/core/cmap.js";
 import {
   getTrickyFontName,
   getTrickyFontNameFromTables,
@@ -77,6 +77,39 @@ describe("Font", () => {
         },
         [jasmine.any(ArrayBuffer)]
       );
+    });
+  });
+
+  describe("spaceWidth", () => {
+    function createFont(space, widths, cMap = null) {
+      const toUnicode = new CharCodeMap();
+      toUnicode.set(6, space);
+      return new Font(
+        "Helvetica",
+        null,
+        {
+          type: cMap ? "CIDFontType2" : "Type1",
+          composite: !!cMap,
+          cMap,
+          toUnicode: new ToUnicodeMap(toUnicode),
+          differences: new Map(),
+          defaultEncoding: [],
+          widths,
+          defaultWidth: 1000,
+        },
+        {}
+      );
+    }
+
+    it("uses a numeric space entry in ToUnicode", () => {
+      expect(createFont(0x20, { 6: 278 }).spaceWidth).toBe(278);
+    });
+
+    it("uses the CID of a space found in ToUnicode", () => {
+      const cMap = new CMap();
+      cMap.mapOne(6, 106);
+      const font = createFont(" ", { 6: 100, 106: 278 }, cMap);
+      expect(font.spaceWidth).toBe(278);
     });
   });
 

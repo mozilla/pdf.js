@@ -3707,41 +3707,45 @@ class Font {
   }
 
   get spaceWidth() {
-    // trying to estimate space character width
-    const possibleSpaceReplacements = ["space", "minus", "one", "i", "I"];
+    const { widths, toUnicode } = this;
     let width;
-    for (const glyphName of possibleSpaceReplacements) {
-      // if possible, getting width by glyph name
-      if (glyphName in this.widths) {
-        width = this.widths[glyphName];
+    for (const glyphName of ["space", "minus", "one", "i", "I"]) {
+      if (glyphName in widths) {
+        width = widths[glyphName];
         break;
       }
-      const glyphsUnicodeMap = getGlyphsUnicode();
-      const glyphUnicode = glyphsUnicodeMap[glyphName];
-      // finding the charcode via unicodeToCID map
-      let charcode = 0;
-      if (this.composite && this.cMap.contains(glyphUnicode)) {
-        charcode = this.cMap.lookup(glyphUnicode);
 
-        if (typeof charcode === "string") {
-          charcode = convertCidString(glyphUnicode, charcode);
+      const unicode = getGlyphsUnicode()[glyphName];
+      const cid = this.#lookupCid(unicode);
+      width = widths[cid ?? unicode];
+      let charCode = -1;
+      if (cid === undefined) {
+        if (glyphName === "space" && toUnicode instanceof ToUnicodeMap) {
+          // Check the conventional code before scanning the map in reverse.
+          const mapped = toUnicode.get(unicode);
+          if (!width || (mapped !== " " && mapped !== unicode)) {
+            charCode = toUnicode.charCodeOf(" ");
+            if (charCode === -1) {
+              charCode = toUnicode.charCodeOf(unicode);
+            }
+          }
+        } else {
+          charCode = toUnicode?.charCodeOf(unicode) ?? -1;
         }
       }
-      // ... via toUnicode map
-      if (!charcode && this.toUnicode) {
-        charcode = this.toUnicode.charCodeOf(glyphUnicode);
+      if (charCode >= 0) {
+        width = widths[this.#lookupCid(charCode) ?? charCode] || width;
       }
-      // setting it to unicode if negative or undefined
-      if (charcode <= 0) {
-        charcode = glyphUnicode;
-      }
-      // trying to get width via charcode
-      width = this.widths[charcode];
       if (width) {
-        break; // the non-zero width found
+        break;
       }
     }
     return shadow(this, "spaceWidth", width || this.defaultWidth);
+  }
+
+  #lookupCid(charCode) {
+    const cid = this.cMap?.lookup(charCode);
+    return typeof cid === "string" ? convertCidString(charCode, cid) : cid;
   }
 
   /**
@@ -3756,14 +3760,7 @@ class Font {
     }
     let fontCharCode, width, operatorListId;
 
-    let widthCode = charcode;
-    if (this.cMap?.contains(charcode)) {
-      widthCode = this.cMap.lookup(charcode);
-
-      if (typeof widthCode === "string") {
-        widthCode = convertCidString(charcode, widthCode);
-      }
-    }
+    const widthCode = this.#lookupCid(charcode) ?? charcode;
     width = this.widths[widthCode];
     if (typeof width !== "number") {
       width = this.defaultWidth;
