@@ -3315,14 +3315,21 @@ class TextWidgetAnnotation extends WidgetAnnotation {
     // content we get is more or less (modulo whitespaces) the same as the
     // field value we just ignore it.
     const allText = text.join("\n");
-    if (allText === this.data.fieldValue) {
+    const { fieldValue } = this.data;
+    if (allText === fieldValue) {
       return;
     }
-    const regex = allText.replaceAll(/([.*+?^${}()|[\]\\])|(\s+)/g, (_m, p1) =>
-      p1 ? `\\${p1}` : "\\s+"
-    );
-    if (new RegExp(`^\\s*${regex}\\s*$`).test(this.data.fieldValue)) {
-      this.data.textContent = this.data.fieldValue.split("\n");
+    const normalizedText = allText.replaceAll(/\s+/g, " ");
+    let normalizedValue = fieldValue.replaceAll(/\s+/g, " ");
+    // Whitespace at either edge of the appearance must also be in the value.
+    if (!normalizedText.startsWith(" ")) {
+      normalizedValue = normalizedValue.trimStart();
+    }
+    if (!normalizedText.endsWith(" ")) {
+      normalizedValue = normalizedValue.trimEnd();
+    }
+    if (normalizedText === normalizedValue) {
+      this.data.textContent = fieldValue.split("\n");
     }
   }
 
