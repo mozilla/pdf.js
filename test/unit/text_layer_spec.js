@@ -803,15 +803,15 @@ describe("textLayer", function () {
       expect(getTextRect(textDivs[index + 1]).left - origin).toBeCloseTo(78, 0);
     });
 
-    it("measures vertical spans without fitted spacing or a known advance", async function () {
+    it("measures vertical spans containing emoji on canvas", async function () {
       const measureText = spyOn(
         CanvasRenderingContext2D.prototype,
         "measureText"
       ).and.callThrough();
       await renderTextLayer(
-        "BT /F1 20 Tf 50 Tz 40 180 Td <304226053046> Tj ET"
+        "BT /F1 20 Tf 50 Tz 40 180 Td <304226153046> Tj ET"
       );
-      expect(measureText).toHaveBeenCalledOnceWith("あ★う");
+      expect(measureText).toHaveBeenCalledOnceWith("あ☕う");
       const origin = container.getBoundingClientRect().top;
       for (const [i, rect] of getGlyphRects(textLayer.textDivs[0]).entries()) {
         expect(rect.top - origin).toBeCloseTo(20 + i * 18, 0);

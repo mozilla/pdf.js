@@ -1,0 +1,51 @@
+%PDF-1.7
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /BaseEncoding /WinAnsiEncoding /Differences [128 /quoteleft /colon /x /y /z /f] >> /ToUnicode 7 0 R >>
+endobj
+6 0 obj
+<< /Length 622 >>
+stream
+BT 40 760 Td 30 TL
+/F1 14 Tf 1.2 Tc (Water boils at 100 \260C and freezes at 0 \260C.) Tj T*
+/F1 14 Tf 0 Tc [(Copyright) -220 (\251) -220 (2026) -550 (Example\256) -220 (Brand\231) -220 (inside.)] TJ T*
+/F1 14 Tf 1 Tc (Area 5 m\262, volume 2 m\263, add \275 or \274 cup.) Tj T*
+/F1 14 Tf 0 Tc [(Note\271) -220 (and) -220 (note\262) -550 (with) -220 (\276) -220 (of) -220 (it.)] TJ T*
+/F2 14 Tf 1.2 Tc (Hawai\200i and ka\201 have a long vowel.) Tj T*
+/F2 14 Tf 1 Tc (where \205\(\202\) = \202 + \203 for all \204 here.) Tj T*
+/F2 14 Tf 0 Tc [(let) -220 (\202) -220 (=) -550 (\203) -220 (+) -220 (\204) -220 (now.)] TJ T*
+ET
+endstream
+endobj
+7 0 obj
+<< /Length 307 >>
+stream
+/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Symbols def 1 begincodespacerange <00> <FF> endcodespacerange 6 beginbfchar <80> <02BB> <81> <02D0> <82> <D835DC65> <83> <D835DC66> <84> <D835DC67> <85> <D835DC53> endbfchar endcmap CMapName currentdict /CMap defineresource pop end end
+endstream
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000251 00000 n 
+0000000348 00000 n 
+0000000531 00000 n 
+0000001204 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+1562
+%%EOF
