@@ -9582,7 +9582,7 @@ have written that much by now. So, here’s to squashing bugs.`);
     }
 
     async function checkGBKFallback(withDescriptor) {
-      const fontName = "/#B7#C2#CB#CE";
+      const fontName = "/#B7#C2#CB#CE_GB2312";
       const descriptor = withDescriptor
         ? ` /FontDescriptor << /Type /FontDescriptor /FontName ${fontName}` +
           " /Flags 32 /FontBBox [0 -200 1000 800] >>"
@@ -9614,7 +9614,7 @@ have written that much by now. So, here’s to squashing bugs.`);
       await checkGBKFallback(true);
     });
 
-    it("preserves simple font widths with the GBK fallback without a descriptor", async function () {
+    it("uses the GBK fallback for normalized font names without a descriptor", async function () {
       await checkGBKFallback(false);
     });
 
