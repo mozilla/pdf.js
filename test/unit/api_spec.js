@@ -5432,6 +5432,26 @@ page 1 / 3`);
         });
       }
 
+      async function expectTextWithAndWithoutMarkedContent(
+        pdfPage,
+        expectedText,
+        expectedItems
+      ) {
+        const { items } = await pdfPage.getTextContent({
+          enableMarkedContent: false,
+        });
+        expect(mergeText(items)).toBe(expectedText);
+        await checkTextItems(pdfPage, markedItems => {
+          if (expectedItems) {
+            expect(markedItems.map(({ type, str }) => type ?? str)).toEqual(
+              expectedItems
+            );
+          } else {
+            expect(mergeText(markedItems)).toBe(expectedText);
+          }
+        });
+      }
+
       it("streams page and form text together in order", async function () {
         const pdfPage = await loadPage({
           data: buildSinglePagePdf(
@@ -5498,17 +5518,24 @@ page 1 / 3`);
         );
       });
 
-      function fontOptions(glyphs) {
-        const firstChar = 128;
-        const names = glyphs.map(glyph => glyph[0]);
-        const widths = glyphs.map(glyph => glyph[1]);
+      function fontOptions(glyphs, asciiWidth) {
+        const firstDifference = 128;
+        const firstChar = asciiWidth === undefined ? firstDifference : 32;
+        const widths = Array(firstDifference - firstChar)
+          .fill(asciiWidth)
+          .concat(glyphs.map(([, width]) => width));
+        const differences = glyphs.map(([name]) => `/${name}`).join(" ");
         return {
           fontEntries:
-            `/FirstChar ${firstChar} /LastChar ${firstChar + names.length - 1} ` +
+            `/FirstChar ${firstChar} /LastChar ${firstChar + widths.length - 1} ` +
             `/Widths [${widths.join(" ")}] /Encoding << /BaseEncoding /WinAnsiEncoding ` +
-            `/Differences [${firstChar} /${names.join(" /")}] >>`,
+            `/Differences [${firstDifference} ${differences}] >>`,
         };
       }
+      const hebrewGlyphs = ["uni05D0", "uni05D1", "uni05D2", "uni05D3"].map(
+        name => [name, 500]
+      );
+      const hebrewFont = fontOptions(hebrewGlyphs, 500);
 
       function expectSpaceWidths(item, styles, widths) {
         const { data, advanceScale } = styles[item.fontName].textLayerFont;
@@ -5972,6 +5999,17 @@ page 1 / 3`);
         );
       });
 
+      it("extracts the same Arabic text drawn in reading and visual order", async function () {
+        // The second line draws the glyphs of the first one from left to right.
+        const pdfPage = await loadPage(
+          buildGetDocumentParams("arabic_rtl_logical_order.pdf")
+        );
+        const { items } = await pdfPage.getTextContent();
+        const line =
+          "ﺗﺴﺘﺨﺪﻡ ﻛﻠﻤﺔ ﺁﻟﻮ ﺃﻭ ﻫﻠﻮ ﻓﻲ ﻣﺨﺘﻠﻒ ﺍﻟﻠﻐﺎﺕ ﻛﺮﺩ ﻋﻠﻰ ﺍﻟﻬﺎﺗﻒ ﺃﻭ ﻛﻜﻠﻤﺔ ﺗﺮﺣﻴﺐ.";
+        expect(mergeText(items)).toBe(`${line}\n${line}`);
+      });
+
       it("groups Arabic glyphs drawn from right to left in reading order", async function () {
         const pdfPage = await loadTextPage(
           "BT /F1 20 Tf 100 150 Td [<80> 800 <81> 950 <8283>] TJ ET",
@@ -6124,20 +6162,18 @@ page 1 / 3`);
         // The accent is drawn where the next Hebrew letter starts.
         const line = "abcde\u0301\u05d1";
         await expectText(
-          "BT /F1 20 Tf 10 150 Td <80818283848586> Tj " +
-            "0 -30 Td <8081828384> Tj /Span BMC <8586> Tj EMC " +
-            "0 -30 Td 2 Tc <8081828384> Tj /Span BMC /G gs <8586> Tj EMC ET",
+          "BT /F1 20 Tf 10 150 Td (abcde\\200\\201) Tj " +
+            "0 -30 Td (abcde) Tj /Span BMC <8081> Tj EMC " +
+            "0 -30 Td 2 Tc (abcde) Tj /Span BMC /G gs <8081> Tj EMC ET",
           [line, line, line].join("\n"),
           {
-            ...fontOptions([
-              ["a", 500],
-              ["b", 500],
-              ["c", 500],
-              ["d", 500],
-              ["e", 500],
-              ["uni0301", 0],
-              ["uni05D1", 500],
-            ]),
+            ...fontOptions(
+              [
+                ["uni0301", 0],
+                ["uni05D1", 500],
+              ],
+              500
+            ),
             // Loading graphics state yields after the Latin run is collected.
             resources: "/ExtGState << /G << >> >>",
           }
@@ -6156,30 +6192,427 @@ page 1 / 3`);
         );
       });
 
-      it("keeps joining Arabic glyphs which overlap more than kerning in one run", async function () {
+      it("reorders nested marked content and keeps the RTL line ending", async function () {
+        // A raised footnote call between a period and a Hebrew word, all drawn
+        // from left to right.
         const pdfPage = await loadTextPage(
-          "BT /F1 20 Tf 10 150 Td <80> Tj 5 0 Td <81> Tj ET",
+          "BT /F1 20 Tf 10 150 Td (.) Tj " +
+            "/Span <</MCID 0>> BDC /Lbl BMC /F1 12 Tf 10 7 Td (1) Tj EMC EMC " +
+            "/F1 20 Tf 6 -7 Td <8180> Tj 0 -30 Td <82> Tj ET",
+          hebrewFont
+        );
+
+        await checkTextItems(pdfPage, items => {
+          expect(items.map(item => item.type ?? item.str)).toEqual([
+            "אב",
+            "beginMarkedContentProps",
+            "beginMarkedContent",
+            "1",
+            "endMarkedContent",
+            "endMarkedContent",
+            ".",
+            "ג",
+          ]);
+          expect(items.at(-2).hasEOL).toBeTrue();
+        });
+      });
+
+      it("keeps percentages after Arabic text together across font boundaries", async function () {
+        await expectText(
+          "BT /F1 20 Tf 10 150 Td <8180> Tj /F1 18 Tf 1 0 0 1 40 150 Tm (12.50) Tj " +
+            "/F1 16 Tf 1 0 0 1 85 150 Tm (%) Tj " +
+            "/F1 20 Tf 1 0 0 1 10 120 Tm <8180313225> Tj " +
+            "0 -30 Td <8180> Tj /F1 10 Tf 200 Tz (12%) Tj ET",
+          "12.50% اب\n12%اب\n12%اب",
+          fontOptions(
+            [
+              ["uni0627", 500],
+              ["uni0628", 500],
+            ],
+            500
+          )
+        );
+      });
+
+      it("keeps a percent sign with its number across a marked-content boundary", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td <8180> Tj /F1 18 Tf (12) Tj " +
+            "/Span BMC /F1 20 Tf (%) Tj /F1 18 Tf <8382> Tj EMC ET",
+          hebrewFont
+        );
+
+        await expectTextWithAndWithoutMarkedContent(pdfPage, "גד12%אב", [
+          "beginMarkedContent",
+          "גד",
+          "endMarkedContent",
+          "12",
+          "beginMarkedContent",
+          "%",
+          "endMarkedContent",
+          "אב",
+        ]);
+      });
+
+      it("keeps digits and Latin text together across font changes next to Hebrew", async function () {
+        await expectText(
+          "BT /F1 20 Tf 10 180 Td (1234\\201\\200) Tj " +
+            "0 -30 Td /F1 10 Tf 200 Tz (12) Tj " +
+            "/F1 20 Tf 100 Tz (34\\201\\200) Tj " +
+            "0 -30 Td (ABCD\\201\\200) Tj " +
+            "0 -30 Td /F1 10 Tf 200 Tz (AB) Tj " +
+            "/F1 20 Tf 100 Tz (CD\\201\\200) Tj " +
+            "0 -30 Td <848541428180> Tj " +
+            "0 -30 Td <84854142> Tj /F1 10 Tf 200 Tz <8180> Tj ET",
+          "אב1234\nאב1234\nABCDאב\nABCDאב\n١٢ABאב\n١٢ABאב",
+          fontOptions(
+            [...hebrewGlyphs, ["uni0661", 500], ["uni0662", 500]],
+            500
+          )
+        );
+      });
+
+      it("resolves numeric separators independently of font and marked-content boundaries", async function () {
+        // Keep the glyph origins fixed while moving the font boundary.
+        const numbers = [
+          "(12..34) Tj",
+          "(12.) Tj /F1 10 Tf 200 Tz (.) Tj /F1 20 Tf 100 Tz (34) Tj",
+          "(12) Tj /F1 10 Tf 200 Tz (..) Tj /F1 20 Tf 100 Tz (34) Tj",
+          "/Span BMC (12.) Tj EMC (.) Tj /Span BMC (34) Tj EMC",
+          "/Span BMC (1) Tj EMC /Span BMC (2..34) Tj EMC",
+          "(12) Tj /F1 10 Tf 200 Tz (.) Tj /F1 20 Tf 100 Tz (34) Tj",
+        ];
+        const content = numbers
+          .map((operators, i) => {
+            const y = 180 - i * 30;
+            return `BT /F1 20 Tf 10 ${y} Td ${operators} /F1 16 Tf 1 0 0 1 80 ${y} Tm <8180> Tj ET`;
+          })
+          .join(" ");
+        const pdfPage = await loadTextPage(content, hebrewFont);
+        await checkTextItems(pdfPage, items => {
+          expect(mergeText(items)).toBe("אב 34..12\n".repeat(5) + "אב 12.34");
+          // The first line splits one font run without moving its glyphs.
+          const fragments = items.filter(
+            item => item.transform?.[5] === 180 && /^[0-9.]+$/.test(item.str)
+          );
+          expect(
+            fragments.map(({ str, transform, width }) => [
+              str,
+              transform[4],
+              width,
+            ])
+          ).toEqual([
+            ["34", 50, 20],
+            ["..", 30, 20],
+            ["12", 10, 20],
+          ]);
+        });
+      });
+
+      it("reverses neutral glyphs at an odd line level across run boundaries", async function () {
+        await expectText(
+          "BT /F1 20 Tf 10 150 Td (!?\\201\\200) Tj " +
+            "0 -32 Td (!?) Tj /F1 16 Tf <8180> Tj " +
+            "0 -32 Td /F1 20 Tf /Span BMC (!?) Tj EMC <8180> Tj " +
+            "0 -32 Td (....\\200\\201) Tj " +
+            "0 -32 Td (....\\200) Tj /F1 10 Tf 200 Tz <81> Tj ET",
+          "אב?!\nאב?!\nאב?!\nבא....\nבא....",
+          hebrewFont
+        );
+      });
+
+      it("orders Hebrew dotted leaders independently of font changes", async function () {
+        await expectText(
+          "BT /F1 20 Tf 10 150 Td (....\\200....\\201) Tj " +
+            "0 -30 Td (....\\200) Tj /F1 10 Tf 200 Tz (....\\201) Tj ET",
+          "ב....א....\nב....א....",
+          hebrewFont
+        );
+      });
+
+      it("orders punctuation beside Latin and Hebrew independently of font changes", async function () {
+        // Keep each glyph at the same position while moving the font boundary.
+        await expectText(
+          "BT /F1 20 Tf 10 180 Td <81412183> Tj " +
+            "0 -30 Td <81> Tj /F1 10 Tf 200 Tz (A!) Tj /F1 20 Tf 100 Tz <83> Tj " +
+            "0 -30 Td <41218183> Tj " +
+            "0 -30 Td (A) Tj /F1 10 Tf 200 Tz <218183> Tj /F1 20 Tf 100 Tz " +
+            "0 -30 Td <81412883> Tj " +
+            "0 -30 Td <81> Tj /F1 10 Tf 200 Tz <4128> Tj /F1 20 Tf 100 Tz <83> Tj ET",
+          "ד!Aב\nד!Aב\nA!דב\nA!דב\nד)Aב\nד)Aב",
+          hebrewFont
+        );
+      });
+
+      it("mirrors the parentheses drawn in marked content within an RTL line", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /P BMC /F1 18 Tf 10 150 Td (\\() Tj EMC " +
+            "/F1 20 Tf 1 0 0 1 19 150 Tm <8180> Tj " +
+            "/P BMC /F1 18 Tf 1 0 0 1 39 150 Tm (\\)) Tj EMC ET",
+          hebrewFont
+        );
+
+        await checkTextItems(pdfPage, items => {
+          expect(items.map(({ type, str, dir }) => type ?? [str, dir])).toEqual(
+            [
+              "beginMarkedContent",
+              ["(", "rtl"],
+              "endMarkedContent",
+              ["אב", "rtl"],
+              "beginMarkedContent",
+              [")", "rtl"],
+              "endMarkedContent",
+            ]
+          );
+        });
+      });
+
+      it("mirrors the parentheses of an RTL line painted from right to left", async function () {
+        await expectText(
+          "BT /F1 18 Tf 39 150 Td (\\)) Tj " +
+            "/F1 20 Tf 1 0 0 1 19 150 Tm <8180> Tj " +
+            "/F1 18 Tf 1 0 0 1 10 150 Tm (\\() Tj ET",
+          "(אב)",
+          hebrewFont
+        );
+      });
+
+      it("orders the marked content of an RTL line with its own strong runs", async function () {
+        // The group starts and ends with Latin text, so it stays left to right
+        // even though the line reads it as RTL.
+        const pdfPage = await loadTextPage(
+          "BT /P BMC /F1 20 Tf 10 150 Td (A) Tj /F1 18 Tf 1 0 0 1 20 150 Tm <8180> Tj " +
+            "/F1 20 Tf 1 0 0 1 38 150 Tm (B) Tj EMC " +
+            "/F1 18 Tf 1 0 0 1 48 150 Tm (C) Tj ET",
+          hebrewFont
+        );
+
+        await checkTextItems(pdfPage, items => {
+          expect(items.map(({ type, str }) => type ?? str)).toEqual([
+            "beginMarkedContent",
+            "A",
+            "אב",
+            "B",
+            "endMarkedContent",
+            "C",
+          ]);
+        });
+      });
+
+      it("reorders marked groups with multiple runs painted right to left", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 10 Tf /P BMC 15 150 Td <82> Tj " +
+            "/F1 5 Tf 200 Tz 1 0 0 1 10 150 Tm <83> Tj EMC " +
+            "/P BMC /F1 10 Tf 100 Tz 1 0 0 1 25 150 Tm <80> Tj " +
+            "/F1 5 Tf 200 Tz 1 0 0 1 20 150 Tm <81> Tj EMC ET",
+          hebrewFont
+        );
+
+        await checkTextItems(pdfPage, items => {
+          expect(items.map(({ type, str }) => type ?? str)).toEqual([
+            "beginMarkedContent",
+            "א",
+            "ב",
+            "endMarkedContent",
+            "beginMarkedContent",
+            "ג",
+            "ד",
+            "endMarkedContent",
+          ]);
+        });
+      });
+
+      it("reorders marked RTL groups with a word gap inside a group", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 10 Tf /P <</MCID 0>> BDC 18 150 Td <82> Tj " +
+            "/F1 5 Tf 200 Tz 1 0 0 1 10 150 Tm <83> Tj EMC " +
+            "/P <</MCID 1>> BDC /F1 10 Tf 100 Tz 1 0 0 1 28 150 Tm <80> Tj " +
+            "/F1 5 Tf 200 Tz 1 0 0 1 23 150 Tm <81> Tj EMC ET",
+          hebrewFont
+        );
+
+        await checkTextItems(pdfPage, items => {
+          expect(mergeText(items)).toBe("אבג ד");
+          expect(items.filter(({ id }) => id).map(({ id }) => id)).toEqual([
+            jasmine.stringMatching(/_mc1$/),
+            jasmine.stringMatching(/_mc0$/),
+          ]);
+        });
+      });
+
+      it("orders marked punctuation painted right to left in its line context", async function () {
+        function punctuation(y) {
+          return (
+            `/Span BMC /F1 10 Tf 200 Tz 1 0 0 1 20 ${y} Tm (?) Tj ` +
+            `/F1 20 Tf 100 Tz 1 0 0 1 10 ${y} Tm (!) Tj EMC `
+          );
+        }
+        await expectText(
+          `BT /F1 20 Tf 30 150 Td <8180> Tj ${punctuation(150)}` +
+            `1 0 0 1 30 120 Tm (A) Tj ${punctuation(120)}ET`,
+          "אב?!\nA?!",
+          hebrewFont
+        );
+      });
+
+      it("orders mixed-direction marked groups in either painting direction", async function () {
+        const left =
+          "/P BMC /F1 20 Tf 50 Tz (A) Tj /F1 10 Tf 100 Tz <8180> Tj " +
+          "/F1 20 Tf 50 Tz (B) Tj EMC";
+        const right =
+          "/P BMC /F1 20 Tf 50 Tz (C) Tj /F1 10 Tf 100 Tz <8382> Tj " +
+          "/F1 20 Tf 50 Tz (D) Tj EMC";
+        const pdfPage = await loadTextPage(
+          `BT 10 150 Td ${left} ${right} ` +
+            `1 0 0 1 30 120 Tm ${right} 1 0 0 1 10 120 Tm ${left} ET`,
+          hebrewFont
+        );
+
+        await expectTextWithAndWithoutMarkedContent(
+          pdfPage,
+          "AאבBCגדD\nAאבBCגדD"
+        );
+      });
+
+      it("resolves punctuation next to a marked group with mixed directions", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td /Span BMC (A) Tj " +
+            "/F1 18 Tf <8180> Tj EMC /F1 20 Tf (!?) Tj /F1 18 Tf <8382> Tj ET",
+          hebrewFont
+        );
+
+        await expectTextWithAndWithoutMarkedContent(pdfPage, "Aגד?!אב", [
+          "beginMarkedContent",
+          "A",
+          "endMarkedContent",
+          "גד",
+          "?!",
+          "beginMarkedContent",
+          "אב",
+          "endMarkedContent",
+        ]);
+      });
+
+      it("adds the mirrored parenthesis of another run to the generated font", async function () {
+        // The first line is fitted with the same font before the second one.
+        // Only an opening parenthesis is drawn, on the left of the Hebrew word.
+        const pdfPage = await loadTextPage(
+          "BT /F1 18 Tf 10 180 Td (A) Tj 1 0 0 1 10 150 Tm (\\() Tj " +
+            "/F1 20 Tf 1 0 0 1 19 150 Tm <8180> Tj ET",
+          hebrewFont
+        );
+
+        const { items, styles } =
+          await pdfPage.getTextContent(textLayerOptions);
+        expect(items.map(({ str, dir }) => [str, dir])).toEqual([
+          ["A", "ltr"],
+          ["אב", "rtl"],
+          [")", "rtl"],
+        ]);
+        const font = new FontTestData(
+          styles[items[2].fontName].textLayerFont.data
+        );
+        expect(font.getAdvance(0x29)).toBeCloseTo(500, 0);
+      });
+
+      it("orders overlapping Arabic glyphs with and without a font size change", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td <80> Tj 5 0 Td <81> Tj " +
+            "1 0 0 1 10 120 Tm <80> Tj /F1 10 Tf 200 Tz 5 0 Td <81> Tj ET",
           fontOptions([
             ["uni0643", 500],
             ["uni0631", 500],
           ])
         );
 
+        await checkTextItems(pdfPage, items => {
+          expect(mergeText(items)).toBe("رك\nرك");
+          // Both pairs overlap by 250 units. The first pair shares a run.
+          expect(items[0].str).toBe("رك");
+          expect(items[0].dir).toBe("rtl");
+        });
+      });
+
+      it("separates a number from the RTL words drawn on its right and left", async function () {
+        await expectText(
+          "BT /F1 20 Tf 100 150 Td [<80> 1000 <81>] TJ -40 0 Td (12) Tj " +
+            "-40 0 Td [<82> 1000 <83>] TJ ET",
+          "אב 12 גד",
+          hebrewFont
+        );
+      });
+
+      it("measures the gap of an RTL word drawn on the left of the previous one from both runs", async function () {
+        // Each word is drawn from left to right, the second one on the left.
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 1 0 0 1 100 150 Tm <8081> Tj " +
+            "1 0 0 1 70 150 Tm <8283> Tj ET",
+          hebrewFont
+        );
+
         const { items } = await pdfPage.getTextContent();
-        // The second glyph overlaps the first one by 250 units.
-        expect(items.map(({ str, dir }) => [str, dir])).toEqual([
-          ["رك", "rtl"],
-        ]);
+        expect(items.map(({ str }) => str)).toEqual(["בא", " ", "דג"]);
+        const [, space] = items;
+        expect(space.transform[4]).toBeCloseTo(90, 6);
+        expect(space.width).toBeCloseTo(10, 6);
+      });
+
+      it("measures the gap on the left of an RTL line from the nearest run", async function () {
+        // The number is drawn after the whole line, on the left of its first
+        // run, which isn't the last one.
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 1 0 0 1 100 150 Tm <8081> Tj " +
+            "/F1 18 Tf 1 0 0 1 125 150 Tm <8283> Tj " +
+            "/F1 20 Tf 1 0 0 1 70 150 Tm (12) Tj ET",
+          hebrewFont
+        );
+
+        const { items } = await pdfPage.getTextContent();
+        expect(mergeText(items)).toBe("דג בא 12");
+        const space = items.at(-2);
+        expect(space.str).toBe(" ");
+        expect(space.transform[4]).toBeCloseTo(90, 6);
+        expect(space.width).toBeCloseTo(10, 6);
+      });
+
+      it("doesn't take the tracking of a larger number on the left of an RTL word for a space", async function () {
+        // The 4 pt character spacing of the 20 pt number fills the gap.
+        await expectText(
+          "BT /F1 10 Tf 100 150 Td <8180> Tj " +
+            "/F1 20 Tf 4 Tc 1 0 0 1 86 150 Tm (1) Tj " +
+            "/F1 10 Tf 0 Tc 1 0 0 1 100 120 Tm <8180> Tj " +
+            "/F1 20 Tf 1 0 0 1 86 120 Tm (1) Tj ET",
+          "אב1\nאב 1",
+          hebrewFont
+        );
+      });
+
+      it("doesn't add a space between the end of an RTL line and its start drawn after it", async function () {
+        await expectText(
+          "BT /F1 20 Tf 1 0 0 1 130 150 Tm <80> Tj " +
+            "1 0 0 1 10 150 Tm <81> Tj 1 0 0 1 120 150 Tm <82> Tj ET",
+          "אג ב",
+          hebrewFont
+        );
+      });
+
+      it("adds a space before the text on the left of an RTL word only for a gap or a space glyph", async function () {
+        // The 1 pt gaps are too narrow for a space. The Latin runs follow
+        // their drawing order.
+        await expectText(
+          "BT /F1 20 Tf 100 150 Td [<80> 1000 <81> ( )] TJ " +
+            "1 0 0 1 69 150 Tm (12) Tj " +
+            "1 0 0 1 100 120 Tm [<80> 1000 <81>] TJ 1 0 0 1 69 120 Tm (12) Tj " +
+            "1 0 0 1 100 90 Tm (AB) Tj 1 0 0 1 60 90 Tm (CD) Tj ET",
+          "אב 12\nאב12\nABCD",
+          hebrewFont
+        );
       });
 
       it("kerns RTL glyphs in visual order and exposes text in logical order", async function () {
         const pdfPage = await loadTextPage(
           "BT /F1 20 Tf 10 150 Td [(\\200) 100 (\\201\\200)] TJ " +
             "0 -40 Td [(\\200) 100 (\\201)] TJ ET",
-          fontOptions([
-            ["afii57664", 500],
-            ["afii57665", 500],
-          ])
+          hebrewFont
         );
 
         const { items, styles } =
@@ -6278,6 +6711,114 @@ page 1 / 3`);
         );
       });
 
+      it("attaches spaces in RTL reading order and keeps mixed-direction gaps separate", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td [<8081> -900 <8081>] TJ " +
+            "1 0 0 1 90 150 Tm /F1 18 Tf (-) Tj <8081> Tj " +
+            "1 0 0 1 135 150 Tm /F1 20 Tf (AB) Tj ET",
+          hebrewFont
+        );
+
+        const { items } = await pdfPage.getTextContent(textLayerOptions);
+        // Both the gap within the split run and the gap at the font change
+        // start at the right edge of a Hebrew span.
+        expect(
+          items
+            .filter(({ str }) => str.startsWith(" "))
+            .map(({ str, dir }) => [str, dir])
+        ).toEqual([
+          [" בא", "rtl"],
+          [" בא", "rtl"],
+          [" ", "ltr"],
+        ]);
+      });
+
+      async function expectMarkedRtlSpace(rightGlyphs, rightText) {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td /P << /MCID 0 >> BDC <8081> Tj EMC " +
+            `/P << /MCID 1 >> BDC [-250 <${rightGlyphs}>] TJ EMC ET`,
+          fontOptions([...hebrewGlyphs, ["one", 500]])
+        );
+        const { items } = await pdfPage.getTextContent(textLayerOptions);
+
+        // The marked content on the right is read first.
+        expect(items.map(item => item.str ?? item.type)).toEqual([
+          "beginMarkedContentProps",
+          rightText,
+          "endMarkedContent",
+          "beginMarkedContentProps",
+          " בא",
+          "endMarkedContent",
+        ]);
+        expect(items[1].transform[4]).toBeCloseTo(35, 6);
+        // The 5 pt gap at x = 30 extends the span on the left to the right.
+        const span = items[4];
+        expect(span.dir).toBe("rtl");
+        expect(span.transform[4]).toBeCloseTo(10, 6);
+        expect(span.width).toBeCloseTo(25, 6);
+      }
+
+      it("merges a space into the RTL span read after it across marked content", async function () {
+        await expectMarkedRtlSpace("8081", "בא");
+      });
+
+      it("merges a space into a span of the same direction across marked content", async function () {
+        await expectMarkedRtlSpace("84", "1");
+      });
+
+      it("prepends the gap at the right edge of an RTL table cell", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td [<8081> -250 <8081>] TJ " +
+            "/F1 18 Tf 1 0 0 1 130 150 Tm <80> Tj ET",
+          hebrewFont
+        );
+
+        const { items, styles } =
+          await pdfPage.getTextContent(textLayerOptions);
+        expect(items.map(item => item.str)).toEqual([" בא בא", "א"]);
+        const [cell, next] = items;
+        expectSpaceWidths(cell, styles, [3750, 250]);
+        expect(cell.transform[4]).toBe(10);
+        expect(cell.transform[4] + cell.width).toBeCloseTo(
+          next.transform[4],
+          6
+        );
+      });
+
+      it("reads a number and a space before the RTL heading on their left", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 1 Tc 10 150 Td <8081> Tj " +
+            "/F1 14 Tf 0 Tc 1 0 0 1 100 150 Tm (12) Tj ET",
+          fontOptions([
+            ["uniFB4B", 500],
+            ["uniFB2A", 500],
+          ])
+        );
+
+        const { items } = await pdfPage.getTextContent(
+          unnormalizedTextLayerOptions
+        );
+        expect(items.map(({ str, dir }) => [str, dir])).toEqual([
+          ["12", "ltr"],
+          [" \ufb2a\ufb4b", "rtl"],
+        ]);
+        const [, heading] = items;
+        expect(heading.letterSpacing).toBeCloseTo(0.05, 5);
+        expect(heading.transform[4] + heading.width).toBeCloseTo(100, 5);
+      });
+
+      it("orders RTL lines independently of font changes inside numbers and Latin text", async function () {
+        await expectText(
+          "BT /F1 12 Tf 10 150 Td <8081> Tj " +
+            "/F1 10 Tf [-250 (12)] TJ /F1 11 Tf (.) Tj /F1 10 Tf (50%) Tj " +
+            "0 -30 Td (12.50%) Tj /F1 12 Tf [-250 <8081>] TJ " +
+            "0 -30 Td <8081> Tj /F1 10 Tf [-250 (AB)] TJ " +
+            "/F1 11 Tf [-250 (CD)] TJ /F1 12 Tf [-250 <8283>] TJ ET",
+          "12.50% בא\nבא 12.50%\nדג AB CD בא",
+          hebrewFont
+        );
+      });
+
       it("fits a trailing space without changing existing word gaps", async function () {
         const pdfPage = await loadTextPage(
           "BT /F1 20 Tf 10 150 Td [(A) -900 (B)] TJ " +
@@ -6297,6 +6838,30 @@ page 1 / 3`);
         }
         expectGapAt(0, [900]);
         expectGapAt(2, [250, 900]);
+      });
+
+      it("keeps RTL runs in reading order across font size changes", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 10 Tf 10 150 Td [<80> -900 <81>] TJ " +
+            "/F1 14 Tf 1 0 0 1 35 151 Tm <8081> Tj " +
+            "/F1 12 Tf 1 0 0 1 55 150 Tm <8283> Tj " +
+            "1 0 0 1 55 120 Tm <8283> Tj " +
+            "/F1 14 Tf 1 0 0 1 41 120 Tm <8081> Tj ET",
+          hebrewFont
+        );
+
+        const { items } = await pdfPage.getTextContent();
+        // The first line was painted left to right. Fitting splits its
+        // leftmost run at the gap. The second line was painted right to left.
+        const end = items.findIndex(item => item.hasEOL);
+        const firstLine = items.slice(0, end + 1);
+        expect(firstLine.map(item => item.str).join("")).toBe("דג בא ב א");
+        expect(firstLine[0].transform[4]).toBe(55);
+        expect(firstLine.at(-1).transform[4]).toBe(10);
+        expect(items.slice(end + 1).map(item => item.str)).toEqual([
+          "דג",
+          "בא",
+        ]);
       });
 
       it("gets text content, with the gaps as spaces in the fonts of the text layer", async function () {
