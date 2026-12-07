@@ -2619,7 +2619,8 @@ class PartialEvaluator {
                 extent,
                 charSpacingUnits,
                 spaceWidth,
-                vertical
+                vertical,
+                isWhitespace
               );
             } else {
               textRuns.addGlyph(

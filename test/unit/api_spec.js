@@ -5633,6 +5633,24 @@ page 1 / 3`);
         ).toBeCloseTo(replacement.width, 2);
       });
 
+      it("places ActualText on the first non-whitespace glyph when available", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td " +
+            `${showActualText("Visible", "( ) Tj 0 -30 Td ( A) Tj")} 0 -30 Td ` +
+            `${showActualText("Blank", "(  ) Tj")} ET`
+        );
+
+        const { items } = await pdfPage.getTextContent(textLayerOptions);
+        const [visible, blank] = items.filter(({ str }) => str);
+        expect(visible.str).toBe("Visible");
+        expect(visible.transform[4]).toBeCloseTo(15.56, 2);
+        expect(visible.transform[5]).toBe(120);
+        expect(visible.width).toBeCloseTo(13.34, 2);
+        expect(blank.str).toBe("Blank");
+        expect(blank.transform[5]).toBe(90);
+        expect(blank.width).toBeCloseTo(11.12, 2);
+      });
+
       it("keeps the spaces out of a one-character ActualText", async function () {
         // X draws " ." like a leader dot, which gives a " ." kerning pair.
         const pdfPage = await loadPage({
