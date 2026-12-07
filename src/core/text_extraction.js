@@ -23,7 +23,12 @@ import {
   roundTextGap,
   TextLayerFonts,
 } from "./text_layer_font.js";
-import { bidi, getLogicalDirection, getVisualPositions } from "./bidi.js";
+import {
+  bidi,
+  getLogicalDirection,
+  getVisualPositions,
+  isRtlGlyph,
+} from "./bidi.js";
 import { stringToPDFString } from "./string_utils.js";
 
 // Check printable ASCII before the larger Unicode set.
@@ -365,25 +370,27 @@ class TextRuns {
       b = sign * transform[axis + 1],
       x = transform[4],
       y = transform[5];
+    const prevRun = this.#prevRun;
+    const prevTransform = this.#prevTransform;
+    const sameAxes =
+      prevRun?.vertical === vertical && hasSameAxes(transform, prevTransform);
 
-    const scale = Math.hypot(a, b) / 1000;
+    const scale = sameAxes ? prevRun.scale : Math.hypot(a, b) / 1000;
     if (!scale || !Number.isFinite(scale)) {
       return;
     }
 
     let leadingSpace = null,
       pendingTolerance = 0;
-    const prevRun = this.#prevRun;
     if (prevRun && prevRun.vertical !== vertical) {
       this.reset();
     } else if (prevRun) {
-      const base = this.#prevGlyph,
-        prevTransform = this.#prevTransform,
-        prevTextRise = this.#prevTextRise;
+      const base = this.#prevGlyph;
       const {
         scale: prevScale,
         spaceWidth: prevSpaceWidth,
         fontName: prevFontName,
+        height,
       } = prevRun;
       const pa = sign * prevTransform[axis],
         pb = sign * prevTransform[axis + 1];
@@ -393,7 +400,7 @@ class TextRuns {
         baselineLength;
       const lineShift = getLineShift(
         prevTransform,
-        prevTextRise,
+        this.#prevTextRise,
         transform,
         textRise,
         pa,
@@ -401,13 +408,8 @@ class TextRuns {
         baselineLength
       );
       const shift = Math.abs(lineShift);
-      const height = Math.hypot(
-        prevTransform[2 - axis],
-        prevTransform[3 - axis]
-      );
       const run = this.#run;
-      const sameFontAndAxes =
-        prevFontName === fontName && hasSameAxes(transform, prevTransform);
+      const sameFontAndAxes = prevFontName === fontName && sameAxes;
       if (
         run &&
         sameFontAndAxes &&
@@ -422,13 +424,24 @@ class TextRuns {
         base.charSpacing += charSpacing;
         return;
       }
-      const gap = along / prevScale - base.advance;
+      // Some PDFs position each RTL glyph to the left of the previous one.
+      // Measure that gap from the new glyph's right edge.
+      const rtl =
+        along < 0 &&
+        !vertical &&
+        sameAxes &&
+        a * transform[3] - b * transform[2] > 0 &&
+        isRtlGlyph(unicode) &&
+        isRtlGlyph(base.unicode);
+      const leftAdvance = rtl ? advance : base.advance;
+      const leftSpacing = rtl ? charSpacing : base.charSpacing;
+      const gap = (rtl ? -along : along) / prevScale - leftAdvance;
       // The cursor can move back from the end of a glyph, e.g. when a
       // spacing accent is overprinted on the next glyph. Allow rounding
       // errors at the cutoff so a 200-unit TJ can still be kerning.
-      const backwards =
-        along < -POSITION_TOLERANCE ||
-        gap + 1e-6 < Math.min(base.charSpacing, 0) - MAX_GLYPH_OVERLAP;
+      const movesBack = along < -POSITION_TOLERANCE;
+      const overlaps =
+        gap + 1e-6 < Math.min(leftSpacing, 0) - MAX_GLYPH_OVERLAP;
       const pending = this.#pendingBreak;
       const returnsToLine =
         pending &&
@@ -446,11 +459,23 @@ class TextRuns {
       if (returnsToLine) {
         this.#pendingBreak = null;
       }
-      if (!returnsToLine && shift > height * (backwards ? 0.5 : 1)) {
+      // Joining RTL letters on the same baseline can overlap more when the
+      // cursor moves forward.
+      const backwards =
+        (!rtl && movesBack) ||
+        (overlaps &&
+          (movesBack || !isRtlGlyph(unicode) || !isRtlGlyph(base.unicode)));
+      const farRTL = rtl && gap > MAX_INLINE_SPACE;
+      if (
+        !returnsToLine &&
+        shift > height * (movesBack || overlaps ? 0.5 : 1)
+      ) {
         this.flush(true);
       } else if (
         !run ||
         !sameFontAndAxes ||
+        (run.glyphs.length > 1 && run.logicalRTL !== rtl) ||
+        farRTL ||
         backwards ||
         Math.abs((y - run.transform[5]) * pa - (x - run.transform[4]) * pb) >
           baselineLength * 0.25
@@ -470,23 +495,27 @@ class TextRuns {
           this.settlePendingBreak();
           pendingTolerance = shift / 2;
         }
-        // A gap to a mirrored glyph isn't measured from its edge.
+        // A gap to a mirrored glyph isn't measured from its edge. Far on the
+        // left, RTL text can be a word drawn before the one on its left.
         if (
           !backwards &&
+          !farRTL &&
           a * pa + b * pb > 0 &&
           ((this.#space && gap > MIN_SPACE_GAP) ||
-            (gap - base.charSpacing >
+            (gap - leftSpacing >
               getSpaceThreshold(prevSpaceWidth, base.advance, advance) &&
-              isVisibleSpace(gap, base.charSpacing)))
+              isVisibleSpace(gap, leftSpacing)))
         ) {
           leadingSpace = makeSpaceItem(
-            prevTransform,
-            base.advance,
+            rtl ? transform : prevTransform,
+            leftAdvance,
             gap * prevScale,
-            prevFontName,
+            rtl ? fontName : prevFontName,
             vertical ? "ttb" : "ltr"
           );
         }
+      } else if (rtl) {
+        run.logicalRTL = true;
       }
     }
 
@@ -494,12 +523,14 @@ class TextRuns {
       fontName,
       transform: transform.slice(),
       scale,
+      height: Math.hypot(transform[2 - axis], transform[3 - axis]),
       spaceWidth,
       vertical,
       leadingSpace,
       glyphs: [],
       hasLigatures: false,
       isActualText: false,
+      logicalRTL: false,
       hasEOL: false,
     };
     if (pendingTolerance) {
@@ -559,10 +590,7 @@ class TextRuns {
     );
     // Nothing is drawn, hence half a line is enough, as when the cursor moves
     // back for a glyph.
-    if (
-      Math.abs(lineShift) >
-      0.5 * Math.hypot(prevTransform[2 - axis], prevTransform[3 - axis])
-    ) {
+    if (Math.abs(lineShift) > 0.5 * prevRun.height) {
       this.flush(true);
     }
   }
@@ -586,6 +614,19 @@ class TextRuns {
     }
     const run = this.#run;
     if (run) {
+      if (run.logicalRTL) {
+        // The fitter walks glyphs along the baseline, with each gap and
+        // tracking boundary attached to the glyph on its right.
+        const { glyphs } = run;
+        const start = glyphs.at(-1).offset;
+        run.transform = transformAt(run.transform, start, false);
+        for (let i = 0; i < glyphs.length; i++) {
+          glyphs[i].offset -= start;
+          glyphs[i].space = glyphs[i + 1]?.space ?? false;
+          glyphs[i].trackingStart = glyphs[i + 1]?.trackingStart ?? false;
+        }
+        glyphs.reverse();
+      }
       run.hasEOL = hasEOL;
       this.#emit(run);
       this.#run = null;
@@ -1223,8 +1264,11 @@ function intersectRun(intersector, run) {
       );
     }
   } else {
-    for (const { unicode, offset, advance, space } of glyphs) {
-      if (space) {
+    const step = run.logicalRTL ? -1 : 1;
+    const end = run.logicalRTL ? -1 : glyphs.length;
+    for (let i = run.logicalRTL ? glyphs.length - 1 : 0; i !== end; i += step) {
+      const { unicode, offset, advance, space } = glyphs[i];
+      if (run.logicalRTL ? glyphs[i + 1]?.space : space) {
         intersector.addExtraChar(" ");
       }
       const middle = (offset + advance / 2) / 1000;

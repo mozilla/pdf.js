@@ -998,6 +998,13 @@
     "type": "text"
   },
   {
+    "id": "arabic-rtl-logical-order-text",
+    "file": "pdfs/arabic_rtl_logical_order.pdf",
+    "md5": "761a743c25c2d91aaef4fce203452413",
+    "rounds": 1,
+    "type": "text"
+  },
+  {
     "id": "complexttffont-pdf",
     "file": "pdfs/complex_ttf_font.pdf",
     "md5": "76de93f9116b01b693bf8583b3e76d91",

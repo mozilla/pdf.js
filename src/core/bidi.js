@@ -84,7 +84,11 @@ function getBidiClass(cp) {
 }
 
 function isRtlClass(charType) {
-  return charType === "R" || charType === "AL" || charType === "AN";
+  return isStrongRtlType(charType) || charType === "AN";
+}
+
+function isStrongRtlType(type) {
+  return type === "R" || type === "AL";
 }
 
 function getCodePointClass(codePoint) {
@@ -159,6 +163,28 @@ function getJoiningForms(codePoints) {
     joinsNext = type === "D" || type === "C";
   }
   return forms;
+}
+
+function isRtlGlyph(text) {
+  const first = text.codePointAt(0);
+  if (
+    first < 0x80 ||
+    !isStrongRtlType(getCodePointClass(first)) ||
+    !/^\p{L}[\p{L}\p{M}]*$/u.test(text)
+  ) {
+    return false;
+  }
+  const firstLength = first > 0xffff ? 2 : 1;
+  if (text.length === firstLength) {
+    return true;
+  }
+  for (const char of text.slice(firstLength)) {
+    const type = getCodePointClass(char.codePointAt(0));
+    if (!isStrongRtlType(type) && !/\p{M}/u.test(char)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function isOdd(i) {
@@ -625,6 +651,7 @@ export {
   getMirroredChar,
   getVisualPositions,
   isRtlCodePoint,
+  isRtlGlyph,
   isStrongLtrCodePoint,
   JoiningForm,
 };

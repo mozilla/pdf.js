@@ -5964,6 +5964,56 @@ page 1 / 3`);
         );
       });
 
+      it("groups Arabic glyphs drawn from right to left in reading order", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 100 150 Td [<80> 800 <81> 950 <8283>] TJ ET",
+          fontOptions([
+            ["uniFEB3", 500],
+            ["uniFEF4", 300],
+            ["uniFC0E", 400],
+            ["uni064E", 0],
+          ])
+        );
+
+        for (const enableNormalization of [true, false]) {
+          const { items } = await pdfPage.getTextContent({
+            ...textLayerOptions,
+            enableNormalization,
+          });
+          expect(items.length).toBe(1);
+          const [item] = items;
+          expect(item.dir).toBe("rtl");
+          // Normalized, U+FC0E is the ligature "تم", which isn't fitted in
+          // an RTL span.
+          expect(item.str).toBe(
+            enableNormalization
+              ? "\ufeb3\ufef4 تمَ"
+              : "\ufeb3\ufef4 \ufc0e\u064e"
+          );
+          // The three glyphs start at x = 100, 94 and 81. The last one
+          // carries a mark and is separated from its neighbor by 5 pt.
+          expect(item.transform[4]).toBeCloseTo(81, 6);
+          expect(item.transform[4] + item.width).toBeCloseTo(110, 6);
+          expect(item.letterSpacing).toBe(enableNormalization ? undefined : 0);
+        }
+      });
+
+      it("keeps joining Arabic glyphs which overlap more than kerning in one run", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td <80> Tj 5 0 Td <81> Tj ET",
+          fontOptions([
+            ["uni0643", 500],
+            ["uni0631", 500],
+          ])
+        );
+
+        const { items } = await pdfPage.getTextContent();
+        // The second glyph overlaps the first one by 250 units.
+        expect(items.map(({ str, dir }) => [str, dir])).toEqual([
+          ["رك", "rtl"],
+        ]);
+      });
+
       it("kerns RTL glyphs in visual order and exposes text in logical order", async function () {
         const pdfPage = await loadTextPage(
           "BT /F1 20 Tf 10 150 Td [(\\200) 100 (\\201\\200)] TJ " +
@@ -5994,6 +6044,18 @@ page 1 / 3`);
           "BT /F1 24 Tf 10 150 Td (A B) Tj " +
             "/F1 12 Tf 1 0 0 1 150 127 Tm (C) Tj ET",
           "A B\nC"
+        );
+      });
+
+      it("breaks the line between overlapping RTL glyphs on different baselines", async function () {
+        await expectText(
+          "BT /F1 20 Tf 10 150 Td <80> Tj 0 -15 Td <8182> Tj ET",
+          "א\nגב",
+          fontOptions([
+            ["uni05D0", 500],
+            ["uni05D1", 500],
+            ["uni05D2", 500],
+          ])
         );
       });
 
