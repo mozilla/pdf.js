@@ -701,12 +701,11 @@ class Page {
   }) {
     const contentStreamPromise = this.getContentStream();
     const resourcesPromise = this.loadResources(RESOURCES_KEYS_TEXT_CONTENT);
-    const langPromise = this.pdfManager.ensureCatalog("lang");
-
-    const [contentStream, , lang] = await Promise.all([
+    const [contentStream, , lang, structTreeRoot] = await Promise.all([
       contentStreamPromise,
       resourcesPromise,
-      langPromise,
+      this.pdfManager.ensureCatalog("lang"),
+      this.pdfManager.ensureCatalog("structTreeRoot"),
     ]);
     const resources = await this.#getMergedResources(
       contentStream.dict,
@@ -720,6 +719,15 @@ class Page {
       buffered: true,
       debugFonts: this.evaluatorOptions.debugTextLayerFonts,
       intersector,
+      loadStructActualText: structTreeRoot?.parentTree
+        ? (method, key) =>
+            this.pdfManager
+              .ensure(structTreeRoot, method, [key])
+              .catch(reason => {
+                warn(`extractTextContent - ignoring ActualText: "${reason}".`);
+                return null;
+              })
+        : null,
     });
 
     await partialEvaluator.getTextContent({
@@ -731,6 +739,7 @@ class Page {
       sink: textExtraction,
       viewBox: this.view,
       lang,
+      structParents: this.pageDict.get("StructParents"),
     });
     textExtraction.send();
   }

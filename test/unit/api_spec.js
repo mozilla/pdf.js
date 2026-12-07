@@ -5404,8 +5404,8 @@ page 1 / 3`);
         loadingTask = null;
       });
 
-      function loadTextPage(content, fontEntries) {
-        return loadPage({ data: buildTextPdf(content, { fontEntries }) });
+      function loadTextPage(content, options) {
+        return loadPage({ data: buildTextPdf(content, options) });
       }
 
       async function expectText(content, expected, options) {
@@ -5470,15 +5470,16 @@ page 1 / 3`);
         );
       });
 
-      function fontEncoding(glyphs) {
+      function fontOptions(glyphs) {
         const firstChar = 128;
         const names = glyphs.map(glyph => glyph[0]);
         const widths = glyphs.map(glyph => glyph[1]);
-        return (
-          `/FirstChar ${firstChar} /LastChar ${firstChar + names.length - 1} ` +
-          `/Widths [${widths.join(" ")}] /Encoding << /BaseEncoding /WinAnsiEncoding ` +
-          `/Differences [${firstChar} /${names.join(" /")}] >>`
-        );
+        return {
+          fontEntries:
+            `/FirstChar ${firstChar} /LastChar ${firstChar + names.length - 1} ` +
+            `/Widths [${widths.join(" ")}] /Encoding << /BaseEncoding /WinAnsiEncoding ` +
+            `/Differences [${firstChar} /${names.join(" /")}] >>`,
+        };
       }
 
       function expectSpaceWidths(item, styles, widths) {
@@ -5517,7 +5518,7 @@ page 1 / 3`);
       it("fits alternate glyph widths for the same Unicode character", async function () {
         const pdfPage = await loadTextPage(
           "BT /F1 20 Tf 10 150 Td <808180818081> Tj 0 -30 Td <8283> Tj ET",
-          fontEncoding([
+          fontOptions([
             ["A", 500],
             ["B", 550],
             ["A", 600],
@@ -5676,14 +5677,12 @@ page 1 / 3`);
 
       it("reads the replacement and MCID from named marked-content properties", async function () {
         const text = "אב12";
-        const pdfPage = await loadPage({
-          data: buildTextPdf(
-            "BT /F1 20 Tf 10 150 Td /Span /P0 BDC (AB) Tj EMC ET",
-            {
-              resources: `/Properties << /P0 << /MCID 0 ${actualTextEntry(text)} >> >>`,
-            }
-          ),
-        });
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td /Span /P0 BDC (AB) Tj EMC ET",
+          {
+            resources: `/Properties << /P0 << /MCID 0 ${actualTextEntry(text)} >> >>`,
+          }
+        );
 
         const {
           items: [begin, item, end],
@@ -5746,23 +5745,101 @@ page 1 / 3`);
         expect(mergeText(items)).toEqual("Yes No\nYes No");
       });
 
+      const formEntries = "/Subtype /Form /BBox [0 0 200 200]";
+
       it("keeps the text of a form XObject drawn in an ActualText", async function () {
         const form = "BT /F1 20 Tf 10 150 Td (FORM) Tj ET";
-        const pdfPage = await loadPage({
-          data: buildTextPdf(showActualText("REPLACED", "/Fm Do"), {
+        const pdfPage = await loadTextPage(
+          showActualText("REPLACED", "/Fm Do"),
+          {
             resources: "/XObject << /Fm 6 0 R >>",
-            objects: [streamObject(form, "/Subtype /Form /BBox [0 0 200 200]")],
-          }),
-        });
+            objects: [streamObject(form, formEntries)],
+          }
+        );
 
         const { items } = await pdfPage.getTextContent();
         expect(mergeText(items)).toEqual("FORM");
       });
 
+      it("shares the outermost structure ActualText across page and form content", async function () {
+        const pdfPage = await loadTextPage(
+          `BT /F1 20 Tf 10 150 Td
+             /Span << /MCID 0 /ActualText (inline) >> BDC (A) Tj EMC
+             /Span << /MCID 1 >> BDC (B) Tj EMC
+           ET /Tagged Do /Untagged Do`,
+          {
+            catalogEntries: "/StructTreeRoot 6 0 R",
+            pageEntries: "/StructParents 0",
+            resources: "/XObject << /Tagged 9 0 R /Untagged 11 0 R >>",
+            objects: [
+              "<< /Type /StructTreeRoot /K [7 0 R 10 0 R 12 0 R] " +
+                "/ParentTree << /Nums [0 [8 0 R 7 0 R 12 0 R] " +
+                "1 [10 0 R 7 0 R]] >> >>",
+              "<< /S /P /P 6 0 R /Pg 3 0 R /ActualText (outer) " +
+                "/K [8 0 R 1 << /Type /MCR /Stm 9 0 R /MCID 1 >>] >>",
+              "<< /S /Span /P 7 0 R /Pg 3 0 R /ActualText (inner) /K 0 >>",
+              streamObject(
+                `BT /F1 20 Tf 10 120 Td
+                   /Span << /MCID 0 >> BDC (C) Tj EMC
+                   /Span << /MCID 1 >> BDC (D) Tj EMC
+                 ET`,
+                `${formEntries} /StructParents 1`
+              ),
+              "<< /S /Span /P 6 0 R /Pg 3 0 R /ActualText (tagged) " +
+                "/K << /Type /MCR /Stm 9 0 R /MCID 0 >> >>",
+              // Without /StructParents, the MCIDs belong to the page.
+              streamObject(
+                "BT /F1 20 Tf 10 90 Td " +
+                  "/Span << /MCID 2 /ActualText (props) >> BDC (E) Tj EMC ET",
+                formEntries
+              ),
+              "<< /S /Span /P 6 0 R /Pg 3 0 R /ActualText (untagged) /K 2 >>",
+            ],
+          }
+        );
+
+        const { items } = await pdfPage.getTextContent({
+          enableMarkedContent: false,
+        });
+        expect(mergeText(items)).toBe("outertaggeduntagged");
+      });
+
+      it("replaces a form XObject referenced as a structure content item", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td (A) Tj ET /Item Do /Item Do",
+          {
+            catalogEntries: "/StructTreeRoot 6 0 R",
+            resources: "/XObject << /Item 8 0 R >>",
+            objects: [
+              "<< /Type /StructTreeRoot /K 7 0 R " +
+                "/ParentTree << /Nums [0 7 0 R] >> >>",
+              "<< /S /Figure /P 6 0 R /Pg 3 0 R /ActualText (item) " +
+                "/K << /Type /OBJR /Obj 8 0 R >> >>",
+              streamObject(
+                "BT /F1 20 Tf 10 120 Td " +
+                  "/Span << /ActualText (props) >> BDC (B) Tj EMC (C) Tj ET",
+                `${formEntries} /StructParent 0`
+              ),
+            ],
+          }
+        );
+
+        const { items } = await pdfPage.getTextContent({
+          enableMarkedContent: false,
+        });
+        expect(mergeText(items)).toBe("Aitem");
+      });
+
+      it("replaces the LaTeX logo with the ActualText of its structure element", async function () {
+        const pdfPage = await loadPage(buildGetDocumentParams("actual.pdf"));
+        const { items } = await pdfPage.getTextContent(textLayerOptions);
+        expect(items.map(({ str }) => str)).toContain("LaTeX");
+      });
+
       it("kerns across a combining mark in the text layer", async function () {
         const pdfPage = await loadTextPage(
           "BT /F1 20 Tf 10 150 Td [(\\200\\201) 100 (\\202)] TJ ET",
-          fontEncoding([
+          fontOptions([
             ["A", 667],
             ["acutecomb", 0],
             ["V", 667],
@@ -5786,7 +5863,7 @@ page 1 / 3`);
         const pdfPage = await loadTextPage(
           "BT /F1 20 Tf 10 150 Td [(\\200) 100 (\\201\\200)] TJ " +
             "0 -40 Td [(\\200) 100 (\\201)] TJ ET",
-          fontEncoding([
+          fontOptions([
             ["afii57664", 500],
             ["afii57665", 500],
           ])
@@ -5982,8 +6059,11 @@ page 1 / 3`);
       it("splits at wide gaps a span whose glyphs cannot be measured", async function () {
         const pdfPage = await loadTextPage(
           "BT /F1 10 Tf 10 150 Td [(Cell \\200x) -3000 (Other cell)] TJ ET",
-          "/Encoding << /BaseEncoding /WinAnsiEncoding " +
-            "/Differences [128 /acutecomb] >>"
+          {
+            fontEntries:
+              "/Encoding << /BaseEncoding /WinAnsiEncoding " +
+              "/Differences [128 /acutecomb] >>",
+          }
         );
 
         const { items } = await pdfPage.getTextContent(textLayerOptions);
@@ -5999,9 +6079,12 @@ page 1 / 3`);
         const widths = [250, ...new Array(95).fill(0), 500, 500, 0];
         const pdfPage = await loadTextPage(
           "BT /F1 20 Tf 10 150 Td [(\\200) 100 (\\201) -3000 (\\200 \\202\\201)] TJ ET",
-          `/FirstChar 32 /LastChar 130 /Widths [${widths.join(" ")}] ` +
-            "/Encoding << /BaseEncoding /WinAnsiEncoding " +
-            "/Differences [128 /afii57664 /afii57665 /afii57799] >>"
+          {
+            fontEntries:
+              `/FirstChar 32 /LastChar 130 /Widths [${widths.join(" ")}] ` +
+              "/Encoding << /BaseEncoding /WinAnsiEncoding " +
+              "/Differences [128 /afii57664 /afii57665 /afii57799] >>",
+          }
         );
 
         const { items } = await pdfPage.getTextContent(textLayerOptions);

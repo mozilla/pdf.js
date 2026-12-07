@@ -140,6 +140,10 @@ function getLineShift(from, fromRise, to, toRise, pa, pb, baselineLength) {
   return (dy * pa - dx * pb) / baselineLength;
 }
 
+function createActualTextState() {
+  return { emitted: false };
+}
+
 // The glyphs of a marked-content sequence with /ActualText are replaced by
 // one glyph drawing the replacement text, which is already in logical order.
 class ActualText {
@@ -151,9 +155,12 @@ class ActualText {
 
   #end = 0;
 
-  constructor(text, level, collectCenters) {
+  #state;
+
+  constructor(text, level, collectCenters, state = null) {
     this.text = text;
     this.level = level;
+    this.#state = state;
     this.#positions = collectCenters ? { chars: [...text], centers: [] } : null;
   }
 
@@ -243,21 +250,24 @@ class ActualText {
   }
 
   emit(textRuns) {
-    if (!this.#first) {
+    if (!this.#first || this.#state?.emitted) {
       return;
     }
     // A whitespace replacement separates words like a whitespace glyph.
     if (/^\s+$/.test(this.text)) {
       textRuns.addSpace();
-      return;
+    } else {
+      textRuns.addActualText(
+        this.#first,
+        this.text,
+        this.#start,
+        this.#end - this.#start,
+        this.#positions
+      );
     }
-    textRuns.addActualText(
-      this.#first,
-      this.text,
-      this.#start,
-      this.#end - this.#start,
-      this.#positions
-    );
+    if (this.#state) {
+      this.#state.emitted = true;
+    }
   }
 }
 
@@ -1316,6 +1326,8 @@ class TextExtraction {
 
   #fonts = new Map();
 
+  #actualTextStates = null;
+
   #intersector;
 
   #sink;
@@ -1332,6 +1344,8 @@ class TextExtraction {
    * @param {boolean} [options.debugFonts]
    * @param {Intersector} [options.intersector] - Gets the glyphs instead of the
    *   sink.
+   * @param {Function} [options.loadStructActualText] - Calls a StructTreeRoot
+   *   ActualText getter with a /StructParents or /StructParent key.
    */
   constructor(
     sink,
@@ -1340,11 +1354,13 @@ class TextExtraction {
       buffered = false,
       debugFonts = false,
       intersector = null,
+      loadStructActualText = null,
     } = {}
   ) {
     this.#sink = sink;
     this.#intersector = intersector;
     this.#buffered = buffered || !!idFactory;
+    this.loadStructActualText = loadStructActualText;
     this.fonts = idFactory ? new TextLayerFonts(idFactory, debugFonts) : null;
   }
 
@@ -1354,7 +1370,25 @@ class TextExtraction {
     }
   }
 
-  createActualText(replacement, level, enableNormalization) {
+  createActualText(
+    replacement,
+    level,
+    enableNormalization,
+    structEntry = null
+  ) {
+    if (typeof replacement !== "string") {
+      return null;
+    }
+    // All sequences belonging to the same structure element share its state.
+    const state = structEntry
+      ? (this.#actualTextStates ??= new Map()).getOrInsertComputed(
+          structEntry,
+          createActualTextState
+        )
+      : null;
+    if (state?.emitted) {
+      return new ActualText("", level, false);
+    }
     // Fit the replacement on one line and drop non-printing controls.
     const text = stringToPDFString(replacement)
       .replaceAll(/[\t\n\v\f\r\u0085\p{Zl}\p{Zp}]+/gu, " ")
@@ -1366,7 +1400,8 @@ class TextExtraction {
       : new ActualText(
           enableNormalization ? normalizeUnicode(text) : text,
           level,
-          !!this.#intersector
+          !!this.#intersector,
+          state
         );
   }
 

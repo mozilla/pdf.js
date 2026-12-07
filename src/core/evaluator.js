@@ -2374,6 +2374,9 @@ class PartialEvaluator {
     keepWhiteSpace = false,
     prevRefs = null,
     markedContentScope = "",
+    structParents = null,
+    structParent = null,
+    structActualTexts = null,
   }) {
     if (stream.isAsync) {
       const bytes = await stream.asyncGetBytes();
@@ -2396,6 +2399,17 @@ class PartialEvaluator {
       }
       seenRefs.put(objId);
     }
+    const { loadStructActualText } = textExtraction;
+    if (loadStructActualText && Number.isInteger(structParents)) {
+      structActualTexts = await loadStructActualText(
+        "getActualTexts",
+        structParents
+      );
+    }
+    const itemActualText =
+      loadStructActualText && Number.isInteger(structParent)
+        ? await loadStructActualText("getActualText", structParent)
+        : null;
     // Ensure that `resources`/`stateManager` is correctly initialized,
     // even if the provided parameter is e.g. `null`.
     resources ||= Dict.empty;
@@ -2403,8 +2417,14 @@ class PartialEvaluator {
 
     let markedContentLevel = 0;
     let textMarkedContentLevel = null;
-    // Forms inside an ActualText sequence keep their own text.
-    let actualText = null;
+    // Forms inside an ActualText sequence keep their own text, unless the form
+    // itself is a structure content item.
+    let actualText = textExtraction.createActualText(
+      itemActualText?.text,
+      0,
+      enableNormalization,
+      itemActualText
+    );
 
     const textContent = {
       items: [],
@@ -2655,6 +2675,15 @@ class PartialEvaluator {
       }
     }
 
+    function closeContent() {
+      closeMarkedContent();
+      // The replacement of a form XObject being a structure content item.
+      if (actualText) {
+        actualText.emit(textRuns);
+        textRuns.flush();
+      }
+    }
+
     function collectTextContent() {
       if (textContent.items.length === 0) {
         return;
@@ -2878,10 +2907,9 @@ class PartialEvaluator {
 
                 const localResources = dict.get("Resources");
                 // MCIDs are local to a form XObject having /StructParents.
-                const xObjMarkedContentScope =
-                  Number.isInteger(dict.get("StructParents")) && dict.objId
-                    ? `_x${dict.objId}`
-                    : markedContentScope;
+                const xObjStructParents = dict.get("StructParents");
+                const hasLocalMcids =
+                  Number.isInteger(xObjStructParents) && !!dict.objId;
 
                 // Collect the preceding text before parsing the /Form XObject.
                 collectTextContent();
@@ -2904,7 +2932,12 @@ class PartialEvaluator {
                     enableNormalization,
                     keepWhiteSpace,
                     prevRefs: seenRefs,
-                    markedContentScope: xObjMarkedContentScope,
+                    markedContentScope: hasLocalMcids
+                      ? `_x${dict.objId}`
+                      : markedContentScope,
+                    structParents: hasLocalMcids ? xObjStructParents : null,
+                    structParent: dict.get("StructParent"),
+                    structActualTexts,
                   })
                   .then(function () {
                     if (textExtraction.chunkCount === chunkCount) {
@@ -2992,20 +3025,22 @@ class PartialEvaluator {
               hasProps && (!actualText || enableMarkedContent)
                 ? getMarkedContentProps(args[1], resources)
                 : null;
+            const mcid =
+              enableMarkedContent || structActualTexts
+                ? props?.get("MCID")
+                : null;
             if (!actualText) {
-              const replacement = props?.get("ActualText");
-              if (typeof replacement === "string") {
-                actualText = textExtraction.createActualText(
-                  replacement,
-                  markedContentLevel,
-                  enableNormalization
-                );
-              }
+              const entry = structActualTexts?.get(mcid);
+              actualText = textExtraction.createActualText(
+                entry?.text ?? props?.get("ActualText"),
+                markedContentLevel,
+                enableNormalization,
+                entry
+              );
             }
             if (enableMarkedContent) {
               const tag = args[0] instanceof Name ? args[0].name : null;
               if (hasProps) {
-                const mcid = props?.get("MCID");
                 textContent.items.push({
                   type: "beginMarkedContentProps",
                   id: Number.isInteger(mcid)
@@ -3029,7 +3064,7 @@ class PartialEvaluator {
         next(deferred);
         return;
       }
-      closeMarkedContent();
+      closeContent();
       collectTextContent();
       resolve();
     }).catch(reason => {
@@ -3043,7 +3078,7 @@ class PartialEvaluator {
             `task: "${reason}".`
         );
 
-        closeMarkedContent();
+        closeContent();
         collectTextContent();
         return;
       }

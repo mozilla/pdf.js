@@ -15529,5 +15529,13 @@
     "lastPage": 28,
     "type": "eq",
     "about": "Simple GBK-fallback font (FangSong_GB2312) whose Latin glyphs use the /Widths."
+  },
+  {
+    "id": "bug1669335-text",
+    "file": "pdfs/actual.pdf",
+    "md5": "20b92517eb8e244ddcec26c0d9bd4228",
+    "rounds": 1,
+    "type": "text",
+    "about": "ActualText of structure elements replacing the drawn glyphs, e.g. the LaTeX logo."
   }
 ]
