@@ -20,6 +20,7 @@ import { Stream, StringStream } from "../../src/core/stream.js";
 import { GlobalColorSpaceCache } from "../../src/core/image_utils.js";
 import { OperatorList } from "../../src/core/operator_list.js";
 import { PartialEvaluator } from "../../src/core/evaluator.js";
+import { TextExtraction } from "../../src/core/text_extraction.js";
 import { WorkerTask } from "../../src/core/worker.js";
 
 describe("evaluator", function () {
@@ -40,21 +41,20 @@ describe("evaluator", function () {
   }
 
   async function runTextContentCheck(evaluator, stream) {
-    const items = [];
-    const sink = {
-      desiredSize: 100,
-      ready: Promise.resolve(),
+    let items;
+    const textExtraction = new TextExtraction({
       enqueue(chunk) {
-        items.push(...chunk.items);
+        items = chunk.items;
       },
-    };
+    });
     const task = new WorkerTask("TextContentCheck");
     await evaluator.getTextContent({
       stream,
       task,
       resources: Dict.empty,
-      sink,
+      textExtraction,
     });
+    textExtraction.send();
     return items;
   }
 
@@ -354,7 +354,12 @@ describe("evaluator", function () {
       task.terminate();
 
       await expectAsync(
-        partialEvaluator.getTextContent({ stream, task, resources })
+        partialEvaluator.getTextContent({
+          stream,
+          task,
+          resources,
+          textExtraction: new TextExtraction(null),
+        })
       ).toBeRejectedWithError(Error, "Worker task was terminated");
     });
   });

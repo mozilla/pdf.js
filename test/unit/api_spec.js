@@ -5408,10 +5408,20 @@ page 1 / 3`);
         return loadPage({ data: buildTextPdf(content, options) });
       }
 
-      async function expectText(content, expected, options) {
-        const pdfPage = await loadTextPage(content);
-        const { items } = await pdfPage.getTextContent(options);
-        expect(mergeText(items)).toBe(expected);
+      async function checkTextItems(pdfPage, check) {
+        for (const includeTextLayerFonts of [false, true]) {
+          const { items } = await pdfPage.getTextContent({
+            includeTextLayerFonts,
+          });
+          check(items);
+        }
+      }
+
+      async function expectText(content, expected, font) {
+        const pdfPage = await loadTextPage(content, font);
+        await checkTextItems(pdfPage, items => {
+          expect(mergeText(items)).toBe(expected);
+        });
       }
 
       it("streams page and form text together in order", async function () {
@@ -5444,6 +5454,16 @@ page 1 / 3`);
             chunks.map(({ items }) => mergeText(items).replaceAll(/\s/g, ""))
           ).toEqual(["BeforeFormAfter"]);
         }
+      });
+
+      it("ends the line of a run collected before the text drawn below it", async function () {
+        // Reloading the font after Q collects A before C shows that B, which
+        // could be a subscript, starts a new line.
+        await expectText(
+          "q BT /F1 20 Tf 10 150 Td /P BMC (A) Tj EMC ET Q " +
+            "BT /F1 8 Tf 25 135 Td (B) Tj 0 -30 Td (C) Tj ET",
+          "A\nB\nC"
+        );
       });
 
       it("preserves letter-spaced words with a ToUnicode space (issue 22626)", async function () {
@@ -6009,8 +6029,7 @@ page 1 / 3`);
             "/F1 8 Tf 1 0 0 1 30 140 Tm " +
             "/Span BMC (i) Tj EMC ".repeat(4) +
             "/F1 24 Tf 1 0 0 1 45 150 Tm (B) Tj ET",
-          "A iiii B",
-          { enableMarkedContent: true }
+          "A iiii B"
         );
       });
 

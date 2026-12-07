@@ -571,6 +571,10 @@ class TextRuns {
     const pending = this.#pendingBreak;
     if (pending) {
       pending.before.hasEOL = true;
+      // The preceding run may already have been collected for layout.
+      if (pending.before.bidiRun) {
+        pending.before.bidiRun.hasEOL = true;
+      }
       pending.after.leadingSpace = null;
       this.#pendingBreak = null;
     }
@@ -738,28 +742,22 @@ function makeTextItem(
 }
 
 function getSpanText(glyphs, first, last, rtl, fixedSpaces) {
-  const text = [glyphs[first].unicode];
+  let text = glyphs[first].unicode;
   for (let i = first + 1; i <= last; i++) {
     const { space, unicode } = glyphs[i];
     if (space) {
-      text.push(fixedSpaces?.get(i)?.char ?? " ");
+      const gap = fixedSpaces?.get(i)?.char ?? " ";
+      text = rtl ? gap + text : text + gap;
     }
-    text.push(unicode);
+    text = rtl ? unicode + text : text + unicode;
   }
-  return (rtl ? text.reverse() : text).join("");
-}
-
-// Contextual shaping and mixed bidi need browser measurement.
-function hasSimpleGlyphOrder({ str, dir }, parts, visualText) {
-  return dir === "rtl"
-    ? SIMPLE_RTL_TEXT.test(str) && isReversedText(str, parts)
-    : (SIMPLE_ASCII.test(str) || SIMPLE_TEXT.test(str)) && str === visualText;
+  return text;
 }
 
 function isReversedText(str, parts) {
   let offset = 0;
   for (let i = parts.length - 1; i >= 0; i--) {
-    const part = parts[i];
+    const part = parts[i].unicode ?? parts[i];
     if (!str.startsWith(part, offset)) {
       return false;
     }
@@ -946,41 +944,48 @@ function measureGlyphGaps(glyphs, first, last, font, tolerance) {
 
 function getBidiRun(run, unmirrored, fonts, font) {
   const { glyphs, vertical } = run;
-  const fullItem = makeTextItem(run, 0, glyphs.length - 1, "");
+  const item = makeTextItem(run, 0, glyphs.length - 1, "");
   if (unmirrored) {
-    unmirrorTransform(fullItem.transform, fullItem.width);
+    unmirrorTransform(item.transform, item.width);
   }
   if (run.isActualText) {
     const { unicode } = glyphs[0];
-    fullItem.str = unicode;
-    fullItem.dir = vertical ? "ttb" : getLogicalDirection(unicode);
-    return { run, item: fullItem, text: [unicode], unmirrored };
-  }
-  // The glyphs tell bidi whether their Unicode is the shape to mirror.
-  const parts = [];
-  for (const glyph of glyphs) {
-    if (glyph.space) {
-      parts.push(" ");
+    item.str = unicode;
+    item.dir = vertical ? "ttb" : getLogicalDirection(unicode);
+  } else {
+    // The glyphs tell bidi whether their Unicode is the shape to mirror.
+    const parts = [];
+    for (const glyph of glyphs) {
+      if (glyph.space) {
+        parts.push(" ");
+      }
+      parts.push(glyph);
     }
-    parts.push(glyph);
+    if (unmirrored) {
+      parts.reverse();
+    }
+    // The generated font also needs the logical forms of mirrored glyphs.
+    const onMirror =
+      fonts &&
+      ((glyph, unicode) => fonts.addGlyph(font, unicode, glyph.advance));
+    Object.assign(item, bidi(parts, -1, vertical, onMirror));
+    if (
+      fonts &&
+      item.dir === "rtl" &&
+      ARABIC_REGEXP.test(item.str) &&
+      isReversedText(item.str, parts)
+    ) {
+      fonts.addJoiningForms(font, parts.toReversed());
+    }
   }
-  if (unmirrored) {
-    parts.reverse();
-  }
-  // The text has the logical characters of the mirrored glyphs.
-  const onMirror =
-    fonts && ((glyph, unicode) => fonts.addGlyph(font, unicode, glyph.advance));
-  Object.assign(fullItem, bidi(parts, -1, vertical, onMirror));
-  const text = parts.map(part => part.unicode ?? part);
-  if (
-    fonts &&
-    fullItem.dir === "rtl" &&
-    ARABIC_REGEXP.test(fullItem.str) &&
-    isReversedText(fullItem.str, text)
-  ) {
-    fonts.addJoiningForms(font, parts.reverse());
-  }
-  return { run, item: fullItem, text, unmirrored };
+  // Only the fitter needs the original run.
+  return {
+    item,
+    leadingSpace: run.leadingSpace,
+    hasEOL: run.hasEOL,
+    run: fonts ? run : null,
+    unmirrored,
+  };
 }
 
 function appendTextItem(run, first, item, items) {
@@ -1002,10 +1007,10 @@ function appendTextItem(run, first, item, items) {
 }
 
 function layoutRun(entry, font, items) {
-  const { run, item, text, unmirrored } = entry;
+  const { run, item, unmirrored } = entry;
   const { glyphs, hasLigatures } = run;
   const last = glyphs.length - 1;
-  const visualText = text.join("");
+  const visualText = getSpanText(glyphs, 0, last, unmirrored);
   if (
     !hasLigatures ||
     unmirrored ||
@@ -1043,13 +1048,12 @@ function layoutRun(entry, font, items) {
   function layoutPlainSpan(start, end) {
     const str = getSpanText(glyphs, start, end, false);
     const span = makeTextItem(run, start, end, str);
-    // The text parts only matter for RTL spans, which don't come here.
-    layoutSpan({ run, item: span, text: null }, font, items, start, end, str);
+    layoutSpan({ run, item: span }, font, items, start, end, str);
   }
 }
 
 function layoutSpan(
-  { run, item: fullItem, text, unmirrored },
+  { run, item: fullItem, unmirrored },
   font,
   items,
   start,
@@ -1057,7 +1061,14 @@ function layoutSpan(
   visualText
 ) {
   const { glyphs, scale, vertical } = run;
-  if (!hasSimpleGlyphOrder(fullItem, text, visualText)) {
+  const { str, dir } = fullItem;
+  const rtl = dir === "rtl";
+  // Contextual shaping and mixed bidi need browser measurement.
+  const simpleOrder = rtl
+    ? SIMPLE_RTL_TEXT.test(str) &&
+      str === getSpanText(glyphs, start, last, !unmirrored)
+    : (SIMPLE_ASCII.test(str) || SIMPLE_TEXT.test(str)) && str === visualText;
+  if (!simpleOrder) {
     appendTextItem(run, start, fullItem, items);
     return;
   }
@@ -1075,8 +1086,6 @@ function layoutSpan(
   const tolerance = POSITION_TOLERANCE / scale;
   const fit = measureGlyphGaps(glyphs, start, last, font, tolerance);
 
-  const { dir } = fullItem;
-  const rtl = dir === "rtl";
   const firstItem = items.length;
   const minSpacing = (1000 * MIN_CSS_SPACING) / fontSize;
 
@@ -1231,6 +1240,25 @@ function intersectRun(intersector, run) {
   }
 }
 
+function appendItem(entry, getMetrics, items) {
+  const metrics = entry.run && getMetrics?.(entry.item.fontName);
+  if (metrics) {
+    layoutRun(entry, metrics, items);
+  } else {
+    items.push(entry.item ?? entry);
+  }
+}
+
+function appendUnorderedItem(entry, getMetrics, items) {
+  if (entry.leadingSpace) {
+    items.push(entry.leadingSpace);
+  }
+  appendItem(entry, getMetrics, items);
+  if (entry.hasEOL) {
+    items.at(-1).hasEOL = true;
+  }
+}
+
 function attachSpace(space, span, suffix, getMetrics) {
   if (
     span?.dir !== space.dir ||
@@ -1342,12 +1370,10 @@ function compactSpaces(items, getMetrics) {
 }
 
 /**
- * Infers the word spaces of the runs. With the text layer fonts, also infers
- * the font kerning and fits the spans to the advances of the generated fonts.
+ * Buffers runs until send, inferring word spaces. With the text layer fonts,
+ * also infers kerning and fits spans to the generated fonts.
  */
 class TextExtraction {
-  #buffered;
-
   #content = null;
 
   #fonts = new Map();
@@ -1365,8 +1391,6 @@ class TextExtraction {
    * @param {object | null} sink - Receives the text content, if any.
    * @param {object} [options]
    * @param {object} [options.idFactory] - To generate the text layer fonts.
-   * @param {boolean} [options.buffered] - Buffer the text until `send`, which
-   *   enqueues it in a single chunk. Implied by `idFactory`.
    * @param {boolean} [options.debugFonts]
    * @param {Intersector} [options.intersector] - Gets the glyphs instead of the
    *   sink.
@@ -1377,7 +1401,6 @@ class TextExtraction {
     sink,
     {
       idFactory = null,
-      buffered = false,
       debugFonts = false,
       intersector = null,
       loadStructActualText = null,
@@ -1385,7 +1408,6 @@ class TextExtraction {
   ) {
     this.#sink = sink;
     this.#intersector = intersector;
-    this.#buffered = buffered || !!idFactory;
     this.loadStructActualText = loadStructActualText;
     this.fonts = idFactory ? new TextLayerFonts(idFactory, debugFonts) : null;
   }
@@ -1456,48 +1478,30 @@ class TextExtraction {
         intersectRun(intersector, run);
         continue;
       }
-      items[i] = getBidiRun(run, unmirrored, fonts, font);
+      const entry = getBidiRun(run, unmirrored, fonts, font);
+      run.bidiRun = entry;
+      items[i] = entry;
     }
     if (intersector) {
       return;
     }
-    const collected = fonts ? items : this.#layoutItems(items);
-    if (!this.#buffered) {
-      this.#sink?.enqueue({ items: collected, styles, lang }, collected.length);
+    const content = this.#content;
+    if (!content) {
+      this.#content = { items, styles, lang };
       return;
     }
-
-    const content = (this.#content ??= {
-      items: [],
-      styles: Object.create(null),
-      lang,
-    });
-    for (const item of collected) {
+    for (const item of items) {
       content.items.push(item);
     }
     Object.assign(content.styles, styles);
   }
 
-  #layoutItems(items, getMetrics) {
-    const result = [];
-    for (const entry of items) {
-      const { run } = entry;
-      if (!run) {
-        result.push(entry);
-        continue;
-      }
-      if (run.leadingSpace) {
-        result.push(run.leadingSpace);
-      }
-      const metrics = getMetrics?.(entry.item.fontName);
-      if (metrics) {
-        layoutRun(entry, metrics, result);
-      } else {
-        result.push(entry.item);
-      }
-      result.at(-1).hasEOL = run.hasEOL;
+  #layoutItems(entries, getMetrics) {
+    const items = [];
+    for (const entry of entries) {
+      appendUnorderedItem(entry, getMetrics, items);
     }
-    return result;
+    return items;
   }
 
   addFont(name, font, heightScaled = false) {
@@ -1509,14 +1513,14 @@ class TextExtraction {
 
   send() {
     const content = this.#content;
-    if (!content || this.#sink.isCancelled) {
+    if (!content || this.#sink?.isCancelled) {
       return;
     }
     this.#content = null;
-    if (this.fonts) {
-      content.items = this.#fitItems(content.items, content.styles);
-    }
-    this.#sink.enqueue(content, content.items.length);
+    content.items = this.fonts
+      ? this.#fitItems(content.items, content.styles)
+      : this.#layoutItems(content.items);
+    this.#sink?.enqueue(content, content.items.length);
   }
 
   #fitItems(entries, styles) {
