@@ -2427,7 +2427,10 @@ class PartialEvaluator {
       styles: Object.create(null),
       lang,
     };
-    const textRuns = new TextRuns(item => textContent.items.push(item));
+    const textRuns = new TextRuns(
+      item => textContent.items.push(item),
+      textExtraction
+    );
     const textLayerFonts = textExtraction.fonts;
 
     const self = this;

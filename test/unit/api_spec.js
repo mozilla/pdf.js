@@ -181,6 +181,14 @@ describe("api", function () {
     return `/Span << ${actualTextEntry(text)} >> BDC ${operators} EMC`;
   }
 
+  function buildHighlightAnnotation(rect) {
+    const [x0, y0, x1, y1] = rect;
+    return (
+      `<< /Type /Annot /Subtype /Highlight /Rect [${rect.join(" ")}] ` +
+      `/QuadPoints [${x0} ${y1} ${x1} ${y1} ${x0} ${y0} ${x1} ${y0}] >>`
+    );
+  }
+
   function buildEmptyPagePdf(numPages = 1) {
     // Object 0 is reserved, and objects 1 and 2 are the catalog and page tree.
     const pageRefs = Array.from({ length: numPages }, (_, i) => i + 3);
@@ -5998,6 +6006,156 @@ page 1 / 3`);
         }
       });
 
+      it("groups supplementary RTL characters and keeps their marks with their bases", async function () {
+        await expectText(
+          "BT /F1 20 Tf 100 150 Td [<80> 1000 <81>] TJ " +
+            "1 0 0 1 10 120 Tm <80> Tj 11 0 Td <82> Tj -0.5 0 Td <81> Tj ET",
+          "\u{1e922}\u{1e923}\n\u{1e923}\u{1e944}\u{1e922}",
+          fontOptions([
+            ["u1E922", 500],
+            ["u1E923", 500],
+            ["u1E944", 0],
+          ])
+        );
+      });
+
+      it("keeps the zero-advance Arabic letters drawn ahead of the cursor in drawing order", async function () {
+        // Both zero-advance letters are drawn on the right of yeh, the second
+        // one below the baseline, and the cursor moves back for yeh.
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td <80> Tj 12 11 Td <83> Tj " +
+            "2 -12 Td <81> Tj -6 1 Td <82> Tj ET",
+          {
+            ...fontOptions([
+              ["uni0647", 500],
+              ["uni0631", 0],
+              ["uni064A", 500],
+              ["uni0646", 0],
+            ]),
+            pageEntries: "/Annots [6 0 R 7 0 R]",
+            objects: [
+              buildHighlightAnnotation([21, 160, 23, 164]),
+              buildHighlightAnnotation([17.5, 149, 18.5, 151]),
+            ],
+          }
+        );
+
+        await checkTextItems(pdfPage, items => {
+          expect(items.map(({ str, dir }) => [str, dir])).toEqual([
+            ["يرنه", "rtl"],
+          ]);
+          expect(items[0].transform[4]).toBeCloseTo(10, 6);
+          expect(items[0].width).toBeCloseTo(18, 6);
+        });
+        const annotations = await pdfPage.getAnnotations();
+        // The first highlight covers the raised noon. The second covers the
+        // synthetic position used to group the letters for text extraction.
+        expect(annotations.map(({ overlaidText }) => overlaidText)).toEqual([
+          "ن",
+          "",
+        ]);
+      });
+
+      it("keeps a zero-advance Arabic letter starting a text object with the glyph drawn on it", async function () {
+        await expectText(
+          "BT /F1 20 Tf 10 150 Td <80> Tj ET " +
+            "BT /F1 20 Tf 1 0 0 1 14 119 Tm <81> Tj -4 1 Td <82> Tj ET",
+          "ه\nير",
+          fontOptions([
+            ["uni0647", 500],
+            ["uni0631", 0],
+            ["uni064A", 500],
+          ])
+        );
+      });
+
+      it("keeps an Arabic mark with its base in either drawing direction", async function () {
+        // The shadda is drawn past the end of heh, then the cursor moves back
+        // for lam.
+        await expectText(
+          "BT /F1 20 Tf 10 150 Td <80> Tj 11 0 Td <81> Tj " +
+            "-0.5 0 Td <8283> Tj " +
+            "1 0 0 1 100 120 Tm <8281> Tj -10 0 Td <80> Tj ET",
+          "الّه\nلّه",
+          fontOptions([
+            ["uni0647", 500],
+            ["uni0651", 0],
+            ["uni0644", 500],
+            ["uni0627", 500],
+          ])
+        );
+      });
+
+      it("keeps a mark drawn before its Arabic base after a word space", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td <8020> Tj 18 -2 Td <81> Tj " +
+            "-3 2 Td <82> Tj ET",
+          fontOptions(
+            [
+              ["uni0647", 500],
+              ["uni0650", 0],
+              ["uni0645", 500],
+            ],
+            250
+          )
+        );
+
+        await checkTextItems(pdfPage, items => {
+          expect(items.map(({ str, dir }) => [str, dir])).toEqual([
+            ["مِ ه", "rtl"],
+          ]);
+        });
+      });
+
+      it("keeps a Thai mark drawn past the end of its base with that base", async function () {
+        await expectText(
+          "BT /F1 20 Tf 10 150 Td <80> Tj 11 0 Td <81> Tj " +
+            "-0.5 0 Td <82> Tj ET",
+          "จัด",
+          fontOptions([
+            ["uni0E08", 500],
+            ["uni0E31", 0],
+            ["uni0E14", 500],
+          ])
+        );
+      });
+
+      it("keeps a mark drawn after a Latin letter with that letter", async function () {
+        // The accent is drawn where the next Hebrew letter starts.
+        const line = "abcde\u0301\u05d1";
+        await expectText(
+          "BT /F1 20 Tf 10 150 Td <80818283848586> Tj " +
+            "0 -30 Td <8081828384> Tj /Span BMC <8586> Tj EMC " +
+            "0 -30 Td 2 Tc <8081828384> Tj /Span BMC /G gs <8586> Tj EMC ET",
+          [line, line, line].join("\n"),
+          {
+            ...fontOptions([
+              ["a", 500],
+              ["b", 500],
+              ["c", 500],
+              ["d", 500],
+              ["e", 500],
+              ["uni0301", 0],
+              ["uni05D1", 500],
+            ]),
+            // Loading graphics state yields after the Latin run is collected.
+            resources: "/ExtGState << /G << >> >>",
+          }
+        );
+      });
+
+      it("keeps a mark drawn after a digit with that digit", async function () {
+        await expectText(
+          "BT /F1 20 Tf 10 150 Td <808182> Tj ET",
+          "א1\u0301",
+          fontOptions([
+            ["one", 500],
+            ["uni0301", 0],
+            ["uni05D0", 500],
+          ])
+        );
+      });
+
       it("keeps joining Arabic glyphs which overlap more than kerning in one run", async function () {
         const pdfPage = await loadTextPage(
           "BT /F1 20 Tf 10 150 Td <80> Tj 5 0 Td <81> Tj ET",
@@ -10236,16 +10394,12 @@ small scripts as well as for`);
       rect,
       expected
     ) {
-      const [x0, y0, x1, y1] = rect;
       const loadingTask = getDocument({
         data: buildTextPdf(
           `BT /F1 20 Tf 10 150 Td ${showActualText(text, operators)} ET`,
           {
             pageEntries: "/Annots [6 0 R]",
-            objects: [
-              `<< /Type /Annot /Subtype /Highlight /Rect [${rect.join(" ")}] ` +
-                `/QuadPoints [${x0} ${y1} ${x1} ${y1} ${x0} ${y0} ${x1} ${y0}] >>`,
-            ],
+            objects: [buildHighlightAnnotation(rect)],
           }
         ),
       });

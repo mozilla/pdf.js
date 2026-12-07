@@ -1005,6 +1005,13 @@
     "type": "text"
   },
   {
+    "id": "basmala-text",
+    "file": "pdfs/basmala.pdf",
+    "md5": "7623984c3c0cbcb2afc32c6fd031c2b7",
+    "rounds": 1,
+    "type": "text"
+  },
+  {
     "id": "complexttffont-pdf",
     "file": "pdfs/complex_ttf_font.pdf",
     "md5": "76de93f9116b01b693bf8583b3e76d91",

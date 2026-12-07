@@ -27,6 +27,7 @@ import {
   bidi,
   getLogicalDirection,
   getVisualPositions,
+  isLtrMarkBase,
   isRtlGlyph,
 } from "./bidi.js";
 import { stringToPDFString } from "./string_utils.js";
@@ -46,6 +47,9 @@ const MIN_SPACE_GAP = 30;
 const MIN_CSS_SPACING = 1 / 160;
 const MAX_GLYPH_OVERLAP = 200;
 const MAX_INLINE_SPACE = 600; // thousandths of an em
+const NON_SPACING_MARK = /^\p{Mn}+$/u;
+// How far from the cursor a zero-advance letter can be drawn.
+const MAX_ZERO_ADVANCE_SHIFT = 2000; // thousandths of an em
 // In page units, how far the cursor can move back before the previous glyph's
 // origin and stay in its run.
 const POSITION_TOLERANCE = 0.75;
@@ -125,6 +129,72 @@ function hasReflectedBaseline({ transform, vertical }) {
   return (
     !vertical && d > 0 && transform[0] * d - transform[1] * transform[2] < 0
   );
+}
+
+// Project the distance between two origins onto a shared horizontal baseline.
+function getBaselineDistance(from, to, tolerance, length) {
+  const a = from[0],
+    b = from[1];
+  const dot = a * to[0] + b * to[1];
+  if (dot <= 0 || Math.abs(a * to[1] - b * to[0]) > 1e-6 * dot) {
+    return NaN;
+  }
+  const dx = to[4] - from[4],
+    dy = to[5] - from[5];
+  length ??= Math.hypot(a, b);
+  return Math.abs(a * dy - b * dx) <= length * tolerance
+    ? (a * dx + b * dy) / length
+    : NaN;
+}
+
+function createGlyph(
+  unicode,
+  isUnicodeVisual,
+  offset,
+  advance,
+  charSpacing,
+  space,
+  trackingStart
+) {
+  return {
+    unicode,
+    isUnicodeVisual,
+    offset,
+    advance,
+    charSpacing,
+    space,
+    trackingStart,
+    // A single PDF glyph can map to several Unicode characters. Keep this
+    // separate from marks later attached to the glyph for bidi and kerning.
+    ligature:
+      unicode.length > 2 ||
+      (unicode.length === 2 && unicode.codePointAt(0) <= 0xffff),
+  };
+}
+
+// Whether a glyph is on the baseline of a held zero-advance letter and, when
+// it has an advance, starts before the letter and ends after it.
+function isNearZeroAdvance(zero, fontName, transform, advance) {
+  const t = zero.transform;
+  if (zero.fontName !== fontName || !hasSameAxes(t, transform)) {
+    return false;
+  }
+  const length = Math.hypot(t[0], t[1]);
+  const along = getBaselineDistance(
+    t,
+    transform,
+    Math.hypot(t[2], t[3]),
+    length
+  );
+  const em = length / 1000;
+  if (!advance) {
+    return Math.abs(along) <= MAX_ZERO_ADVANCE_SHIFT * em;
+  }
+  // After a word space, moving back to draw the base identifies a mark
+  // positioned over that base.
+  const maxAlong =
+    zero.isMark && zero.space ? -POSITION_TOLERANCE : POSITION_TOLERANCE;
+  return along <= maxAlong && along + advance * em >= -POSITION_TOLERANCE;
 }
 
 function unmirrorTransform(transform, width) {
@@ -288,6 +358,8 @@ class ActualText {
 class TextRuns {
   #emit;
 
+  #textExtraction;
+
   #run = null;
 
   // The run of the last glyph, which may already be flushed.
@@ -308,8 +380,14 @@ class TextRuns {
   // text comes back to its baseline.
   #pendingBreak = null;
 
-  constructor(emit) {
+  // Zero-advance RTL letters or a mark, held until the next glyph: some fonts
+  // draw them ahead of the cursor, which then moves back to draw a glyph under
+  // them.
+  #zeroAdvance = [];
+
+  constructor(emit, textExtraction) {
     this.#emit = emit;
+    this.#textExtraction = textExtraction;
   }
 
   addSpace() {
@@ -329,6 +407,7 @@ class TextRuns {
   ) {
     // The evaluator has already flushed the source run at the marked-content
     // boundary. Keep this replacement in its own run too.
+    this.#replayZeroAdvance();
     this.addGlyph(
       fontName,
       start ? transformAt(transform, start, vertical) : transform,
@@ -338,7 +417,8 @@ class TextRuns {
       advance,
       charSpacing,
       spaceWidth,
-      vertical
+      vertical,
+      /* lookAhead = */ false
     );
     const run = this.#run;
     if (run) {
@@ -352,7 +432,9 @@ class TextRuns {
     }
   }
 
-  addGlyph(
+  // Return the glyphs to attach, null to add the glyph on its own, or false
+  // when it has been held for a later glyph.
+  #handleZeroAdvance(
     fontName,
     transform,
     textRise,
@@ -363,6 +445,193 @@ class TextRuns {
     spaceWidth,
     vertical
   ) {
+    const held = this.#zeroAdvance;
+    const zeroAdvance =
+      !vertical &&
+      advance === 0 &&
+      transform[0] * transform[3] - transform[1] * transform[2] > 0;
+    const holdLetter = zeroAdvance && isRtlGlyph(unicode);
+    if (held.length) {
+      const first = held[0];
+      const last = held.at(-1);
+      if (
+        advance === 0 &&
+        !this.#space &&
+        isZeroWidth(unicode) &&
+        isNearZeroAdvance(last, fontName, transform, 0)
+      ) {
+        // A mark on the last held letter.
+        last.unicode += unicode;
+        last.charSpacing += charSpacing;
+        return false;
+      }
+      if (
+        !vertical &&
+        advance > 0 &&
+        (!first.isMark ||
+          (isRtlGlyph(unicode) && this.#isAfterPrevGlyph(transform))) &&
+        held.every(zero =>
+          isNearZeroAdvance(zero, fontName, transform, advance)
+        )
+      ) {
+        this.#zeroAdvance = [];
+        this.#space ||= first.space;
+        this.#trackingStart ||= first.trackingStart;
+        return held;
+      }
+      if (
+        !holdLetter ||
+        first.isMark ||
+        !isNearZeroAdvance(first, fontName, transform, 0)
+      ) {
+        this.#replayZeroAdvance();
+      }
+    }
+    // RTL text drawn from left to right can draw a mark before its base,
+    // even when a word space precedes the mark.
+    const isMark =
+      zeroAdvance &&
+      !holdLetter &&
+      !this.#run?.logicalRTL &&
+      NON_SPACING_MARK.test(unicode);
+    if (!holdLetter && !isMark) {
+      return null;
+    }
+    if (isMark && !this.#space && this.#isAfterLtrBase(fontName, transform)) {
+      // Marks on the active run are attached by addGlyph.
+      if (this.#run) {
+        return null;
+      }
+      if (
+        this.#textExtraction.attachMark(
+          this.#prevRun,
+          this.#prevGlyph,
+          unicode,
+          charSpacing
+        )
+      ) {
+        return false;
+      }
+    }
+    this.#zeroAdvance.push({
+      isMark,
+      fontName,
+      transform: transform.slice(),
+      textRise,
+      unicode,
+      isUnicodeVisual,
+      charSpacing,
+      spaceWidth,
+      space: this.#space,
+      trackingStart: this.#trackingStart,
+    });
+    this.#space = this.#trackingStart = false;
+    return false;
+  }
+
+  // A marked-content boundary can flush the LTR base before its mark arrives.
+  #isAfterLtrBase(fontName, transform) {
+    const base = this.#prevGlyph;
+    if (!base || !isLtrMarkBase(base.unicode.codePointAt(0))) {
+      return false;
+    }
+    if (this.#run) {
+      return true;
+    }
+    const run = this.#prevRun;
+    if (
+      run.vertical ||
+      run.hasEOL ||
+      run.isActualText ||
+      run.fontName !== fontName ||
+      !hasSameAxes(this.#prevTransform, transform)
+    ) {
+      return false;
+    }
+    const distance = getBaselineDistance(
+      this.#prevTransform,
+      transform,
+      run.height / 2,
+      1000 * run.scale
+    );
+    const end = (base.advance + Math.max(0, base.charSpacing)) * run.scale;
+    return (
+      distance >= -POSITION_TOLERANCE && distance <= end + POSITION_TOLERANCE
+    );
+  }
+
+  // Whether a glyph isn't drawn on the left of the previous one on its line.
+  #isAfterPrevGlyph(transform) {
+    const t = this.#prevTransform;
+    if (!this.#prevGlyph || !hasSameAxes(t, transform)) {
+      return true;
+    }
+    const distance = getBaselineDistance(t, transform, Math.hypot(t[2], t[3]));
+    return Number.isNaN(distance) || distance > 0;
+  }
+
+  // Add the held letters as drawn, without the next glyph.
+  #replayZeroAdvance() {
+    const held = this.#zeroAdvance;
+    if (!held.length) {
+      return;
+    }
+    this.#zeroAdvance = [];
+    const space = this.#space,
+      trackingStart = this.#trackingStart;
+    for (const zero of held) {
+      this.#space = zero.space;
+      this.#trackingStart = zero.trackingStart;
+      this.addGlyph(
+        zero.fontName,
+        zero.transform,
+        zero.textRise,
+        zero.unicode,
+        zero.isUnicodeVisual,
+        0,
+        zero.charSpacing,
+        zero.spaceWidth,
+        /* vertical = */ false,
+        /* lookAhead = */ false
+      );
+    }
+    this.#space ||= space;
+    this.#trackingStart ||= trackingStart;
+  }
+
+  addGlyph(
+    fontName,
+    transform,
+    textRise,
+    unicode,
+    isUnicodeVisual,
+    advance,
+    charSpacing,
+    spaceWidth,
+    vertical,
+    lookAhead = true
+  ) {
+    let held;
+    if (
+      (this.#zeroAdvance.length || (!vertical && advance === 0)) &&
+      lookAhead
+    ) {
+      held = this.#handleZeroAdvance(
+        fontName,
+        transform,
+        textRise,
+        unicode,
+        isUnicodeVisual,
+        advance,
+        charSpacing,
+        spaceWidth,
+        vertical
+      );
+      if (held === false) {
+        return;
+      }
+    }
+
     // Project onto the writing axis: +x for horizontal text, -y for vertical.
     const axis = vertical ? 2 : 0;
     const sign = vertical ? -1 : 1;
@@ -470,7 +739,7 @@ class TextRuns {
         !returnsToLine &&
         shift > height * (movesBack || overlaps ? 0.5 : 1)
       ) {
-        this.flush(true);
+        this.#flushRun(true);
       } else if (
         !run ||
         !sameFontAndAxes ||
@@ -480,7 +749,7 @@ class TextRuns {
         Math.abs((y - run.transform[5]) * pa - (x - run.transform[4]) * pb) >
           baselineLength * 0.25
       ) {
-        this.flush();
+        this.#flushRun();
         // A lower run that does not reach the previous baseline may be inline
         // if later text returns to that baseline. The cross product tells us
         // which side is below, even for rotated or reflected text.
@@ -542,36 +811,59 @@ class TextRuns {
         tolerance: pendingTolerance,
       };
     }
-    const { glyphs, transform: start } = this.#run;
+    const run = this.#run;
+    const { glyphs, transform: start } = run;
     const offset =
       ((x - start[4]) * a + (y - start[5]) * b) / (1000 * scale * scale);
-    // A single PDF glyph can map to several Unicode characters. Keep this
-    // separate from marks later attached to the glyph for bidi and kerning.
-    const ligature =
-      unicode.length > 2 ||
-      (unicode.length === 2 && unicode.codePointAt(0) <= 0xffff);
-    this.#run.hasLigatures ||= ligature;
-    const glyph = {
+    let space = glyphs.length > 0 && this.#space,
+      trackingStart = this.#trackingStart;
+    this.#space = this.#trackingStart = false;
+    const mark = held?.[0].isMark ? held[0] : null;
+    if (held && !mark) {
+      // Place held letters between the previous glyph and the new base.
+      const heldOffset = offset + (run.logicalRTL ? advance : 0);
+      for (const zero of held) {
+        const letter = createGlyph(
+          zero.unicode,
+          zero.isUnicodeVisual,
+          heldOffset,
+          0,
+          zero.charSpacing,
+          space,
+          trackingStart
+        );
+        if (this.#textExtraction.isIntersecting) {
+          letter.sourceTransform = zero.transform;
+        }
+        run.hasLigatures ||= letter.ligature;
+        glyphs.push(letter);
+        space = trackingStart = false;
+      }
+    }
+    const glyph = createGlyph(
       unicode,
       isUnicodeVisual,
       offset,
       advance,
       charSpacing,
-      space: glyphs.length > 0 && this.#space,
-      trackingStart: this.#trackingStart,
-      ligature,
-    };
+      space,
+      trackingStart
+    );
+    if (mark) {
+      glyph.unicode += mark.unicode;
+      glyph.charSpacing += mark.charSpacing;
+    }
+    run.hasLigatures ||= glyph.ligature;
     glyphs.push(glyph);
-    this.#prevRun = this.#run;
+    this.#prevRun = run;
     this.#prevGlyph = glyph;
     this.#prevTransform.set(transform);
     this.#prevTextRise = textRise;
-    this.#space = false;
-    this.#trackingStart = false;
   }
 
   // Text without glyphs, e.g. an empty line in a form field, can end a line.
   addEmptyText(transform, textRise, vertical) {
+    this.#replayZeroAdvance();
     const prevRun = this.#prevRun;
     if (prevRun?.vertical !== vertical) {
       return;
@@ -609,6 +901,11 @@ class TextRuns {
   }
 
   flush(hasEOL = false) {
+    this.#replayZeroAdvance();
+    this.#flushRun(hasEOL);
+  }
+
+  #flushRun(hasEOL = false) {
     if (hasEOL) {
       this.settlePendingBreak();
     }
@@ -1267,14 +1564,14 @@ function intersectRun(intersector, run) {
     const step = run.logicalRTL ? -1 : 1;
     const end = run.logicalRTL ? -1 : glyphs.length;
     for (let i = run.logicalRTL ? glyphs.length - 1 : 0; i !== end; i += step) {
-      const { unicode, offset, advance, space } = glyphs[i];
+      const { unicode, offset, advance, space, sourceTransform } = glyphs[i];
       if (run.logicalRTL ? glyphs[i + 1]?.space : space) {
         intersector.addExtraChar(" ");
       }
       const middle = (offset + advance / 2) / 1000;
       intersector.addGlyph(
-        transform[4] + a * middle,
-        transform[5] + b * middle,
+        sourceTransform?.[4] ?? transform[4] + a * middle,
+        sourceTransform?.[5] ?? transform[5] + b * middle,
         unicode
       );
     }
@@ -1456,6 +1753,10 @@ class TextExtraction {
     this.fonts = idFactory ? new TextLayerFonts(idFactory, debugFonts) : null;
   }
 
+  get isIntersecting() {
+    return this.#intersector !== null;
+  }
+
   ensureNotCancelled() {
     if (this.#sink?.isCancelled) {
       throw new AbortException("Text content stream cancelled.");
@@ -1538,6 +1839,22 @@ class TextExtraction {
       content.items.push(item);
     }
     Object.assign(content.styles, styles);
+  }
+
+  attachMark(run, glyph, unicode, charSpacing) {
+    if (this.#intersector) {
+      return false;
+    }
+    glyph.unicode += unicode;
+    glyph.charSpacing += charSpacing;
+    const entry = run.bidiRun;
+    if (entry) {
+      // The evaluator may have yielded after emitting the base. Refresh its
+      // bidi text while keeping the spacing measurements and glyph positions.
+      const font = this.#fonts.get(run.fontName);
+      Object.assign(entry, getBidiRun(run, entry.unmirrored, this.fonts, font));
+    }
+    return true;
   }
 
   #layoutItems(entries, getMetrics) {

@@ -106,6 +106,11 @@ function isStrongLtrCodePoint(codePoint) {
   return getCodePointClass(codePoint) === "L";
 }
 
+function isLtrMarkBase(codePoint) {
+  const type = getCodePointClass(codePoint);
+  return type === "L" || type === "EN" || type === "AN";
+}
+
 // The contextual forms applied by the browser's Arabic shaper.
 const JoiningForm = {
   NONE: 0,
@@ -650,6 +655,7 @@ export {
   getLogicalDirection,
   getMirroredChar,
   getVisualPositions,
+  isLtrMarkBase,
   isRtlCodePoint,
   isRtlGlyph,
   isStrongLtrCodePoint,
