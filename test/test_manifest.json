@@ -4022,6 +4022,20 @@
     "type": "eq"
   },
   {
+    "id": "bug2099432_w",
+    "file": "pdfs/bug2099432_w.pdf",
+    "md5": "07d0a1dfa9ed685abaddd90d8d573419",
+    "rounds": 1,
+    "type": "load"
+  },
+  {
+    "id": "bug2099432_w2",
+    "file": "pdfs/bug2099432_w2.pdf",
+    "md5": "40106fa6a1c28a81f06b610dbe2ca9ef",
+    "rounds": 1,
+    "type": "load"
+  },
+  {
     "id": "issue9367",
     "file": "pdfs/issue9367.pdf",
     "md5": "81a2c6f1fe5d1bb00ff0479aa6547155",
