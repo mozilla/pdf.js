@@ -18,6 +18,7 @@ import {
   BidiClassRanges,
   BidiMirroringPairs,
 } from "./bidi_tables.js";
+import { reverseRange } from "./core_utils.js";
 
 // Implements a subset of the Unicode Bidirectional Algorithm (UBA).
 // Specification: https://www.unicode.org/reports/tr9/tr9-48.html
@@ -209,14 +210,6 @@ function findUnequal(arr, start, value, end = arr.length) {
   return end;
 }
 
-function reverseValues(arr, start, end) {
-  for (let i = start, j = end - 1; i < j; ++i, --j) {
-    const temp = arr[i];
-    arr[i] = arr[j];
-    arr[j] = temp;
-  }
-}
-
 function mirrorCharacters(levels, start, end) {
   let changed = false;
   for (let i = start; i < end; ++i) {
@@ -245,7 +238,7 @@ function createBidiText(str, isLTR, vertical = false) {
 // These are used in bidi(), which is called frequently. We re-use them on
 // each call to avoid unnecessary allocations.
 const chars = [];
-const types = [];
+const charTypes = [];
 const glyphTexts = [];
 
 /**
@@ -285,26 +278,25 @@ function bidi(
 
   // Get types and fill arrays
   chars.length = strLength;
-  types.length = strLength;
+  charTypes.length = strLength;
   let numBidi = 0;
   let numChars = strLength;
 
-  let i, ii;
   if (!bmpClasses) {
     initBidiClasses();
   }
-  for (i = 0; i < strLength; ++i) {
+  for (let i = 0; i < strLength; ++i) {
     const charCode = str.codePointAt(i);
     const charType = getBidiClass(charCode);
     if (isRtlClass(charType)) {
       numBidi++;
     }
-    types[i] = charType;
+    charTypes[i] = charType;
     if (charCode > 0xffff) {
       // Keep the surrogate pair together, the empty slot preserves indices.
       chars[i] = str.slice(i, i + 2);
       chars[++i] = "";
-      types[i] = charType;
+      charTypes[i] = charType;
       numChars--;
     } else {
       chars[i] = str.charAt(i);
@@ -330,7 +322,58 @@ function bidi(
       startLevel = 1;
     }
   }
+  const levels = resolveLevels(charTypes, startLevel);
+  if (glyphs) {
+    let pos = 0;
+    for (const glyph of glyphs) {
+      const { unicode = glyph, isUnicodeVisual } = glyph;
+      const end = pos + unicode.length;
+      if (
+        unicode.length > 1 &&
+        findUnequal(levels, pos + 1, levels[pos], end) === end
+      ) {
+        // Store the whole glyph in one slot. Empty strings in the remaining
+        // slots preserve the indices used by the character levels.
+        chars[pos] = unicode;
+        chars.fill("", pos + 1, end);
+      }
+      // Undo L4 for the glyphs whose Unicode is the shape's character.
+      if (isUnicodeVisual && mirrorCharacters(levels, pos, end) && onMirror) {
+        onMirror(glyph, chars.slice(pos, end).join(""));
+      }
+      pos = end;
+    }
+  } else if (!returnPositions) {
+    mirrorCharacters(levels, 0, strLength);
+  }
+
+  let numPositions = 0;
+  if (returnPositions) {
+    // Reorder the code point indices instead of the characters. Empty slots
+    // belong to the trailing surrogates of supplementary code points.
+    for (let i = 0; i < strLength; i++) {
+      chars[i] = chars[i] ? numPositions++ : -1;
+    }
+  }
+  reorderByLevel(chars, levels);
+
+  if (!returnPositions) {
+    return createBidiText(chars.join(""), isLTR);
+  }
+  const positions = new Array(numPositions);
+  let position = 0;
+  for (const logicalIndex of chars) {
+    if (logicalIndex !== -1) {
+      positions[logicalIndex] = position++;
+    }
+  }
+  return positions;
+}
+
+function resolveLevels(types, startLevel) {
+  const strLength = types.length;
   const levels = new Array(strLength).fill(startLevel);
+  let i;
 
   /*
    X1-X10: skip most of this, since we are NOT doing the embeddings.
@@ -522,110 +565,35 @@ function bidi(
     }
   }
 
-  /*
-   L1. On each line, reset the embedding level of the following characters to
-   the paragraph embedding level:
+  return levels;
+}
 
-   segment separators,
-   paragraph separators,
-   any sequence of whitespace characters preceding a segment separator or
-   paragraph separator, and any sequence of white space characters at the end
-   of the line.
-   */
-
-  // don't bother as text is only single line
-
-  /*
-   L2. From the highest level found in the text to the lowest odd level on
-   each line, reverse any contiguous sequence of characters that are at that
-   level or higher.
-   */
-
-  // find highest level & lowest odd level
+// L2. Reverse contiguous sequences at successively lower embedding levels.
+// Each input is a single line, with line breaks handled by the caller.
+function reorderByLevel(values, levels) {
   let highestLevel = -1;
-  let lowestOddLevel = 99;
-  let level;
-  for (i = 0, ii = levels.length; i < ii; ++i) {
-    level = levels[i];
-    if (highestLevel < level) {
-      highestLevel = level;
-    }
-    if (lowestOddLevel > level && isOdd(level)) {
+  let lowestOddLevel = Infinity;
+  for (let i = 0, ii = levels.length; i < ii; ++i) {
+    const level = levels[i];
+    highestLevel = Math.max(highestLevel, level);
+    if (isOdd(level) && level < lowestOddLevel) {
       lowestOddLevel = level;
     }
   }
 
-  if (glyphs) {
-    let pos = 0;
-    for (const glyph of glyphs) {
-      const { unicode = glyph, isUnicodeVisual } = glyph;
-      const end = pos + unicode.length;
-      if (
-        unicode.length > 1 &&
-        findUnequal(levels, pos + 1, levels[pos], end) === end
-      ) {
-        // Store the whole glyph in one slot. Empty strings in the remaining
-        // slots preserve the indices used by the character levels.
-        chars[pos] = unicode;
-        chars.fill("", pos + 1, end);
-      }
-      // Undo L4 for the glyphs whose Unicode is the shape's character.
-      if (isUnicodeVisual && mirrorCharacters(levels, pos, end) && onMirror) {
-        onMirror(glyph, chars.slice(pos, end).join(""));
-      }
-      pos = end;
-    }
-  } else if (!returnPositions) {
-    mirrorCharacters(levels, 0, strLength);
-  }
-
-  let numPositions = 0;
-  if (returnPositions) {
-    // Reorder the code point indices instead of the characters. Empty slots
-    // belong to the trailing surrogates of supplementary code points.
-    for (i = 0; i < strLength; i++) {
-      chars[i] = chars[i] ? numPositions++ : -1;
-    }
-  }
-  // Reverse the spans at each level.
-  for (level = highestLevel; level >= lowestOddLevel; --level) {
-    // find segments to reverse
+  for (let level = highestLevel; level >= lowestOddLevel; --level) {
     let start = -1;
-    for (i = 0, ii = levels.length; i < ii; ++i) {
-      if (levels[i] < level) {
+    for (let i = 0, ii = levels.length; i <= ii; ++i) {
+      if (i === ii || levels[i] < level) {
         if (start >= 0) {
-          reverseValues(chars, start, i);
+          reverseRange(values, start, i);
           start = -1;
         }
       } else if (start < 0) {
         start = i;
       }
     }
-    if (start >= 0) {
-      reverseValues(chars, start, levels.length);
-    }
   }
-
-  /*
-   L3. Combining marks applied to a right-to-left base character will at this
-   point precede their base character. If the rendering engine expects them to
-   follow the base characters in the final display process, then the ordering
-   of the marks and the base character must be reversed.
-   */
-
-  // don't bother for now
-
-  if (!returnPositions) {
-    return createBidiText(chars.join(""), isLTR);
-  }
-  const positions = new Array(numPositions);
-  let position = 0;
-  for (const logicalIndex of chars) {
-    if (logicalIndex !== -1) {
-      positions[logicalIndex] = position++;
-    }
-  }
-  return positions;
 }
 
 // The visual position of each code point of a text in logical order.

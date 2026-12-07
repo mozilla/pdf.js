@@ -30,6 +30,7 @@ import {
   isLtrMarkBase,
   isRtlGlyph,
 } from "./bidi.js";
+import { reverseRange } from "./core_utils.js";
 import { stringToPDFString } from "./string_utils.js";
 
 // Check printable ASCII before the larger Unicode set.
@@ -1524,12 +1525,7 @@ function layoutSpan(
   append(first, last);
   if (rtl) {
     // Only reverse the items contributed by this run.
-    let end = items.length - 1;
-    for (let i = firstItem; i < end; i++, end--) {
-      const item = items[i];
-      items[i] = items[end];
-      items[end] = item;
-    }
+    reverseRange(items, firstItem);
   }
 }
 
