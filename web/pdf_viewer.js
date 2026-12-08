@@ -1467,6 +1467,11 @@ class PDFViewer {
       viewer.append(spread);
     }
     this.l10n.resume();
+    // The observer didn't see the inserted page(s). Translate just the
+    // landmarks, without retranslating the contents of a reattached page.
+    for (const { div } of state.pages) {
+      this.l10n.translateOnce(div);
+    }
 
     state.scrollDown = pageNumber >= state.previousPageNumber;
     state.previousPageNumber = pageNumber;

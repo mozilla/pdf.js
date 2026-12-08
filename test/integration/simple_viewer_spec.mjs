@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+import { FSI, PDI } from "./test_utils.mjs";
+
 // Integration tests for the simple viewer (test/components/).
 
 function getSelector(id) {
@@ -24,6 +26,42 @@ function getAnnotationSelector(id) {
 }
 
 describe("Simple viewer", () => {
+  it("localizes each single-page viewer landmark as the user navigates", async () => {
+    const origin = new URL(global.integrationBaseUrl).origin;
+    await Promise.all(
+      global.integrationSessions.map(async ({ browser, name }) => {
+        const page = await browser.newPage();
+        try {
+          await page.evaluateOnNewDocument(() => {
+            Object.defineProperty(navigator, "language", { value: "en-US" });
+          });
+          await page.goto(
+            `${origin}/test/components/simple-viewer.html?singlePage`
+          );
+          await page.waitForSelector(
+            "[data-page-number='1'] .textLayer .endOfContent"
+          );
+          for (const pageNumber of [1, 2, 1]) {
+            await page.evaluate(n => {
+              window.pdfViewer.currentPageNumber = n;
+            }, pageNumber);
+            const landmark = await page.waitForSelector(
+              `[role='region'][data-page-number='${pageNumber}'][aria-label]`
+            );
+            const label = await landmark.evaluate(div =>
+              div.getAttribute("aria-label")
+            );
+            expect(label)
+              .withContext(`In ${name}`)
+              .toBe(`Page ${FSI}${pageNumber}${PDI}`);
+          }
+        } finally {
+          await page.close();
+        }
+      })
+    );
+  });
+
   describe("TextLayerBuilder without abortSignal", () => {
     let pages;
 

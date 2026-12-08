@@ -19,6 +19,7 @@ import { GenericL10n } from "../../web/genericl10n.js";
 import { PDFFindController } from "../../web/pdf_find_controller.js";
 import { PDFLinkService } from "../../web/pdf_link_service.js";
 import { PDFScriptingManager } from "../../web/pdf_scripting_manager.component.js";
+import { PDFSinglePageViewer } from "../../web/pdf_single_page_viewer.js";
 import { PDFViewer } from "../../web/pdf_viewer.js";
 
 // The workerSrc property shall be specified.
@@ -52,7 +53,8 @@ const WASM_URL =
     ? "../../build/generic/web/wasm/"
     : "../../build/wasm/";
 
-const fileUrl = new URLSearchParams(location.search).get("file") ?? DEFAULT_URL;
+const params = new URLSearchParams(location.search);
+const fileUrl = params.get("file") ?? DEFAULT_URL;
 
 const container = document.getElementById("viewerContainer");
 
@@ -76,7 +78,8 @@ const pdfScriptingManager = new PDFScriptingManager({
   wasmUrl: WASM_URL,
 });
 
-const pdfViewer = new PDFViewer({
+const Viewer = params.has("singlePage") ? PDFSinglePageViewer : PDFViewer;
+const pdfViewer = new Viewer({
   container,
   eventBus,
   l10n: new GenericL10n(navigator.language),
@@ -87,6 +90,7 @@ const pdfViewer = new PDFViewer({
 pdfLinkService.setViewer(pdfViewer);
 pdfScriptingManager.setViewer(pdfViewer);
 window.pdfScriptingManager = pdfScriptingManager;
+window.pdfViewer = pdfViewer;
 
 eventBus.on("pagesinit", function () {
   // We can use pdfViewer now, e.g. let's change default scale.
