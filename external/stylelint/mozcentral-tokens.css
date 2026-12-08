@@ -89,6 +89,9 @@
   --space-xxsmall: initial;
   --text-color: initial;
   --text-color-deemphasized: initial;
+  --toolbox-background-color: initial;
+  --toolbox-background-gradient-leading: initial;
+  --toolbox-background-gradient-trailing: initial;
   --toolbar-background-color: initial;
   --toolbarbutton-background-color-active: initial;
   --toolbarbutton-background-color-hover: initial;
