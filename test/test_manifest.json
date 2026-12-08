@@ -10301,6 +10301,13 @@
     "isOffscreenCanvasSupported": false
   },
   {
+    "id": "issue22708",
+    "file": "pdfs/issue22708.pdf",
+    "md5": "d44a5098807fb7094ff18e12b0405c1a",
+    "rounds": 1,
+    "type": "eq"
+  },
+  {
     "id": "bug1820909",
     "file": "pdfs/bug1820909.pdf",
     "md5": "d95a83a868671a03cbf322f16b2e2b9d",

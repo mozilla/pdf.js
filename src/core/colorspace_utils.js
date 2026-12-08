@@ -26,7 +26,7 @@ import {
   PatternCS,
 } from "./colorspace.js";
 import { Dict, Name, Ref } from "./primitives.js";
-import { shadow, unreachable, warn } from "../shared/util.js";
+import { FormatError, shadow, unreachable, warn } from "../shared/util.js";
 import { IccColorSpace } from "./icc_colorspace.js";
 import { MathClamp } from "../shared/math_clamp.js";
 import { MissingDataException } from "./core_utils.js";
@@ -55,6 +55,7 @@ class ColorSpaceUtils {
       resources,
       pdfFunctionFactory,
       globalColorSpaceCache,
+      seenObjId: new Set(),
     };
     let csName, csRef;
 
@@ -112,8 +113,26 @@ class ColorSpaceUtils {
   }
 
   static async #parse(cs, options) {
-    const { xref, resources, pdfFunctionFactory, globalColorSpaceCache } =
-      options;
+    const {
+      xref,
+      resources,
+      pdfFunctionFactory,
+      globalColorSpaceCache,
+      seenObjId,
+    } = options;
+
+    let objId;
+    if (cs instanceof Ref) {
+      objId = cs.toString();
+    } else if (cs instanceof Dict) {
+      objId = cs.objId;
+    }
+    if (objId) {
+      if (seenObjId.has(objId)) {
+        throw new FormatError(`Circular color space: ${objId}`);
+      }
+      seenObjId.add(objId);
+    }
 
     cs = xref.fetchIfRef(cs);
     if (cs instanceof Name) {
