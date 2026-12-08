@@ -149,6 +149,8 @@ function createActualTextState() {
 class ActualText {
   #first = null;
 
+  #firstIsWhitespace = false;
+
   #positions;
 
   #start = 0;
@@ -171,7 +173,8 @@ class ActualText {
     advance,
     charSpacing,
     spaceWidth,
-    vertical
+    vertical,
+    isWhitespace
   ) {
     const axis = vertical ? 2 : 0;
     const sign = vertical ? -1 : 1;
@@ -197,7 +200,8 @@ class ActualText {
     }
 
     const first = this.#first;
-    if (!first) {
+    // Whitespace supplies a baseline until the first non-whitespace glyph.
+    if (!first || (this.#firstIsWhitespace && !isWhitespace)) {
       this.#first = {
         fontName,
         transform: transform.slice(),
@@ -212,11 +216,13 @@ class ActualText {
         vertical,
         charSpacing,
       };
+      this.#firstIsWhitespace = isWhitespace;
+      this.#start = 0;
       this.#end = Math.max(0, advance);
       return;
     }
-    // A span has one baseline: only the glyphs on the first line give the
-    // extent of the replacement.
+    // A span has one baseline: only the glyphs on the line of the first one
+    // give the extent of the replacement.
     const projection = a * first.a + b * first.b;
     if (
       first.vertical !== vertical ||
