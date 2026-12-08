@@ -13,7 +13,11 @@
  * limitations under the License.
  */
 
-import { BidiClassRanges, BidiMirroringPairs } from "./bidi_tables.js";
+import {
+  ArabicJoiningRanges,
+  BidiClassRanges,
+  BidiMirroringPairs,
+} from "./bidi_tables.js";
 
 // Implements a subset of the Unicode Bidirectional Algorithm (UBA).
 // Specification: https://www.unicode.org/reports/tr9/tr9-48.html
@@ -96,6 +100,65 @@ function isRtlCodePoint(codePoint) {
 
 function isStrongLtrCodePoint(codePoint) {
   return getCodePointClass(codePoint) === "L";
+}
+
+// The contextual forms applied by the browser's Arabic shaper.
+const JoiningForm = {
+  NONE: 0,
+  ISOLATED: 1,
+  INITIAL: 2,
+  MEDIAL: 3,
+  FINAL: 4,
+};
+
+const TRANSPARENT_REGEXP = /[\p{Mn}\p{Me}\p{Cf}]/u;
+
+let joiningTypes = null;
+
+function getJoiningType(codePoint) {
+  if (!joiningTypes) {
+    joiningTypes = new Map();
+    for (const [type, ranges] of Object.entries(ArabicJoiningRanges)) {
+      for (let i = 0, ii = ranges.length; i < ii; i += 2) {
+        for (let cp = ranges[i]; cp <= ranges[i + 1]; cp++) {
+          joiningTypes.set(cp, type);
+        }
+      }
+    }
+  }
+  return (
+    joiningTypes.get(codePoint) ??
+    (TRANSPARENT_REGEXP.test(String.fromCodePoint(codePoint)) ? "T" : "U")
+  );
+}
+
+/**
+ * @param {number[]} codePoints - In logical order.
+ * @returns {Uint8Array} The `JoiningForm` of each code point.
+ */
+function getJoiningForms(codePoints) {
+  const forms = new Uint8Array(codePoints.length);
+  let previous = -1,
+    joinsNext = false;
+  for (let i = 0, ii = codePoints.length; i < ii; i++) {
+    const type = getJoiningType(codePoints[i]);
+    if (type === "T") {
+      continue;
+    }
+    const joined = joinsNext && type !== "U";
+    if (type === "D" || type === "R") {
+      forms[i] = joined ? JoiningForm.FINAL : JoiningForm.ISOLATED;
+    }
+    if (joined && forms[previous]) {
+      forms[previous] =
+        forms[previous] === JoiningForm.FINAL
+          ? JoiningForm.MEDIAL
+          : JoiningForm.INITIAL;
+    }
+    previous = i;
+    joinsNext = type === "D" || type === "C";
+  }
+  return forms;
 }
 
 function isOdd(i) {
@@ -557,9 +620,11 @@ function getLogicalDirection(text) {
 
 export {
   bidi,
+  getJoiningForms,
   getLogicalDirection,
   getMirroredChar,
   getVisualPositions,
   isRtlCodePoint,
   isStrongLtrCodePoint,
+  JoiningForm,
 };

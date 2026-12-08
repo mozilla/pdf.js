@@ -15551,5 +15551,13 @@
     "rounds": 1,
     "type": "text",
     "about": "ActualText of structure elements replacing the drawn glyphs, e.g. the LaTeX logo."
+  },
+  {
+    "id": "text_layer_arabic_forms",
+    "file": "pdfs/text_layer_arabic_forms.pdf",
+    "md5": "e3be664c8544dd04a2fc2510c5a8227d",
+    "rounds": 1,
+    "type": "text",
+    "about": "Text-layer advances for Arabic contextual forms and isolated and joined lam-alef ligatures."
   }
 ]

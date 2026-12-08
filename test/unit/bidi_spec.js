@@ -13,7 +13,12 @@
  * limitations under the License.
  */
 
-import { bidi, getVisualPositions } from "../../src/core/bidi.js";
+import {
+  bidi,
+  getJoiningForms,
+  getVisualPositions,
+  JoiningForm,
+} from "../../src/core/bidi.js";
 import { fetchData } from "../../src/display/dom_utils.js";
 import { isNodeJS } from "../../src/shared/util.js";
 
@@ -171,6 +176,22 @@ describe("bidi", function () {
     // The varika is a mark and the alternative plus sign a separator.
     expect(bidi("aﬞ", 1).str).toEqual("aﬞ");
     expect(bidi("1﬩2", 1).str).toEqual("1﬩2");
+  });
+
+  it("should get the joining forms of the Arabic letters", function () {
+    const { NONE, ISOLATED, INITIAL, MEDIAL, FINAL } = JoiningForm;
+    const getForms = text =>
+      Array.from(getJoiningForms(Array.from(text, c => c.codePointAt(0))));
+    // Beh, yeh, teh.
+    expect(getForms("بيت")).toEqual([INITIAL, MEDIAL, FINAL]);
+    // Dal and reh don't join the next letter.
+    expect(getForms("دار")).toEqual([ISOLATED, ISOLATED, ISOLATED]);
+    expect(getForms("بدر")).toEqual([INITIAL, FINAL, ISOLATED]);
+    // The shadda is transparent.
+    expect(getForms("لّه")).toEqual([INITIAL, NONE, FINAL]);
+    // The tatweel joins on both sides, a Latin letter on none.
+    expect(getForms("بـب")).toEqual([INITIAL, NONE, FINAL]);
+    expect(getForms("بaب")).toEqual([ISOLATED, NONE, ISOLATED]);
   });
 
   it("should keep currency and per mille signs with their number", function () {
