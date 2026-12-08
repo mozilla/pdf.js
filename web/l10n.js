@@ -80,7 +80,9 @@ class L10n {
   /** @inheritdoc */
   async translateOnce(element) {
     try {
-      await this.#l10n.translateElements([element]);
+      await this.#l10n.translateElements(
+        Array.isArray(element) ? element : [element]
+      );
     } catch (ex) {
       console.error("translateOnce:", ex);
     }

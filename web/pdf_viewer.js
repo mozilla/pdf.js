@@ -1466,6 +1466,9 @@ class PDFViewer {
       }
       viewer.append(spread);
     }
+    // Ensure that translation of the page container itself,
+    // and e.g. its page-label, is correct.
+    this.l10n.translateOnce(state.pages.map(pageView => pageView.div));
     this.l10n.resume();
 
     state.scrollDown = pageNumber >= state.previousPageNumber;
