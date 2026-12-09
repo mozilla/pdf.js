@@ -126,6 +126,10 @@ class ColorSpaceUtils {
       objId = cs.toString();
     } else if (cs instanceof Dict) {
       objId = cs.objId;
+    } else if (cs instanceof Name) {
+      // Since the name can be "anything", ensure that it cannot match the
+      // string-format of a reference.
+      objId = `name_${cs.name}`;
     }
     if (objId) {
       if (seenObjId.has(objId)) {
@@ -153,15 +157,14 @@ class ColorSpaceUtils {
         default:
           if (resources instanceof Dict) {
             const colorSpaces = resources.get("ColorSpace");
-            if (colorSpaces instanceof Dict) {
-              const resourcesCS = colorSpaces.get(cs.name);
-              if (resourcesCS) {
-                if (resourcesCS instanceof Name) {
-                  return this.#parse(resourcesCS, options);
-                }
-                cs = resourcesCS;
-                break;
+            const resourcesCS =
+              colorSpaces instanceof Dict && colorSpaces.get(cs.name);
+            if (resourcesCS) {
+              if (resourcesCS instanceof Name) {
+                return this.#parse(resourcesCS, options);
               }
+              cs = resourcesCS;
+              break;
             }
           }
           // Fallback to the default gray color space.
@@ -201,11 +204,9 @@ class ColorSpaceUtils {
           const useIcc = await IccColorSpace.load(
             xref.pdfManager?.binaryDataContext
           );
-          if (isRef) {
-            const cachedCS = globalColorSpaceCache.getByRef(cs[1]);
-            if (cachedCS) {
-              return cachedCS;
-            }
+          const cachedCS = isRef && globalColorSpaceCache.getByRef(cs[1]);
+          if (cachedCS) {
+            return cachedCS;
           }
 
           const stream = xref.fetchIfRef(cs[1]);
