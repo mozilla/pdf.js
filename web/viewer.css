@@ -1748,6 +1748,15 @@ dialog :link {
   box-shadow: var(--toolbar-box-shadow);
   border-bottom: var(--toolbar-border-bottom);
 
+  /* Like the browser toolbox, drop the opaque backing in background windows. */
+  /*#if MOZCENTRAL*/
+  @media -moz-pref("pdfjs.enableNova") and -moz-pref("browser.nova.enabled") {
+    &:-moz-window-inactive {
+      background-color: var(--toolbox-background-color-inactive);
+    }
+  }
+  /*#endif*/
+
   #toolbarViewer {
     width: 100%;
     height: 100%;
