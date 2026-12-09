@@ -176,14 +176,7 @@
     --sidebar-toolbar-bg-color: var(--toolbar-background-color);
     --toolbar-bg-color: var(--toolbox-background-color);
     --toolbar-bg-image:
-      image(var(--toolbar-background-color)),
-      linear-gradient(
-        96deg,
-        color-mix(var(--toolbox-background-gradient-leading) 50%, transparent)
-          39.84%,
-        color-mix(var(--toolbox-background-gradient-trailing) 50%, transparent)
-          101.72%
-      );
+      image(var(--toolbar-background-color)), var(--toolbox-background-gradient);
     --toolbar-border-color: var(--border-color-deemphasized);
     --toggled-btn-color: var(--toolbarbutton-icon-fill);
     --toggled-btn-text-color: var(--text-color);
