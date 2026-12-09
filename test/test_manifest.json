@@ -15580,5 +15580,13 @@
     "rounds": 1,
     "type": "text",
     "about": "Text-layer advances for Arabic contextual forms and isolated and joined lam-alef ligatures."
+  },
+  {
+    "id": "arabic-fit",
+    "file": "pdfs/arabic-fit.pdf",
+    "md5": "feb91e72892664499e9673cdabfa731c",
+    "rounds": 1,
+    "type": "text",
+    "about": "Text-layer alignment for joined Arabic letters with equal and unequal word gaps."
   }
 ]

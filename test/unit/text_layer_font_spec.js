@@ -16,6 +16,7 @@
 import { AbortException, bytesToString } from "../../src/shared/util.js";
 import {
   buildTextLayerFont,
+  getJoinedAdvances,
   TextLayerFonts,
 } from "../../src/core/text_layer_font.js";
 import { FontTestData } from "./font_test_utils.js";
@@ -266,6 +267,51 @@ describe("text layer font", function () {
       ["fi", 480],
     ]);
     new FontTestData(data).expectKerningPairs([]);
+  });
+
+  it("gets the advances of the Arabic glyphs shaped together", function () {
+    const font = {};
+    const textLayerFonts = new TextLayerFonts(idFactory, false);
+    const isolated = [
+      { unicode: "ب", advance: 600 },
+      { unicode: "لا", advance: 620 },
+    ];
+    const joined = [
+      { unicode: "ب", advance: 300 },
+      { unicode: "س", advance: 480 },
+      { unicode: "لا", advance: 514 },
+      { unicode: "م", advance: 382 },
+    ];
+    for (const { unicode, advance } of [...isolated, ...joined]) {
+      textLayerFonts.addGlyph(font, unicode, advance);
+    }
+    textLayerFonts.addJoiningForms(font, [
+      isolated[0],
+      " ",
+      isolated[1],
+      " ",
+      ...joined,
+    ]);
+    const metrics = textLayerFonts.getMetrics(font);
+    // The lam and alef can be separate PDF glyphs in the joined word.
+    const parts = ["ب", " ", "لا", " ", "ب", "س", "ل", "ا", "م"];
+    expect(getJoinedAdvances(parts, metrics).map(Math.round)).toEqual([
+      600, 250, 620, 250, 300, 480, 514, 0, 382,
+    ]);
+  });
+
+  it("kerns the Arabic glyphs shaped together in visual order", function () {
+    const font = {};
+    const textLayerFonts = new TextLayerFonts(idFactory, false);
+    textLayerFonts.addGlyph(font, "د", 400);
+    textLayerFonts.addGlyph(font, "ر", 300);
+    // The reh is drawn on the left of the dal.
+    textLayerFonts.addKerning(font, "ر", "د", -50);
+    textLayerFonts.addKerning(font, "ر", "د", -50);
+    const metrics = textLayerFonts.getMetrics(font);
+    expect(getJoinedAdvances(["د", "ر"], metrics).map(Math.round)).toEqual([
+      400, 250,
+    ]);
   });
 
   it("includes the Thai and Lao SARA AM shaping components", function () {
