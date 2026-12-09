@@ -84,6 +84,7 @@ import { ObjectLoader } from "./object_loader.js";
 import { OperatorList } from "./operator_list.js";
 import { parseMarkedContentProps } from "./evaluator_utils.js";
 import { StringStream } from "./stream.js";
+import { TextExtraction } from "./text_extraction.js";
 import { ZapfDingbatsEncoding } from "./encodings.js";
 
 class AnnotationFactory {
@@ -1397,7 +1398,7 @@ class Annotation {
     let firstPositionX = Infinity;
     let firstPositionY = Infinity;
     let firstPosition = null;
-    const sink = {
+    const textExtraction = new TextExtraction({
       enqueue(chunk) {
         for (const item of chunk.items) {
           if (item.str === undefined) {
@@ -1412,16 +1413,17 @@ class Annotation {
           }
         }
       },
-    };
+    });
 
     await evaluator.getTextContent({
       stream: this.appearance,
       task,
       resources,
       keepWhiteSpace: true,
-      sink,
+      textExtraction,
       viewBox,
     });
+    textExtraction.send();
     this.reset();
 
     if (firstPositionX !== Infinity) {

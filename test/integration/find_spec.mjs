@@ -207,6 +207,51 @@ describe("find bar", () => {
     });
   });
 
+  describe("search in Arabic text drawn in reading order", () => {
+    let pages;
+
+    beforeEach(async () => {
+      pages = await loadAndWait(
+        "arabic_rtl_logical_order.pdf",
+        ".textLayer .endOfContent",
+        100
+      );
+    });
+
+    afterEach(async () => {
+      await closePages(pages);
+    });
+
+    it("highlights a partial phrase across an RTL word boundary", async () => {
+      // The PDF uses two contextual forms of kaf at the start of the query.
+      const query = "ﻛﻜﻠﻤﺔ ﺗﺮ";
+      const selector = ".textLayer .highlight.selected";
+      await Promise.all(
+        pages.map(async ([browserName, page]) => {
+          await search(page, query);
+          expect(
+            await page.$$eval(selector, spans =>
+              spans.map(span => span.textContent)
+            )
+          )
+            .withContext(browserName)
+            .toEqual([query]);
+
+          // In the 315-point excerpt, the first kaf ends at x=65.72 and
+          // the final reh starts at x=32.76.
+          const [layer, box] = await Promise.all([
+            getRect(page, ".textLayer"),
+            getRect(page, selector),
+          ]);
+          const scale = layer.width / 315;
+          const x = box.x - layer.x;
+          fuzzyMatch(x / scale, 32.76, browserName, 0.5);
+          fuzzyMatch((x + box.width) / scale, 65.72, browserName, 0.5);
+        })
+      );
+    });
+  });
+
   describe("search with no search results", () => {
     let pages;
 

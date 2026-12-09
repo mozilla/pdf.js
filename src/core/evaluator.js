@@ -82,7 +82,6 @@ import {
   LocalTilingPatternCache,
   RegionalImageCache,
 } from "./image_utils.js";
-import { TextExtraction, TextRuns } from "./text_extraction.js";
 import { BaseStream } from "./base_stream.js";
 import { CharCodeMap } from "./char_code_map.js";
 import { ColorSpace } from "./colorspace.js";
@@ -97,6 +96,7 @@ import { MurmurHash3_64 } from "../shared/murmurhash3.js";
 import { PDFImage } from "./image.js";
 import { Stream } from "./stream.js";
 import { stringToPDFString } from "./string_utils.js";
+import { TextRuns } from "./text_extraction.js";
 
 const DefaultPartialEvaluatorOptions = Object.freeze({
   disableFontFace: false,
@@ -2366,7 +2366,7 @@ class PartialEvaluator {
     resources,
     stateManager = null,
     enableMarkedContent = true,
-    sink,
+    textExtraction,
     seenStyles = new Set(),
     viewBox,
     lang = null,
@@ -2384,10 +2384,6 @@ class PartialEvaluator {
         stream = new Stream(bytes, 0, bytes.length, stream.dict);
       }
     }
-    // E.g. the text of the annotations goes to a plain sink.
-    const textExtraction =
-      sink instanceof TextExtraction ? sink : new TextExtraction(sink ?? null);
-
     const objId = stream.dict?.objId;
     const seenRefs = new RefSet(prevRefs);
 
@@ -2431,7 +2427,10 @@ class PartialEvaluator {
       styles: Object.create(null),
       lang,
     };
-    const textRuns = new TextRuns(item => textContent.items.push(item));
+    const textRuns = new TextRuns(
+      item => textContent.items.push(item),
+      textExtraction
+    );
     const textLayerFonts = textExtraction.fonts;
 
     const self = this;
@@ -2926,7 +2925,7 @@ class PartialEvaluator {
                         : resources,
                     stateManager: xObjStateManager,
                     enableMarkedContent,
-                    sink: textExtraction,
+                    textExtraction,
                     seenStyles,
                     viewBox,
                     lang,

@@ -713,10 +713,8 @@ class Page {
     );
 
     const partialEvaluator = this._createPartialEvaluator(handler);
-    // Send the page's text content in a single chunk.
     const textExtraction = new TextExtraction(sink, {
       idFactory: includeTextLayerFonts ? this._localIdFactory : null,
-      buffered: true,
       debugFonts: this.evaluatorOptions.debugTextLayerFonts,
       intersector,
       loadStructActualText: structTreeRoot?.parentTree
@@ -736,7 +734,7 @@ class Page {
       resources,
       enableMarkedContent,
       enableNormalization,
-      sink: textExtraction,
+      textExtraction,
       viewBox: this.view,
       lang,
       structParents: this.pageDict.get("StructParents"),

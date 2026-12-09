@@ -267,6 +267,14 @@ function isWhiteSpace(ch) {
   return ch === 0x20 || ch === 0x09 || ch === 0x0d || ch === 0x0a;
 }
 
+function reverseRange(arr, start, end = arr.length) {
+  for (let i = start, j = end - 1; i < j; ++i, --j) {
+    const temp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = temp;
+  }
+}
+
 /**
  * Checks if something is an Array containing only boolean values,
  * and (optionally) checks its length.
@@ -798,6 +806,7 @@ export {
   recoverJsURL,
   RESOURCES_KEYS_OPERATOR_LIST,
   RESOURCES_KEYS_TEXT_CONTENT,
+  reverseRange,
   toRomanNumerals,
   validateCSSFont,
   validateFontName,
