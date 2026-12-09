@@ -1047,6 +1047,40 @@ describe("Scripting", function () {
       expect(value).toEqual(["B", 1, "First", true]);
     });
 
+    it("should reset a choice to the first option matching the default value (issue 22720)", async () => {
+      const refId = getId();
+      sandbox.createSandbox({
+        appInfo: { language: "en-US", platform: "Linux x86_64" },
+        objects: {
+          combo: [
+            {
+              id: refId,
+              value: "1",
+              defaultValue: "1",
+              currentValueIndices: 2,
+              items: [
+                { displayValue: "A", exportValue: "1" },
+                { displayValue: "B", exportValue: "2" },
+                { displayValue: "C", exportValue: "1" },
+              ],
+              actions: {},
+              type: "combobox",
+            },
+          ],
+        },
+        calculationOrder: [],
+      });
+      const getIndices = () => myeval(`getField("combo").currentValueIndices`);
+
+      expect(await getIndices()).toEqual(2);
+      await sandbox.dispatchEventInSandbox({
+        id: "app",
+        name: "ResetForm",
+        ids: [refId],
+      });
+      expect(await getIndices()).toEqual(0);
+    });
+
     it("should send list box multipleSelection changes", async () => {
       const refId = getId();
       sandbox.createSandbox({
