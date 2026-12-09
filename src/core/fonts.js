@@ -220,6 +220,36 @@ function adjustType1ToUnicode(properties, builtInEncoding) {
   properties.toUnicode.amend(toUnicode);
 }
 
+// The Unicode value of a glyph name, ignoring its suffix (e.g. "a.sc").
+function getUnicodeForGlyphBaseName(glyphName, glyphsUnicodeMap) {
+  return getUnicodeForGlyph(glyphName?.split(".", 1)[0], glyphsUnicodeMap);
+}
+
+// Fill the gaps of an incomplete ToUnicode map with the names of the glyphs
+// drawn by the font.
+function fillToUnicodeFromGlyphNames(
+  toUnicode,
+  charCodeToGlyphId,
+  glyphNames,
+  hasGlyph
+) {
+  const map = new CharCodeMap(),
+    glyphsUnicodeMap = getGlyphsUnicode();
+  for (const [charCode, glyphId] of charCodeToGlyphId) {
+    if (toUnicode.has(charCode) || !hasGlyph(glyphId)) {
+      continue;
+    }
+    const unicode = getUnicodeForGlyphBaseName(
+      glyphNames[glyphId],
+      glyphsUnicodeMap
+    );
+    if (unicode > 0) {
+      map.set(charCode, String.fromCodePoint(unicode));
+    }
+  }
+  toUnicode.amend(map);
+}
+
 /**
  * NOTE: This function should only be called at the *end* of font-parsing,
  *       after e.g. `adjustType1ToUnicode` has run, to prevent any issues.
@@ -248,7 +278,7 @@ function getMirroredGlyphShapes(
   charCodeToGlyphId,
   toUnicode,
   glyphNames,
-  getUnicodeCmap
+  getUnicodeCmap = null
 ) {
   let shapes = null,
     glyphsUnicodeMap,
@@ -258,11 +288,11 @@ function getMirroredGlyphShapes(
     if (!unicode || !getMirroredChar(unicode)) {
       continue;
     }
-    const glyphName = glyphNames?.[glyphId];
-    let shape =
-      glyphName &&
-      getUnicodeForGlyph(glyphName, (glyphsUnicodeMap ??= getGlyphsUnicode()));
-    if (!(shape > 0)) {
+    let shape = getUnicodeForGlyphBaseName(
+      glyphNames?.[glyphId],
+      (glyphsUnicodeMap ??= getGlyphsUnicode())
+    );
+    if (shape <= 0 && getUnicodeCmap) {
       glyphIdToUnicode ??= getUnicodeCmap();
       shape = glyphIdToUnicode.get(glyphId);
     }
@@ -3493,16 +3523,18 @@ class Font {
     //    copy, or 0 if no slot was available.
     const glyphZeroId = font instanceof CFFFont ? font.glyphZeroId : 1;
     const mapping = font.getGlyphMapping(properties);
+    const hasGlyph = font.hasGlyphId.bind(font);
     let newMapping = null;
     let newCharCodeToGlyphId = mapping;
     let toUnicodeExtraMap = null;
+    let charset = null;
 
     // When `cssFontInfo` is set, the font is used to render text in the HTML
     // view (e.g. with Xfa) so nothing must be moved in the private use area.
     if (!properties.cssFontInfo) {
       newMapping = adjustMapping(
         mapping,
-        font.hasGlyphId.bind(font),
+        hasGlyph,
         glyphZeroId,
         this.toUnicode
       );
@@ -3510,6 +3542,22 @@ class Font {
       newCharCodeToGlyphId = newMapping.charCodeToGlyphId;
       toUnicodeExtraMap = newMapping.toUnicodeExtraMap;
     }
+
+    // Done after `adjustMapping` to only use the explicit entries for the cmap.
+    if (
+      properties.hasIncludedToUnicodeMap &&
+      !properties.composite &&
+      this.toUnicode instanceof ToUnicodeMap
+    ) {
+      charset = font.getCharset();
+      fillToUnicodeFromGlyphNames(this.toUnicode, mapping, charset, hasGlyph);
+      this.#glyphShapes = getMirroredGlyphShapes(
+        mapping,
+        this.toUnicode,
+        charset
+      );
+    }
+
     const { numGlyphs, seacs } = font;
 
     function getCharCodes(charCodeToGlyphId, glyphId) {
@@ -3537,7 +3585,7 @@ class Font {
 
     if (newMapping && SEAC_ANALYSIS_ENABLED && seacs?.size) {
       const matrix = properties.fontMatrix || FONT_IDENTITY_MATRIX;
-      const charset = font.getCharset();
+      charset ??= font.getCharset();
       const seacMap = new Map();
       for (const [glyphId, seac] of seacs) {
         const baseGlyphName = StandardEncoding[seac[2]];
