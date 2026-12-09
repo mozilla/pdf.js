@@ -15,6 +15,7 @@
 
 import { addPublicFunctions, makeArr, serializeError } from "./app_utils.js";
 import { createMap, FieldType, getFieldType } from "./common.js";
+import { getOptionIndices } from "../shared/scripting_utils.js";
 import { isValidColor } from "./color.js";
 
 // Internal helpers for Doc and EventDispatcher, populated by the static block.
@@ -194,7 +195,11 @@ class Field {
       if (otherWidgets.length > 0) {
         this.#otherWidgetIds = otherWidgets.map(widget => widget.id);
       }
-      this.#setValue(data.value || "");
+      if (this.#isChoice && data.currentValueIndices !== undefined) {
+        this.#setChoiceIndices(data.currentValueIndices);
+      } else {
+        this.#setValue(data.value || "");
+      }
     }
 
     if (this.#kidIds) {
@@ -236,8 +241,9 @@ class Field {
       getKidIds: f => f.#kidIds,
       getPageActions: f => f.#getPageActions(),
       getValue: f => f.#value,
-      // Set the value without updating the view.
-      setValue: (f, value) => f.#setValue(value),
+      // Set the value or the choice indices without updating the view.
+      setValue: (f, value, keepSelection) => f.#setValue(value, keepSelection),
+      setIndices: (f, indices) => f.#setChoiceIndices(indices),
       // Select the button widget targeted by the event.
       prepareEvent(f, id, event) {
         if (f.#radioIds) {
@@ -338,13 +344,19 @@ class Field {
     if (!this.#isChoice) {
       return;
     }
-    if (!Array.isArray(indices)) {
-      indices = [indices];
+    indices = this.#setChoiceIndices(indices);
+    if (indices) {
+      this.#send({ id: this.#id, indices });
     }
+  }
+
+  // Return the selected indices, or null when they're invalid.
+  #setChoiceIndices(indices) {
+    indices = [].concat(indices);
     if (
       !indices.every(i => Number.isInteger(i) && i >= 0 && i < this.numItems)
     ) {
-      return;
+      return null;
     }
 
     indices.sort((a, b) => a - b);
@@ -357,7 +369,7 @@ class Field {
       this.#currentValueIndices = indices[0];
       this.#value = this.#items[indices[0]].exportValue;
     }
-    this.#send({ id: this.#id, indices });
+    return indices;
   }
 
   get fillColor() {
@@ -476,12 +488,12 @@ class Field {
   }
 
   // Return false for unsupported radio-button values.
-  #setValue(value) {
+  #setValue(value, keepSelection = true) {
     if (this.#radioIds) {
       return this.#setRadioValue(value);
     }
     if (this.#isChoice) {
-      this.#setChoiceValue(value);
+      this.#setChoiceValue(value, keepSelection);
       return true;
     }
 
@@ -561,37 +573,18 @@ class Field {
     return false;
   }
 
-  #setChoiceValue(value) {
-    if (this.#viewProps.multipleSelection) {
-      if (!Array.isArray(value)) {
-        value = [value];
-      }
-      const values = new Set(value);
-      if (Array.isArray(this.#currentValueIndices)) {
-        this.#currentValueIndices.length = 0;
-        this.#value.length = 0;
-      } else {
-        this.#currentValueIndices = [];
-        this.#value = [];
-      }
-      this.#items.forEach((item, i) => {
-        if (values.has(item.exportValue)) {
-          this.#currentValueIndices.push(i);
-          this.#value.push(item.exportValue);
-        }
-      });
-    } else {
-      if (Array.isArray(value)) {
-        value = value[0];
-      }
-      const index = this.#items.findIndex(
-        ({ exportValue }) => value === exportValue
-      );
-      if (index !== -1) {
-        this.#currentValueIndices = index;
-        this.#value = this.#items[index].exportValue;
-      }
+  #setChoiceValue(value, keepSelection) {
+    if (!this.#viewProps.multipleSelection && Array.isArray(value)) {
+      value = value[0];
     }
+    // Keep the selected options among the duplicated export values.
+    this.#setChoiceIndices(
+      getOptionIndices(
+        this.#items.map(({ exportValue }) => exportValue),
+        value,
+        keepSelection ? [].concat(this.#currentValueIndices) : []
+      )
+    );
   }
 
   get valueAsString() {
