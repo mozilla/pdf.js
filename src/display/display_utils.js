@@ -190,13 +190,19 @@ function computeLuminance(x) {
   return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
 }
 
+function relativeLuminance(rgb) {
+  return (
+    0.2126 * computeLuminance(rgb[0]) +
+    0.7152 * computeLuminance(rgb[1]) +
+    0.0722 * computeLuminance(rgb[2])
+  );
+}
+
 function contrastRatio(hsl1, hsl2, output) {
   HSLToRGB(hsl1, output);
-  output.map(computeLuminance);
-  const lum1 = 0.2126 * output[0] + 0.7152 * output[1] + 0.0722 * output[2];
+  const lum1 = relativeLuminance(output);
   HSLToRGB(hsl2, output);
-  output.map(computeLuminance);
-  const lum2 = 0.2126 * output[0] + 0.7152 * output[1] + 0.0722 * output[2];
+  const lum2 = relativeLuminance(output);
   return lum1 > lum2
     ? (lum1 + 0.05) / (lum2 + 0.05)
     : (lum2 + 0.05) / (lum1 + 0.05);

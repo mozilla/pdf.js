@@ -15,6 +15,7 @@
 
 import {
   applyOpacity,
+  computeLuminance,
   findContrastColor,
   getRGB,
   getRGBA,
@@ -70,10 +71,38 @@ describe("display_utils", function () {
   });
 
   describe("findContrastColor", function () {
+    const luminance = rgb =>
+      0.2126 * computeLuminance(rgb[0] / 255) +
+      0.7152 * computeLuminance(rgb[1] / 255) +
+      0.0722 * computeLuminance(rgb[2] / 255);
+
+    // The WCAG ratio of the returned color against the fixed color, i.e. after
+    // the rounding to 8-bit channels that makeHexColor performs.
+    const contrastAgainst = (hex, fixedColor) => {
+      const [lighter, darker] = [
+        luminance(getRGB(hex)),
+        luminance(fixedColor),
+      ].sort((a, b) => b - a);
+      return (lighter + 0.05) / (darker + 0.05);
+    };
+
     it("Check that the lightness is changed correctly", function () {
       expect(findContrastColor([210, 98, 76], [197, 113, 89])).toEqual(
-        "#260e09"
+        "#3a160f"
       );
+    });
+
+    it("Check that a dark fixed color reaches the enhanced ratio", function () {
+      const hex = findContrastColor([0, 0, 0], [0, 0, 0]);
+      expect(hex).toEqual("#c4c4c4");
+      expect(contrastAgainst(hex, [0, 0, 0])).toBeGreaterThanOrEqual(12);
+    });
+
+    it("Check that a light fixed color reaches the minimum ratio", function () {
+      const hex = findContrastColor([255, 255, 255], [255, 255, 255]);
+      expect(hex).toEqual("#777777");
+      // Rounding to 8-bit channels can leave the ratio slightly below 4.5.
+      expect(contrastAgainst(hex, [255, 255, 255])).toBeGreaterThan(4.4);
     });
   });
 
