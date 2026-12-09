@@ -126,6 +126,10 @@ class ColorSpaceUtils {
       objId = cs.toString();
     } else if (cs instanceof Dict) {
       objId = cs.objId;
+    } else if (cs instanceof Name) {
+      // Since the name can be "anything", ensure that it cannot match the
+      // string-format of a reference.
+      objId = `name_${cs.name}`;
     }
     if (objId) {
       if (seenObjId.has(objId)) {
