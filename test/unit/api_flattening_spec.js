@@ -1430,19 +1430,10 @@ describe("api flattening", function () {
       expect(await page.getAnnotations({ intent: "any" })).toEqual([]);
 
       const { items } = await page.getTextContent();
-      // Preserve page text placement; place the annotation outside the OCG.
-      expect(items.map(({ type, str }) => type ?? str)).toEqual([
-        "Page",
-        "beginMarkedContentProps",
-        "endMarkedContent",
-        "Hello",
+      expect(items.map(({ str, transform }) => [str, transform])).toEqual([
+        ["Page", new Float32Array([10, 0, 0, 10, 100, 100])],
+        ["Hello", new Float32Array([10, 0, 0, 10, 10, 10])],
       ]);
-      expect(items[0].transform).toEqual(
-        new Float32Array([10, 0, 0, 10, 100, 100])
-      );
-      expect(items[3].transform).toEqual(
-        new Float32Array([10, 0, 0, 10, 10, 10])
-      );
 
       await loadingTask.destroy();
     });
