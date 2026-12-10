@@ -117,6 +117,8 @@ class AnnotationLayerBuilder {
     this.annotationLayer = null;
     this.div = null;
     this._cancelled = false;
+    this._annotationsPromise = null;
+    this._annotationsIntent = null;
     this._eventBus = linkService.eventBus;
   }
 
@@ -146,13 +148,24 @@ class AnnotationLayerBuilder {
       return;
     }
 
+    // Reuse an in-flight request when the page is re-rendered while the
+    // annotations are still being fetched, e.g. when zooming (issue 22699).
+    if (!this._annotationsPromise || this._annotationsIntent !== intent) {
+      this._annotationsPromise = this.pdfPage.getAnnotations({ intent });
+      this._annotationsIntent = intent;
+    }
+    const annotationsPromise = this._annotationsPromise;
     const [annotations, hasJSActions, fieldObjects, optionalContentConfig] =
       await Promise.all([
-        this.pdfPage.getAnnotations({ intent }),
+        annotationsPromise,
         this._hasJSActionsPromise,
         this._fieldObjectsPromise,
         optionalContentConfigPromise,
-      ]);
+      ]).finally(() => {
+        if (this._annotationsPromise === annotationsPromise) {
+          this._annotationsPromise = null;
+        }
+      });
     if (this._cancelled) {
       return;
     }

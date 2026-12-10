@@ -853,10 +853,7 @@ class PDFPageView extends BasePDFPageView {
       this.textLayer.cancel();
       this.textLayer = null;
     }
-    if (
-      this.annotationLayer &&
-      (!keepAnnotationLayer || !this.annotationLayer.div)
-    ) {
+    if (this.annotationLayer && !keepAnnotationLayer) {
       this.annotationLayer.cancel();
       this.annotationLayer = null;
       this._annotationCanvasMap = null;
