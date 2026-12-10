@@ -7139,6 +7139,64 @@ page 1 / 3`);
       await loadingTask.destroy();
     });
 
+    describe("Type1 font with an incomplete ToUnicode map", function () {
+      async function getText(codes, bfChars) {
+        // A symbolic Type1C font whose built-in encoding maps 0-4 to
+        // parenleftbig, parenrightbig, unknownGlyph, bracketleftbig and
+        // bracketrightbig, and 0xA9, 0xAD and 0xAB to parenleftbig.1,
+        // parenleftexA and parenleftbtA.
+        const fontData = bytesToString(
+          Uint8Array.fromHex(
+            "010004010001010109546573744d617468000101011e1d000000b30f1d000000a9101d" +
+              "000000c4111d000000001d0000000012000801010d1a263443515d69706172656e6c65" +
+              "6674626967706172656e7269676874626967756e6b6e6f776e476c797068627261636b" +
+              "65746c656674626967627261636b65747269676874626967706172656e6c6566746269" +
+              "672e31706172656e6c656674627441706172656e6c6566746578410000000800010203" +
+              "04a9abad00018701880189018a018b018c018d018e00090101020910171e252c333a0e" +
+              "8b8b15a98b050e8b8b15a98b050e8b8b15a98b050e8b8b15a98b050e8b8b15a98b050e" +
+              "8b8b15a98b050e8b8b15a98b050e8b8b15a98b050e00"
+          )
+        );
+        const data = buildSinglePagePdf(
+          "/MediaBox [0 0 200 200] /Contents 4 0 R " +
+            "/Resources << /Font << /F1 5 0 R >> >>",
+          [
+            streamObject(`BT /F1 20 Tf 10 100 Td <${codes}> Tj ET`),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /TestMath " +
+              `/FirstChar 0 /LastChar 173 /Widths [${"500 ".repeat(174)}] ` +
+              "/Encoding << /Differences [5 /plus] >> " +
+              "/FontDescriptor 6 0 R /ToUnicode 7 0 R >>",
+            "<< /Type /FontDescriptor /FontName /TestMath /Flags 4 " +
+              "/FontBBox [0 0 500 700] /Ascent 700 /Descent 0 " +
+              "/FontFile3 8 0 R >>",
+            streamObject(
+              "1 begincodespacerange <00> <FF> endcodespacerange " +
+                `${bfChars.length} beginbfchar ${bfChars.join(" ")} endbfchar`
+            ),
+            streamObject(fontData, "/Subtype /Type1C"),
+          ]
+        );
+        const loadingTask = getDocument({ data });
+        const pdfDoc = await loadingTask.promise;
+        const pdfPage = await pdfDoc.getPage(1);
+        const { items } = await pdfPage.getTextContent();
+        await loadingTask.destroy();
+        return mergeText(items);
+      }
+
+      it("fills the gaps with the glyph names", async function () {
+        expect(await getText("0001030405A9ADAB", ["<04> <0058>"])).toEqual(
+          "()[X+(\u239c\u239d"
+        );
+      });
+
+      it("mirrors the glyphs of the filled gaps in RTL text", async function () {
+        expect(await getText("06A907", ["<06> <05D0>", "<07> <05D1>"])).toEqual(
+          "\u05d1)\u05d0"
+        );
+      });
+    });
+
     it("gets text content, with no extra spaces (issue 16119)", async function () {
       const loadingTask = getDocument(buildGetDocumentParams("issue16119.pdf"));
       const pdfDoc = await loadingTask.promise;

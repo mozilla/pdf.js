@@ -185,6 +185,9 @@ describe("unicode", function () {
     it("should not get Unicode values for invalid glyph names", function () {
       expect(getUnicodeForGlyph("Qwerty", standardMap)).toEqual(-1);
       expect(getUnicodeForGlyph("Qwerty", dingbatsMap)).toEqual(-1);
+      expect(getUnicodeForGlyph("uniD800", standardMap)).toEqual(-1);
+      expect(getUnicodeForGlyph("uDFFF", standardMap)).toEqual(-1);
+      expect(getUnicodeForGlyph("u110000", standardMap)).toEqual(-1);
     });
   });
 
