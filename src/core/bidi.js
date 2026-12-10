@@ -241,20 +241,25 @@ const glyphTexts = [];
  *   is mirrored as visual text, a glyph only with `isUnicodeVisual`.
  * @param {number} startLevel - The paragraph level, or -1 to infer it.
  * @param {boolean} vertical - Whether the text runs from top to bottom.
- * @param {Function} [onMirror] - Receives a mirrored glyph object and its
+ * @param {object} [options]
+ * @param {Function} [options.onMirror] - Receives a mirrored glyph and its
  *   updated Unicode text.
- * @param {boolean} [returnPositions] - Return the visual position of each
- *   code point, or null if no reordering is needed.
- * @param {boolean} [returnMixedTypes] - Include the visual bidi classes of
- *   glyphs when a run contains both RTL text and LTR text or numbers.
+ * @param {boolean} [options.returnPositions] - Return visual positions by code
+ *   point, or null if no reordering is needed.
+ * @param {boolean} [options.returnMixedTypes] - Include visual bidi classes
+ *   when a run contains both RTL text and LTR text or numbers.
+ * @param {boolean} [options.rtlOverride] - Classify each character as RTL.
  */
 function bidi(
   text,
   startLevel = -1,
   vertical = false,
-  onMirror = null,
-  returnPositions = false,
-  returnMixedTypes = false
+  {
+    onMirror = null,
+    returnPositions = false,
+    returnMixedTypes = false,
+    rtlOverride = false,
+  } = {}
 ) {
   const glyphs = Array.isArray(text) ? text : null;
   let str = text;
@@ -267,11 +272,11 @@ function bidi(
     str = glyphTexts.join("");
   }
   const strLength = str.length;
-  // ASCII has no RTL characters. Only an explicit RTL base can reorder it.
+  // ASCII can only be reordered with an explicit RTL base or override.
   if (
     vertical ||
     !strLength ||
-    (startLevel !== 1 && /^\p{ASCII}+$/u.test(str))
+    (startLevel !== 1 && !rtlOverride && /^\p{ASCII}+$/u.test(str))
   ) {
     return returnPositions ? null : { str, dir: vertical ? "ttb" : "ltr" };
   }
@@ -287,7 +292,7 @@ function bidi(
   }
   for (let i = 0; i < strLength; ++i) {
     const charCode = str.codePointAt(i);
-    const charType = getBidiClass(charCode);
+    const charType = rtlOverride ? "R" : getBidiClass(charCode);
     if (isRtlClass(charType)) {
       numBidi++;
     }
@@ -309,7 +314,9 @@ function bidi(
   }
 
   const mixed =
-    returnMixedTypes && glyphs && numBidi ? getMixedGlyphTypes() : null;
+    returnMixedTypes && glyphs && numBidi && !rtlOverride
+      ? getMixedGlyphTypes()
+      : null;
   const contextual = mixed?.bidiContext.hasRTL ?? false;
   if (startLevel === -1) {
     // In visual text, RTL letters can set the direction even when most
@@ -621,7 +628,7 @@ function reorderByLevel(values, levels) {
 function getVisualPositions(text) {
   // Same base direction as the text layer span.
   const startLevel = getLogicalDirection(text) === "rtl" ? 1 : 0;
-  return bidi(text, startLevel, false, null, /* returnPositions = */ true);
+  return bidi(text, startLevel, false, { returnPositions: true });
 }
 
 // The direction of a text in logical order, from its first strong character.

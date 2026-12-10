@@ -6299,6 +6299,25 @@ page 1 / 3`);
         });
       });
 
+      it("reorders nested ReversedChars sequences and ends the override at EMC", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td /ReversedChars BMC " +
+            "/ReversedChars <<>> BDC (1!) Tj EMC (2?) Tj EMC " +
+            "0 -30 Td (abc) Tj ET"
+        );
+
+        await expectTextWithAndWithoutMarkedContent(pdfPage, "?2!1\nabc");
+      });
+
+      it("keeps an ActualText replacement inside ReversedChars in logical order", async function () {
+        await expectText(
+          "BT /F1 20 Tf 10 150 Td /ReversedChars BMC " +
+            `${showActualText("אב!", "<8180> Tj")} EMC ET`,
+          "אב!",
+          hebrewFont
+        );
+      });
+
       it("keeps percentages after Arabic text together across font boundaries", async function () {
         await expectText(
           "BT /F1 20 Tf 10 150 Td <8180> Tj /F1 18 Tf 1 0 0 1 40 150 Tm (12.50) Tj " +
