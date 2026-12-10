@@ -5725,6 +5725,18 @@ page 1 / 3`);
         expect(leaders[2].letterSpacing).toBeUndefined();
       });
 
+      it("doesn't break the words between consecutive ActualText sequences", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td " +
+            `${showActualText("ab", "[(XY) -500] TJ")} ` +
+            `${showActualText("cd", "(ZW) Tj")} ( ) Tj ` +
+            `${showActualText("e", "(V) Tj")} ET`
+        );
+
+        const { items } = await pdfPage.getTextContent();
+        expect(items.map(({ str }) => str)).toEqual(["ab", "cd", " ", "e"]);
+      });
+
       it("projects the source glyphs onto the ActualText baseline", async function () {
         const pdfPage = await loadTextPage(
           "BT /F1 20 Tf 10 150 Td /Span << /ActualText (XY) >> BDC " +
