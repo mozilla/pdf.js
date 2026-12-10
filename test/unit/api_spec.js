@@ -5766,6 +5766,27 @@ page 1 / 3`);
         expect(end.type).toBe("endMarkedContent");
       });
 
+      it("preserves structure and artifact markers around ActualText", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td " +
+            `${showActualText("A", "/P << /MCID 0 >> BDC (X) Tj EMC")} ` +
+            `/Span << /MCID 1 ${actualTextEntry("B")} >> BDC (X) Tj EMC ` +
+            `/Artifact << ${actualTextEntry("C")} >> BDC (X) Tj EMC ET`
+        );
+
+        await expectTextWithAndWithoutMarkedContent(pdfPage, "ABC", [
+          "beginMarkedContentProps",
+          "endMarkedContent",
+          "A",
+          "beginMarkedContentProps",
+          "B",
+          "endMarkedContent",
+          "beginMarkedContentProps",
+          "C",
+          "endMarkedContent",
+        ]);
+      });
+
       it("keeps the spaces and line breaks around an empty ActualText", async function () {
         const pdfPage = await loadTextPage(
           "BT /F1 20 Tf 10 150 Td (foo ) Tj " +
@@ -6277,6 +6298,16 @@ page 1 / 3`);
           "endMarkedContent",
           "אב",
         ]);
+      });
+
+      it("reorders RTL text across an empty ActualText replacement", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td <81> Tj " +
+            `${showActualText("", "(X) Tj")} 1 0 0 1 20 150 Tm <80> Tj ET`,
+          hebrewFont
+        );
+
+        await expectTextWithAndWithoutMarkedContent(pdfPage, "אב");
       });
 
       it("keeps digits and Latin text together across font changes next to Hebrew", async function () {

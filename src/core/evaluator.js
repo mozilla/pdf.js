@@ -2411,7 +2411,8 @@ class PartialEvaluator {
     resources ||= Dict.empty;
     stateManager ||= new StateManager(new TextState());
 
-    let markedContentLevel = 0;
+    // Track whether each open sequence emitted a begin marker.
+    const markedContentStack = [];
     let textMarkedContentLevel = null;
     // Forms inside an ActualText sequence keep their own text, unless the form
     // itself is a structure content item.
@@ -2664,12 +2665,12 @@ class PartialEvaluator {
     function closeMarkedContent(level = 0) {
       textRuns.flush();
 
-      for (; markedContentLevel > level; markedContentLevel--) {
-        if (actualText?.level === markedContentLevel) {
+      while (markedContentStack.length > level) {
+        if (actualText?.level === markedContentStack.length) {
           actualText.emit(textRuns);
           actualText = null;
         }
-        if (enableMarkedContent) {
+        if (markedContentStack.pop()) {
           textContent.items.push({ type: "endMarkedContent" });
         }
       }
@@ -2776,12 +2777,12 @@ class PartialEvaluator {
           case OPS.beginText:
             textState.setTextLineMatrix(IDENTITY_MATRIX);
             resetTextMatrix();
-            textMarkedContentLevel = markedContentLevel;
+            textMarkedContentLevel = markedContentStack.length;
             break;
           case OPS.endText:
             if (
               textMarkedContentLevel !== null &&
-              markedContentLevel > textMarkedContentLevel
+              markedContentStack.length > textMarkedContentLevel
             ) {
               closeMarkedContent(textMarkedContentLevel);
             }
@@ -3019,7 +3020,6 @@ class PartialEvaluator {
           case OPS.beginMarkedContent:
           case OPS.beginMarkedContentProps: {
             textRuns.flush();
-            markedContentLevel++;
             const hasProps = fn === OPS.beginMarkedContentProps;
             const props =
               hasProps && (!actualText || enableMarkedContent)
@@ -3033,30 +3033,37 @@ class PartialEvaluator {
               const entry = structActualTexts?.get(mcid);
               actualText = textExtraction.createActualText(
                 entry?.text ?? props?.get("ActualText"),
-                markedContentLevel,
+                markedContentStack.length + 1,
                 enableNormalization,
                 entry
               );
             }
-            if (enableMarkedContent) {
-              const tag = args[0] instanceof Name ? args[0].name : null;
-              if (hasProps) {
-                textContent.items.push({
-                  type: "beginMarkedContentProps",
-                  id: Number.isInteger(mcid)
-                    ? `${self.idFactory.getPageObjId()}${markedContentScope}_mc${mcid}`
-                    : null,
-                  tag,
-                });
-              } else {
-                textContent.items.push({ type: "beginMarkedContent", tag });
-              }
+            const tag = args[0] instanceof Name ? args[0].name : null;
+            const hasMcid = Number.isInteger(mcid);
+            // Keep ActualText used as a glyph in the surrounding bidi line.
+            const emitMarkedContent =
+              enableMarkedContent &&
+              (hasMcid || tag === "Artifact" || !props?.has("ActualText"));
+            markedContentStack.push(emitMarkedContent);
+            if (!emitMarkedContent) {
+              break;
+            }
+            if (hasProps) {
+              textContent.items.push({
+                type: "beginMarkedContentProps",
+                id: hasMcid
+                  ? `${self.idFactory.getPageObjId()}${markedContentScope}_mc${mcid}`
+                  : null,
+                tag,
+              });
+            } else {
+              textContent.items.push({ type: "beginMarkedContent", tag });
             }
             break;
           }
           case OPS.endMarkedContent:
             // Ignore unmatched EMC operators (issue 15629).
-            closeMarkedContent(Math.max(0, markedContentLevel - 1));
+            closeMarkedContent(Math.max(0, markedContentStack.length - 1));
             break;
         } // switch
       } // while
