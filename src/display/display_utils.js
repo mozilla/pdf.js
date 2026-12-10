@@ -147,9 +147,9 @@ function HSLToRGB(hsl, output) {
   const h = hsl[0];
   const s = hsl[1];
   const l = hsl[2];
-  const c = (1 - Math.abs(2 * l - 1)) * s; // chroma
+  const c = (1 - Math.abs(2 * l - 1)) * s * 255; // chroma
   const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
-  const m = l - c / 2;
+  const m = l * 255 - c / 2;
 
   switch (Math.floor(h / 60)) {
     case 0:
@@ -190,28 +190,22 @@ function computeLuminance(x) {
   return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
 }
 
-function contrastRatio(hsl1, hsl2, output) {
-  HSLToRGB(hsl1, output);
-  output.map(computeLuminance);
-  const lum1 = 0.2126 * output[0] + 0.7152 * output[1] + 0.0722 * output[2];
-  HSLToRGB(hsl2, output);
-  output.map(computeLuminance);
-  const lum2 = 0.2126 * output[0] + 0.7152 * output[1] + 0.0722 * output[2];
-  return lum1 > lum2
-    ? (lum1 + 0.05) / (lum2 + 0.05)
-    : (lum2 + 0.05) / (lum1 + 0.05);
+function relativeLuminance([r, g, b]) {
+  return (
+    0.2126 * computeLuminance(r / 255) +
+    0.7152 * computeLuminance(g / 255) +
+    0.0722 * computeLuminance(b / 255)
+  );
 }
 
 // Cache for the findContrastColor function, to improve performance.
 const contrastCache = new Map();
 
 /**
- * Find a color that has sufficient contrast against a fixed color.
- * The luminance (in HSL color space) of the base color is adjusted
- * until the contrast ratio between the base color and the fixed color
- * is at least the minimum contrast ratio required by WCAG 2.1.
- * @param {Array<number>} baseColor
- * @param {Array<number>} fixedColor
+ * Adjust the HSL lightness of the base color to reach a contrast ratio
+ * of 12:1, 7:1, or 4.5:1 against the fixed color, in order of preference.
+ * @param {Array<number>} baseColor - The base RGB color, with byte channels.
+ * @param {Array<number>} fixedColor - The fixed RGB color, with byte channels.
  * @returns {string}
  */
 function findContrastColor(baseColor, fixedColor) {
@@ -222,59 +216,51 @@ function findContrastColor(baseColor, fixedColor) {
     fixedColor[0] * 0x1000000 +
     fixedColor[1] * 0x100000000 +
     fixedColor[2] * 0x10000000000;
-  let cachedValue = contrastCache.get(key);
+  const cachedValue = contrastCache.get(key);
   if (cachedValue) {
     return cachedValue;
   }
-  const array = new Float32Array(9);
-  const output = array.subarray(0, 3);
-  const baseHSL = array.subarray(3, 6);
-  RGBToHSL(baseColor, baseHSL);
-  const fixedHSL = array.subarray(6, 9);
-  RGBToHSL(fixedColor, fixedHSL);
-  const isFixedColorDark = fixedHSL[2] < 0.5;
+  const fixedTerm = relativeLuminance(fixedColor) + 0.05;
+  const blackContrast = fixedTerm / 0.05;
+  const whiteContrast = 1.05 / fixedTerm;
+  const lighten = whiteContrast > blackContrast;
+  const maxContrast = Math.max(blackContrast, whiteContrast);
 
-  // Use the contrast ratio requirements from WCAG 2.1.
-  // https://www.w3.org/TR/WCAG21/#contrast-minimum
-  // https://www.w3.org/TR/WCAG21/#contrast-enhanced
-  const minContrast = isFixedColorDark ? 12 : 4.5;
+  // Allow for dimmed comment text when possible. For mid-tone foregrounds,
+  // fall back to the WCAG enhanced (7:1) or minimum (4.5:1) ratio.
+  const minContrast = [12, 7].find(c => c <= maxContrast) ?? 4.5;
 
-  baseHSL[2] = isFixedColorDark
-    ? Math.sqrt(baseHSL[2])
-    : 1 - Math.sqrt(1 - baseHSL[2]);
+  const hsl = [];
+  RGBToHSL(baseColor, hsl);
+  // Bias the starting color in the direction of greater contrast.
+  let lightness = lighten ? Math.sqrt(hsl[2]) : 1 - Math.sqrt(1 - hsl[2]);
 
-  if (contrastRatio(baseHSL, fixedHSL, output) < minContrast) {
-    let start, end;
-    if (isFixedColorDark) {
-      start = baseHSL[2];
-      end = 1;
-    } else {
-      start = 0;
-      end = baseHSL[2];
-    }
-    const PRECISION = 0.005;
-    while (end - start > PRECISION) {
-      const mid = (baseHSL[2] = (start + end) / 2);
-      if (
-        isFixedColorDark ===
-        contrastRatio(baseHSL, fixedHSL, output) < minContrast
-      ) {
-        start = mid;
+  // Measure the rounded RGB bytes that will be written to the hex color.
+  const rgb = new Uint8ClampedArray(3);
+  const contrastAt = value => {
+    hsl[2] = value;
+    HSLToRGB(hsl, rgb);
+    const candidateTerm = relativeLuminance(rgb) + 0.05;
+    return lighten ? candidateTerm / fixedTerm : fixedTerm / candidateTerm;
+  };
+  if (contrastAt(lightness) < minContrast) {
+    let passing = lighten ? 1 : 0;
+    let failing = lightness;
+    while (Math.abs(passing - failing) > 0.005) {
+      lightness = (passing + failing) / 2;
+      if (contrastAt(lightness) >= minContrast) {
+        passing = lightness;
       } else {
-        end = mid;
+        failing = lightness;
       }
     }
-    baseHSL[2] = isFixedColorDark ? end : start;
+    hsl[2] = passing;
+    HSLToRGB(hsl, rgb);
   }
 
-  HSLToRGB(baseHSL, output);
-  cachedValue = Util.makeHexColor(
-    Math.round(output[0] * 255),
-    Math.round(output[1] * 255),
-    Math.round(output[2] * 255)
-  );
-  contrastCache.set(key, cachedValue);
-  return cachedValue;
+  const color = Util.makeHexColor(...rgb);
+  contrastCache.set(key, color);
+  return color;
 }
 
 function makePathFromDrawOPS(data) {
@@ -342,6 +328,7 @@ export {
   getRGBA,
   makePathFromDrawOPS,
   PixelsPerInch,
+  relativeLuminance,
   RenderingCancelledException,
   yieldToEventLoop,
 };
