@@ -492,6 +492,8 @@ class TextRuns {
     // The evaluator has already flushed the source run at the marked-content
     // boundary. Keep this replacement in its own run too.
     this.#replayZeroAdvance();
+    // No word break between consecutive replacements (ISO 32000-1, 14.9.4).
+    const joined = !this.#space && !!this.#prevRun?.isActualText;
     this.addGlyph(
       fontName,
       start ? transformAt(transform, start, vertical) : transform,
@@ -507,6 +509,9 @@ class TextRuns {
     const run = this.#run;
     if (run) {
       run.isActualText = true;
+      if (joined) {
+        run.leadingSpace = run.spaceOnRight = null;
+      }
       if (positions) {
         run.actualTextPositions = positions;
       }
