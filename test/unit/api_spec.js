@@ -9352,6 +9352,42 @@ have written that much by now. So, here’s to squashing bugs.`);
       await loadingTask.destroy();
     });
 
+    it("renders filled paths thinner than one pixel (issue 22707)", async function () {
+      // A 0.05 thick rectangle (nonzero winding fill) and a zero-width
+      // rectangle (even-odd fill).
+      const loadingTask = getDocument({
+        data: buildSinglePagePdf("/MediaBox [0 0 100 100] /Contents 4 0 R", [
+          streamObject("0 g 10 50.475 80 0.05 re f 70.5 10 0 30 re f*"),
+        ]),
+      });
+      const pdfDoc = await loadingTask.promise;
+      const pdfPage = await pdfDoc.getPage(1);
+      const viewport = pdfPage.getViewport({ scale: 1 });
+
+      const { canvasFactory } = pdfDoc;
+      const canvasAndCtx = canvasFactory.create(
+        viewport.width,
+        viewport.height
+      );
+      await pdfPage.render({ canvas: canvasAndCtx.canvas, viewport }).promise;
+
+      const getDarkest = (x, y, width, height) => {
+        const { data } = canvasAndCtx.context.getImageData(x, y, width, height);
+        let min = 255;
+        for (let i = 0, ii = data.length; i < ii; i += 4) {
+          min = Math.min(min, data[i]);
+        }
+        return min;
+      };
+      // The horizontal line, across rows 48 to 51 (device space).
+      expect(getDarkest(30, 48, 1, 4)).toBeLessThan(64);
+      // The vertical line, across columns 68 to 71 (device space).
+      expect(getDarkest(68, 75, 4, 1)).toBeLessThan(64);
+
+      canvasFactory.destroy(canvasAndCtx);
+      await loadingTask.destroy();
+    });
+
     it("caches image resources at the document/page level as expected (issue 11878)", async function () {
       const { NUM_PAGES_THRESHOLD } = GlobalImageCache,
         EXPECTED_WIDTH = 1,

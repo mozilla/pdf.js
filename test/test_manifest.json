@@ -15588,5 +15588,15 @@
     "rounds": 1,
     "type": "text",
     "about": "Text-layer alignment for joined Arabic letters with equal and unequal word gaps."
+  },
+  {
+    "id": "issue22707",
+    "file": "pdfs/issue22707.pdf",
+    "md5": "f243f042459491adaecc4a1ea6d0af3c",
+    "rounds": 1,
+    "link": true,
+    "lastPage": 1,
+    "type": "eq",
+    "about": "Filled rectangles, used as rules, which are thinner than one pixel."
   }
 ]

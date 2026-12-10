@@ -2370,7 +2370,9 @@ class CanvasGraphics {
     }
 
     if (this.contentVisible && intersect !== null) {
-      if (this.pendingEOFill) {
+      if (!isPatternFill && this.#fillThinPath(path)) {
+        this.pendingEOFill = false;
+      } else if (this.pendingEOFill) {
         ctx.fill(path, "evenodd");
         this.pendingEOFill = false;
       } else {
@@ -2386,6 +2388,34 @@ class CanvasGraphics {
       this.consumePath(opIdx, path, intersect);
     }
     this.#endKnockoutElement(started);
+  }
+
+  /**
+   * A filled path whose device-space bounding box is thinner than one pixel
+   * (e.g. a rectangle used as a thin rule) is mostly lost to anti-aliasing,
+   * whereas the PDF scan conversion rules require that no shape disappears.
+   * Hence, similar to what's done for thin strokes in `rescaleAndStroke`,
+   * paint such a path by stroking its outline: the line width is chosen such
+   * that the stroke covers the whole path and is at least one pixel thick.
+   * @returns {boolean} true if the path has been painted.
+   */
+  #fillThinPath(path) {
+    const [x0, y0, x1, y1] = this.current.minMax;
+    const thickness = Math.min(x1 - x0, y1 - y0);
+    if (!(thickness >= 0 && thickness < 1)) {
+      return false;
+    }
+    const { ctx } = this;
+    ctx.save();
+    ctx.strokeStyle = ctx.fillStyle;
+    ctx.setLineDash([]);
+    ctx.lineCap = "butt";
+    ctx.lineJoin = "round";
+    ctx.lineWidth =
+      Math.max(1 - thickness, thickness) * this.getSinglePixelWidth();
+    ctx.stroke(path);
+    ctx.restore();
+    return true;
   }
 
   eoFill(opIdx, path) {
