@@ -722,10 +722,11 @@ function getLineBaseLevel({ firstStrong, lastStrong }) {
 }
 
 // Strong runs already have a reading order. Resolve weak glyphs in the
-// context of the whole line, including through inline marked content.
-function reorderBidiRuns(runs, rtlBase = false) {
+// context of the whole line, including through inline marked content. A run
+// alone on its line is split by level only for fitting each part.
+function reorderBidiRuns(runs, rtlBase = false, splitAlone = false) {
   const context = getBidiRunContext(runs);
-  if ((!context.hasRTL || runs.length === 1) && !rtlBase) {
+  if ((!context.hasRTL || (runs.length === 1 && !splitAlone)) && !rtlBase) {
     for (const run of runs) {
       run.group &&= reorderBidiRuns(run.group);
     }

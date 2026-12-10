@@ -322,11 +322,25 @@ async function getSpanRectFromText(page, pageNumber, text) {
       const span =
         spans.find(el => el.textContent === content) ??
         spans.find(el => el.textContent.trim() === content);
-      if (!span) {
-        return null;
+      if (span) {
+        const { x, y, width, height } = span.getBoundingClientRect();
+        return { x, y, width, height };
       }
-      const { x, y, width, height } = span.getBoundingClientRect();
-      return { x, y, width, height };
+      // Merged text runs can place the requested text inside a larger span.
+      for (const { firstChild } of spans) {
+        if (!(firstChild instanceof Text)) {
+          continue;
+        }
+        const start = firstChild.data.indexOf(content);
+        if (start >= 0) {
+          const range = new Range();
+          range.setStart(firstChild, start);
+          range.setEnd(firstChild, start + content.length);
+          const { x, y, width, height } = range.getBoundingClientRect();
+          return { x, y, width, height };
+        }
+      }
+      return null;
     },
     `${layer} span:not(:has(> span))`,
     text

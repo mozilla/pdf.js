@@ -20,6 +20,7 @@ import {
   getKerningKey,
   getTextAdvance,
   isZeroWidth,
+  mergeTextAdvances,
   reserveFixedSpace,
   roundTextGap,
   TextLayerFonts,
@@ -80,6 +81,8 @@ const MAX_SPACE_WIDTH = 333; // thousandths of an em
 const TYPE3_SPACE_FACTOR = 0.25;
 // In page units, for the edges of adjacent items.
 const EDGE_TOLERANCE = 1e-3;
+// The difference of ascent or descent between two fonts sharing a span.
+const MAX_METRICS_DIFF = 0.1; // em
 
 // Offsets and advances along the baseline are in thousandths of an em.
 function transformAt(transform, offset, vertical) {
@@ -308,6 +311,8 @@ class ActualText {
 
   #firstIsWhitespace = false;
 
+  #glyphCount = 0;
+
   #positions;
 
   #start = 0;
@@ -345,6 +350,7 @@ class ActualText {
     ) {
       return;
     }
+    this.#glyphCount++;
     if (this.#positions?.centers) {
       const { chars, centers } = this.#positions;
       if (centers.length === 2 * chars.length) {
@@ -425,7 +431,9 @@ class ActualText {
         this.text,
         this.#start,
         this.#end - this.#start,
-        this.#positions
+        this.#positions,
+        // One glyph replaced by one code point is drawn like a plain glyph.
+        this.#glyphCount === 1 && /^.$/su.test(this.text)
       );
     }
     if (this.#state) {
@@ -487,13 +495,16 @@ class TextRuns {
     unicode,
     start,
     advance,
-    positions
+    positions,
+    singleGlyph
   ) {
-    // The evaluator has already flushed the source run at the marked-content
-    // boundary. Keep this replacement in its own run too.
-    this.#replayZeroAdvance();
+    if (!singleGlyph) {
+      // Keep the replacement in one item with its own fitting.
+      this.flush();
+    }
     // No word break between consecutive replacements (ISO 32000-1, 14.9.4).
     const joined = !this.#space && !!this.#prevRun?.isActualText;
+    this.#textExtraction.addReplacementGlyph(fontName, unicode, advance);
     this.addGlyph(
       fontName,
       start ? transformAt(transform, start, vertical) : transform,
@@ -504,10 +515,10 @@ class TextRuns {
       charSpacing,
       spaceWidth,
       vertical,
-      /* lookAhead = */ false
+      /* lookAhead = */ singleGlyph
     );
     const run = this.#run;
-    if (run) {
+    if (run && !singleGlyph) {
       run.isActualText = true;
       if (joined) {
         run.leadingSpace = run.spaceOnRight = null;
@@ -1191,6 +1202,13 @@ function makeTextItem(
   );
 }
 
+// Whether the text can be fitted with the advances of a generated font.
+function isSimpleText(str, rtl) {
+  return rtl
+    ? SIMPLE_RTL_TEXT.test(str)
+    : SIMPLE_ASCII.test(str) || SIMPLE_TEXT.test(str);
+}
+
 function getSpanText(glyphs, first, last, rtl, fixedSpaces) {
   let text = glyphs[first].unicode;
   for (let i = first + 1; i <= last; i++) {
@@ -1445,14 +1463,16 @@ function splitBidiRun(
       continue;
     }
     const first = i++;
+    // Keep the spaces between glyphs at the same level in the slice.
     while (
       i < parts.length &&
-      parts[i] !== " " &&
-      levels[start + i] === level
+      levels[start + i] === level &&
+      (parts[i] !== " " ||
+        (i + 1 < parts.length && levels[start + i + 1] === level))
     ) {
       i++;
     }
-    const slice = parts.slice(first, i);
+    const slice = parts.slice(first, i).filter(part => part !== " ");
     if (unmirrored) {
       slice.reverse();
     }
@@ -1634,6 +1654,27 @@ function layoutRun(entry, font, items) {
   }
 }
 
+// In cursive text, keep neighboring words with letters together. Parts without
+// letters can use letter spacing and fit each glyph independently.
+function* getCursiveParts(glyphs, start, last) {
+  let partStart = start,
+    cursive;
+  for (let first = start, end; first <= last; first = end) {
+    let wordCursive = false;
+    end = first;
+    do {
+      wordCursive ||= /\p{L}/u.test(glyphs[end].unicode);
+      end++;
+    } while (end <= last && !glyphs[end].space);
+    if (first > start && cursive !== wordCursive) {
+      yield [partStart, first - 1, cursive];
+      partStart = first;
+    }
+    cursive = wordCursive;
+  }
+  yield [partStart, last, cursive];
+}
+
 function layoutSpan(
   { run, item: fullItem, unmirrored },
   font,
@@ -1642,20 +1683,18 @@ function layoutSpan(
   last,
   visualText
 ) {
-  const { glyphs, scale, vertical } = run;
+  const { glyphs, vertical } = run;
   const { str, dir } = fullItem;
   const rtl = dir === "rtl";
   // Use browser measurement for mixed bidi and other kinds of shaping.
-  const simpleOrder = rtl
-    ? SIMPLE_RTL_TEXT.test(str) &&
-      str === getSpanText(glyphs, start, last, !unmirrored)
-    : (SIMPLE_ASCII.test(str) || SIMPLE_TEXT.test(str)) && str === visualText;
+  const simpleOrder =
+    isSimpleText(str, rtl) &&
+    str === (rtl ? getSpanText(glyphs, start, last, !unmirrored) : visualText);
   if (!simpleOrder) {
     appendTextItem(run, start, fullItem, items);
     return;
   }
-  const fontSize = vertical ? fullItem.width : fullItem.height;
-  if (unmirrored || (vertical && !fontSize)) {
+  if (unmirrored || (vertical && !fullItem.width)) {
     appendTextItem(
       run,
       start,
@@ -1664,11 +1703,39 @@ function layoutSpan(
     );
     return;
   }
-  // If a glyph cannot be measured, only split at the wide gaps.
+  const firstItem = items.length;
+  const parts =
+    rtl && CURSIVE_REGEXP.test(str)
+      ? getCursiveParts(glyphs, start, last)
+      : [[start, last, false]];
+  for (const [first, end, cursive] of parts) {
+    const item =
+      first === start && end === last
+        ? fullItem
+        : makeTextItem(
+            run,
+            first,
+            end,
+            getSpanText(glyphs, first, end, rtl),
+            dir
+          );
+    fitSpan(run, item, font, items, first, end, cursive);
+  }
+  if (rtl) {
+    reverseRange(items, firstItem);
+  }
+}
+
+function fitSpan(run, fullItem, font, items, start, last, cursive) {
+  const { glyphs, scale, vertical } = run;
+  const { dir } = fullItem;
+  const rtl = dir === "rtl";
+  const fontSize = vertical ? fullItem.width : fullItem.height;
   const tolerance = POSITION_TOLERANCE / scale;
-  const cursive = rtl && CURSIVE_REGEXP.test(str);
+  const minSpacing = (1000 * MIN_CSS_SPACING) / fontSize;
   const joinedWidths =
     cursive && getVisualJoinedAdvances(glyphs, start, last, font);
+  // If a glyph cannot be measured, only split at the wide gaps.
   const fit = measureGlyphGaps(
     glyphs,
     start,
@@ -1677,9 +1744,6 @@ function layoutSpan(
     tolerance,
     joinedWidths
   );
-
-  const firstItem = items.length;
-  const minSpacing = (1000 * MIN_CSS_SPACING) / fontSize;
 
   const getSpacing = (first, end) => {
     // The last glyph has no following origin to constrain its width.
@@ -1774,11 +1838,7 @@ function layoutSpan(
     } else if (advance) {
       item.textLayerAdvance = advance;
     } else {
-      widthFittedItem(
-        item,
-        font,
-        item === fullItem ? visualText : getSpanText(glyphs, first, end, false)
-      );
+      widthFittedItem(item, font, getSpanText(glyphs, first, end, false));
     }
 
     appendTextItem(run, first, item, items);
@@ -1796,10 +1856,6 @@ function layoutSpan(
     }
   }
   append(first, last);
-  if (rtl) {
-    // Only reverse the items contributed by this run.
-    reverseRange(items, firstItem);
-  }
 }
 
 // The intersector gets the glyphs, and the spaces and line breaks between them,
@@ -2173,7 +2229,118 @@ function markLineEnd(items) {
   }
 }
 
-function layoutBidiLines(entries, getMetrics) {
+// A span is placed with the ascent and descent of its font. Two unknown metrics
+// are handled alike.
+function haveCloseVerticalMetrics(a, b) {
+  const isClose = (x, y) =>
+    Math.abs(x - y) <= MAX_METRICS_DIFF || (Number.isNaN(x) && Number.isNaN(y));
+  return isClose(a.ascent, b.ascent) && isClose(a.descent, b.descent);
+}
+
+// Whether a run can be fitted, with its text being its glyphs in visual order.
+function canFitRun({ run, item, unmirrored }) {
+  const { str, dir } = item;
+  const rtl = dir === "rtl";
+  return (
+    !run.vertical &&
+    !run.isActualText &&
+    !unmirrored &&
+    isSimpleText(str, rtl) &&
+    str === getSpanText(run.glyphs, 0, run.glyphs.length - 1, rtl)
+  );
+}
+
+// Join two entries following each other in the reading order, as one run drawn
+// with the font of the first one.
+function mergeEntries(previous, next, space, canMerge) {
+  const left = previous.run,
+    right = next.run;
+  const { dir } = previous.item;
+  if (
+    !right ||
+    previous.hasEOL ||
+    dir !== next.item.dir ||
+    !hasSameAxes(left.transform, right.transform) ||
+    !canFitRun(previous) ||
+    !canFitRun(next)
+  ) {
+    return null;
+  }
+  // The glyphs are in visual order.
+  const [first, second] = dir === "rtl" ? [right, left] : [left, right];
+  const { transform, scale } = first;
+  const shift =
+    getBaselineDistance(
+      transform,
+      second.transform,
+      POSITION_TOLERANCE,
+      1000 * scale
+    ) / scale;
+  const end = first.glyphs.at(-1);
+  const gap = shift + getGap(end, second.glyphs[0]);
+  // As in a run, the glyphs move forward on a baseline and are separated by a
+  // word space or by kerning and letter spacing. A wide gap would split the
+  // span, so it mustn't extend the font of the first run.
+  if (
+    !(gap >= -end.advance) ||
+    gap > MAX_INLINE_SPACE ||
+    (space
+      ? Math.abs(gap * scale - space.width) > POSITION_TOLERANCE
+      : Math.abs(gap - end.charSpacing) > MIN_SPACE_THRESHOLD) ||
+    !canMerge(left, right)
+  ) {
+    return null;
+  }
+  const glyphs = first.glyphs.concat(
+    second.glyphs.map((glyph, i) => ({
+      ...glyph,
+      offset: glyph.offset + shift,
+      space: i === 0 ? !!space : glyph.space,
+    }))
+  );
+  const run = {
+    ...first,
+    fontName: previous.item.fontName,
+    glyphs,
+    hasLigatures: first.hasLigatures || second.hasLigatures,
+    hasEOL: next.hasEOL,
+  };
+  const str = previous.item.str + (space ? " " : "") + next.item.str;
+  return {
+    ...previous,
+    item: makeTextItem(run, 0, glyphs.length - 1, str, dir),
+    run,
+    hasEOL: next.hasEOL,
+  };
+}
+
+// Merge the runs drawn next to each other on a baseline, in any fonts, when
+// the generated font of the first one can draw all of them.
+function mergeRuns(entries, canMerge, reordered = false) {
+  const merged = [];
+  for (let i = 0, ii = entries.length; i < ii; i++) {
+    const entry = entries[i];
+    const previous = merged.at(-1);
+    // In the reading order, a space between two runs is an entry.
+    const spaceItem = entry.item ?? entry;
+    const separateSpace = reordered && !entry.run && spaceItem.str === " ";
+    const next = separateSpace ? entries[i + 1] : entry;
+    const space = reordered ? separateSpace && spaceItem : entry.leadingSpace;
+    const joined =
+      previous?.run && next && mergeEntries(previous, next, space, canMerge);
+    if (joined) {
+      merged[merged.length - 1] = joined;
+      if (separateSpace) {
+        i++;
+      }
+    } else {
+      merged.push(entry);
+    }
+  }
+  return merged;
+}
+
+function layoutBidiLines(entries, getMetrics, canMerge) {
   const items = [];
   // Mirroring can add glyphs to the fonts, so order all lines before fitting.
   const ordered = getMetrics ? [] : null;
@@ -2208,7 +2375,7 @@ function layoutBidiLines(entries, getMetrics) {
     if (outOfOrder && line.some(hasRtlRun)) {
       sortRunsOnBaseline(line);
     }
-    for (const entry of reorderBidiRuns(line)) {
+    for (const entry of reorderBidiRuns(line, false, !!getMetrics)) {
       appendEntry(entry);
     }
     line.length = 0;
@@ -2280,7 +2447,7 @@ function layoutBidiLines(entries, getMetrics) {
   flushLine();
 
   if (ordered) {
-    for (const entry of ordered) {
+    for (const entry of mergeRuns(ordered, canMerge, true)) {
       emitItem(entry);
     }
   }
@@ -2502,11 +2669,6 @@ class TextExtraction {
         continue;
       }
       const font = this.#fonts.get(run.fontName);
-      if (fonts && run.isActualText) {
-        // Like a glyph drawing several characters.
-        const { unicode, advance } = run.glyphs[0];
-        fonts.addGlyph(font, unicode, advance);
-      }
       const unmirrored = hasReflectedBaseline(run);
       inferSpaces(run, fonts, font, unmirrored);
       if (intersector) {
@@ -2548,12 +2710,12 @@ class TextExtraction {
     return true;
   }
 
-  #layoutItems(entries, getMetrics) {
+  #layoutItems(entries, getMetrics, canMerge) {
     if (this.#hasRTL) {
-      return layoutBidiLines(entries, getMetrics);
+      return layoutBidiLines(entries, getMetrics, canMerge);
     }
     const items = [];
-    for (const entry of entries) {
+    for (const entry of canMerge ? mergeRuns(entries, canMerge) : entries) {
       appendUnorderedItem(entry, getMetrics, items);
     }
     return items;
@@ -2564,6 +2726,10 @@ class TextExtraction {
     if (heightScaled) {
       this.fonts?.addHeightScaledFont(font);
     }
+  }
+
+  addReplacementGlyph(fontName, unicode, advance) {
+    this.fonts?.addGlyph(this.#fonts.get(fontName), unicode, advance);
   }
 
   send() {
@@ -2588,18 +2754,36 @@ class TextExtraction {
     const getFontMetrics = font =>
       metrics.getOrInsertComputed(font, computeMetrics);
     const getMetrics = name => getFontMetrics(this.#fonts.get(name));
-    const items = this.#layoutItems(entries, getMetrics);
+    // On success, the font of the target run gets the advances of the source.
+    const canMerge = (target, source) => {
+      const targetMetrics = getMetrics(target.fontName),
+        sourceMetrics = getMetrics(source.fontName);
+      return (
+        !!targetMetrics &&
+        !!sourceMetrics &&
+        haveCloseVerticalMetrics(
+          styles[target.fontName],
+          styles[source.fontName]
+        ) &&
+        mergeTextAdvances(targetMetrics, sourceMetrics, source.glyphs)
+      );
+    };
+    const items = this.#layoutItems(entries, getMetrics, canMerge);
     compactSpaces(items, getMetrics);
 
     const textLayerFonts = new Map();
     const build = font => fonts.build(font, getFontMetrics(font));
-    for (const name of Object.keys(styles)) {
+    // A merged run may leave its original font without any visible items.
+    for (const { str, fontName } of items) {
+      if (!str || styles[fontName].textLayerFont) {
+        continue;
+      }
       const textLayerFont = textLayerFonts.getOrInsertComputed(
-        this.#fonts.get(name),
+        this.#fonts.get(fontName),
         build
       );
       if (textLayerFont) {
-        styles[name].textLayerFont = textLayerFont;
+        styles[fontName].textLayerFont = textLayerFont;
       }
     }
     return items;

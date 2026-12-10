@@ -389,7 +389,7 @@ describe("text layer font", function () {
     );
   });
 
-  it("only builds the fonts of the styles", function () {
+  it("only builds fonts used by the final text items", function () {
     const sink = createSink();
     let id = 0;
     const extraction = new TextExtraction(sink, {
@@ -401,13 +401,18 @@ describe("text layer font", function () {
     const font1 = { ascent: 0.8, descent: -0.2 };
     const font2 = { ascent: 0.8, descent: -0.2 };
     extraction.addFont("f1", font1);
+    extraction.addFont("f2", font2);
     extraction.fonts.addGlyph(font1, "a", 500);
-    // E.g. a font with the same name as the one of the current item.
     extraction.fonts.addGlyph(font2, "b", 500);
-    extraction.collect({ items: [], styles: { f1: {} } });
+    extraction.collect({
+      items: [{ str: "a", fontName: "f1" }],
+      styles: { f1: {}, f2: {} },
+    });
     extraction.send();
 
-    expect(sink.chunks[0].styles.f1.textLayerFont.name).toEqual("g_d0_tf1");
+    const { styles } = sink.chunks[0];
+    expect(styles.f1.textLayerFont?.name).toEqual("g_d0_tf1");
+    expect(styles.f2.textLayerFont).toBeUndefined();
     expect(id).toEqual(1);
   });
 

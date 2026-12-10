@@ -5373,22 +5373,24 @@ page 1 / 3`);
       const { items, styles } = await pdfPage.getTextContent(
         unnormalizedTextLayerOptions
       );
-      const item = items.find(({ str }) => str === "identi\ufb01es ");
+      const item = items.find(({ str }) => str.startsWith("identi\ufb01es "));
       const { textLayerFont } = styles[item.fontName];
       expect(textLayerFont.name).toMatch(/^g_d\d+_tf\d+$/);
       expect(textLayerFont.ascent).toBeGreaterThan(0.5);
       expect(textLayerFont.ascent).toBeLessThan(0.95);
 
       const font = new FontTestData(textLayerFont.data);
-      let advance = 0;
-      for (const char of item.str) {
-        advance += font.getAdvance(char.codePointAt(0));
+      let width = 0;
+      for (const char of item.textLayerStr ?? item.str) {
+        width +=
+          (font.getAdvance(char.codePointAt(0)) * textLayerFont.advanceScale) /
+          1000;
+        if (char === " ") {
+          width += item.wordSpacing;
+        }
       }
       const fontSize = Math.hypot(item.transform[2], item.transform[3]);
-      expect((advance / 1000 + item.wordSpacing) * fontSize).toBeCloseTo(
-        item.width,
-        0
-      );
+      expect(width * fontSize).toBeCloseTo(item.width, 0);
 
       await loadingTask.destroy();
     });
@@ -5731,22 +5733,66 @@ page 1 / 3`);
         expect(blank.width).toBeCloseTo(11.12, 2);
       });
 
-      it("keeps the spaces out of a one-character ActualText", async function () {
+      it("keeps the space between single-glyph ActualText replacements", async function () {
         // X draws " ." like a leader dot, which gives a " ." kerning pair.
+        const dot = showActualText(".", "(B) Tj");
         const pdfPage = await loadPage({
           data: buildToUnicodeTextPdf(
-            "BT /F1 20 Tf 10 150 Td (X X) Tj 0 -30 Td " +
-              "/Span << /ActualText (.) >> BDC (B) Tj EMC ( ) Tj " +
-              "/Span << /ActualText (.) >> BDC (B) Tj EMC ET",
+            `BT /F1 20 Tf 10 150 Td (X X) Tj 0 -30 Td ${dot} ( ) Tj ${dot} ET`,
             [["X", " ."]]
           ),
         });
 
-        const { items } = await pdfPage.getTextContent();
+        const { items } = await pdfPage.getTextContent(textLayerOptions);
         const leaders = items.filter(item => item.transform?.[5] === 120);
-        expect(leaders.map(({ str }) => str)).toEqual([".", " ", "."]);
-        expect(leaders[2].width).toBeCloseTo(13.34, 2);
-        expect(leaders[2].letterSpacing).toBeUndefined();
+        expect(leaders.map(({ str }) => str)).toEqual([". ."]);
+        expect(leaders[0].width).toBeCloseTo(32.24, 2);
+        expect(leaders[0].letterSpacing).toBe(0);
+        expect(leaders[0].wordSpacing).toBe(0);
+      });
+
+      // F1 is Helvetica and F2 Times-Roman.
+      async function getTwoFontsTextContent(content) {
+        const pdfPage = await loadTextPage(`BT /F1 20 Tf ${content} ET`, {
+          fonts: "/F2 6 0 R",
+          objects: [
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman " +
+              "/Encoding /WinAnsiEncoding >>",
+          ],
+        });
+        return pdfPage.getTextContent(textLayerOptions);
+      }
+
+      it("fits adjacent glyphs from compatible fonts in one span", async function () {
+        const {
+          items: [item, ...others],
+          styles,
+        } = await getTwoFontsTextContent(
+          "3 Tc 10 150 Td (ab) Tj /F2 20 Tf (i) Tj /F1 20 Tf (cd) Tj"
+        );
+        expect(others).toEqual([]);
+        expect(item.str).toEqual("abicd");
+        expect(item.letterSpacing).toBeCloseTo(0.15, 3);
+        // Helvetica draws no i, which keeps its Times-Roman advance.
+        const { data, advanceScale } = styles[item.fontName].textLayerFont;
+        expect(
+          new FontTestData(data).getAdvance(0x69) * advanceScale
+        ).toBeCloseTo(278, 0);
+      });
+
+      it("keeps apart the runs whose fonts draw a character differently", async function () {
+        const { items } = await getTwoFontsTextContent(
+          "10 150 Td (AB) Tj /F2 20 Tf (A) Tj"
+        );
+        expect(items.map(({ str }) => str)).toEqual(["AB", "A"]);
+      });
+
+      it("keeps apart the runs drawn backwards", async function () {
+        const { items } = await getTwoFontsTextContent(
+          "-30 Tc 100 150 Td (A) Tj /F2 20 Tf (i) Tj"
+        );
+        expect(items.map(({ str }) => str)).toEqual(["A", "i"]);
+        expect(items[1].transform[4]).toBeLessThan(items[0].transform[4]);
       });
 
       it("doesn't break the words between consecutive ActualText sequences", async function () {

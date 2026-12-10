@@ -666,8 +666,8 @@ describe("Text layer", () => {
               await expectAsync(page)
                 .withContext(`In ${browserName}`)
                 .toHaveRoughlySelected(
-                  "code sequences, records\n" +
-                    "them, and compiles them to fast native code. We call suc"
+                  "sequences, records\n" +
+                    "them, and compiles them to fast native code. We call"
                 );
             })
           );
@@ -1654,6 +1654,23 @@ describe("Text layer", () => {
 
       it("must use the text layer fonts", async () => {
         await checkFonts(false);
+      });
+
+      it("must merge the text drawn with compatible fonts", async () => {
+        await Promise.all(
+          pages.map(async ([browserName, page]) => {
+            const texts = await page.evaluate(() =>
+              Array.from(
+                document.querySelectorAll(
+                  `.page[data-page-number = "1"] .textLayer span`
+                ),
+                ({ textContent }) => textContent
+              )
+            );
+            // The italic "trace" and the roman period share a span.
+            expect(texts).withContext(browserName).toContain("trace.");
+          })
+        );
       });
     });
 

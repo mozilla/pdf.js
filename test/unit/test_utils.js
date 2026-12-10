@@ -119,11 +119,12 @@ function buildSinglePagePdf(
 function buildPdfWithFont(
   content,
   objects,
-  { resources = "", pageEntries = "", catalogEntries = "" } = {}
+  { fonts = "", resources = "", pageEntries = "", catalogEntries = "" } = {}
 ) {
   return buildSinglePagePdf(
     "/MediaBox [0 0 200 200] /Contents 4 0 R " +
-      `/Resources << /Font << /F1 5 0 R >> ${resources} >> ${pageEntries}`,
+      `/Resources << /Font << /F1 5 0 R ${fonts} >> ${resources} >> ` +
+      pageEntries,
     [streamObject(content), ...objects],
     catalogEntries
   );
