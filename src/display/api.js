@@ -1195,8 +1195,8 @@ class PDFDocumentProxy {
 /**
  * Page getTextContent parameters.
  * @typedef {object} getTextContentParameters
- * @property {boolean} [enableMarkedContent] - When true include marked
- *   content items in the items array of TextContent. The default is `true`.
+ * @property {boolean} [enableMarkedContent] - When true, include marked-content
+ *   items for sequences with an MCID and for artifacts. The default is `true`.
  * @property {boolean} [enableNormalization] - When true the text is
  *   normalized in the worker-thread. The default is `true`.
  * @property {boolean} [includeTextLayerFonts] - When true generate the fonts

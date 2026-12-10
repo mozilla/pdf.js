@@ -5416,9 +5416,10 @@ page 1 / 3`);
         return loadPage({ data: buildTextPdf(content, options) });
       }
 
-      async function checkTextItems(pdfPage, check) {
+      async function checkTextItems(pdfPage, check, options) {
         for (const includeTextLayerFonts of [false, true]) {
           const { items } = await pdfPage.getTextContent({
+            ...options,
             includeTextLayerFonts,
           });
           check(items);
@@ -5437,10 +5438,11 @@ page 1 / 3`);
         expectedText,
         expectedItems
       ) {
-        const { items } = await pdfPage.getTextContent({
-          enableMarkedContent: false,
-        });
-        expect(mergeText(items)).toBe(expectedText);
+        await checkTextItems(
+          pdfPage,
+          items => expect(mergeText(items)).toBe(expectedText),
+          { enableMarkedContent: false }
+        );
         await checkTextItems(pdfPage, markedItems => {
           if (expectedItems) {
             expect(markedItems.map(({ type, str }) => type ?? str)).toEqual(
@@ -5488,7 +5490,7 @@ page 1 / 3`);
         // Reloading the font after Q collects A before C shows that B, which
         // could be a subscript, starts a new line.
         await expectText(
-          "q BT /F1 20 Tf 10 150 Td /P BMC (A) Tj EMC ET Q " +
+          "q BT /F1 20 Tf 10 150 Td /P <</MCID 0>> BDC (A) Tj EMC ET Q " +
             "BT /F1 8 Tf 25 135 Td (B) Tj 0 -30 Td (C) Tj ET",
           "A\nB\nC"
         );
@@ -5509,6 +5511,17 @@ page 1 / 3`);
         );
         const { items } = await pdfPage.getTextContent();
         expect(mergeText(items)).toContain("Young Lady, You're Scaring Me");
+      });
+
+      it("doesn't add a space in tracked text at marked content without structure", async function () {
+        await expectText(
+          `BT /F1 20 Tf 10 150 Td
+             [(H) -200 (e) -200 (l) -200 (l) -200 (o) -600] TJ
+             /Span << /Lang (en) >> BDC [(W) -200 (o) -200] TJ EMC
+             [(r) -200 (l) -200 (d)] TJ
+           ET`,
+          "Hello World"
+        );
       });
 
       it("keeps a word gap with negative character spacing", async function () {
@@ -5742,10 +5755,11 @@ page 1 / 3`);
             `${showActualText("\u00ad", "(-) Tj")} 0 -30 Td (terinnen) Tj ET`
         );
 
-        const { items } = await pdfPage.getTextContent({
-          enableMarkedContent: false,
-        });
-        expect(mergeText(items)).toEqual("Mitarbei-\nterinnen");
+        await expectTextWithAndWithoutMarkedContent(
+          pdfPage,
+          "Mitarbei-\nterinnen",
+          ["Mitarbei-", "terinnen"]
+        );
       });
 
       it("reads the replacement and MCID from named marked-content properties", async function () {
@@ -6210,8 +6224,8 @@ page 1 / 3`);
         const line = "abcde\u0301\u05d1";
         await expectText(
           "BT /F1 20 Tf 10 150 Td (abcde\\200\\201) Tj " +
-            "0 -30 Td (abcde) Tj /Span BMC <8081> Tj EMC " +
-            "0 -30 Td 2 Tc (abcde) Tj /Span BMC /G gs <8081> Tj EMC ET",
+            "0 -30 Td (abcde) Tj /Span <</MCID 0>> BDC <8081> Tj EMC " +
+            "0 -30 Td 2 Tc (abcde) Tj /Span <</MCID 1>> BDC /G gs <8081> Tj EMC ET",
           [line, line, line].join("\n"),
           {
             ...fontOptions(
@@ -6253,9 +6267,7 @@ page 1 / 3`);
           expect(items.map(item => item.type ?? item.str)).toEqual([
             "אב",
             "beginMarkedContentProps",
-            "beginMarkedContent",
             "1",
-            "endMarkedContent",
             "endMarkedContent",
             ".",
             "ג",
@@ -6284,7 +6296,7 @@ page 1 / 3`);
       it("keeps a percent sign with its number across a marked-content boundary", async function () {
         const pdfPage = await loadTextPage(
           "BT /F1 20 Tf 10 150 Td <8180> Tj /F1 18 Tf (12) Tj " +
-            "/Span BMC /F1 20 Tf (%) Tj /F1 18 Tf <8382> Tj EMC ET",
+            "/Artifact BMC /F1 20 Tf (%) Tj /F1 18 Tf <8382> Tj EMC ET",
           hebrewFont
         );
 
@@ -6334,8 +6346,8 @@ page 1 / 3`);
           "(12..34) Tj",
           "(12.) Tj /F1 10 Tf 200 Tz (.) Tj /F1 20 Tf 100 Tz (34) Tj",
           "(12) Tj /F1 10 Tf 200 Tz (..) Tj /F1 20 Tf 100 Tz (34) Tj",
-          "/Span BMC (12.) Tj EMC (.) Tj /Span BMC (34) Tj EMC",
-          "/Span BMC (1) Tj EMC /Span BMC (2..34) Tj EMC",
+          "/Artifact BMC (12.) Tj EMC (.) Tj /Artifact BMC (34) Tj EMC",
+          "/Artifact BMC (1) Tj EMC /Artifact BMC (2..34) Tj EMC",
           "(12) Tj /F1 10 Tf 200 Tz (.) Tj /F1 20 Tf 100 Tz (34) Tj",
         ];
         const content = numbers
@@ -6369,7 +6381,7 @@ page 1 / 3`);
         await expectText(
           "BT /F1 20 Tf 10 150 Td (!?\\201\\200) Tj " +
             "0 -32 Td (!?) Tj /F1 16 Tf <8180> Tj " +
-            "0 -32 Td /F1 20 Tf /Span BMC (!?) Tj EMC <8180> Tj " +
+            "0 -32 Td /F1 20 Tf /Artifact BMC (!?) Tj EMC <8180> Tj " +
             "0 -32 Td (....\\200\\201) Tj " +
             "0 -32 Td (....\\200) Tj /F1 10 Tf 200 Tz <81> Tj ET",
           "אב?!\nאב?!\nאב?!\nבא....\nבא....",
@@ -6402,20 +6414,20 @@ page 1 / 3`);
 
       it("mirrors the parentheses drawn in marked content within an RTL line", async function () {
         const pdfPage = await loadTextPage(
-          "BT /P BMC /F1 18 Tf 10 150 Td (\\() Tj EMC " +
+          "BT /P <</MCID 0>> BDC /F1 18 Tf 10 150 Td (\\() Tj EMC " +
             "/F1 20 Tf 1 0 0 1 19 150 Tm <8180> Tj " +
-            "/P BMC /F1 18 Tf 1 0 0 1 39 150 Tm (\\)) Tj EMC ET",
+            "/P <</MCID 1>> BDC /F1 18 Tf 1 0 0 1 39 150 Tm (\\)) Tj EMC ET",
           hebrewFont
         );
 
         await checkTextItems(pdfPage, items => {
           expect(items.map(({ type, str, dir }) => type ?? [str, dir])).toEqual(
             [
-              "beginMarkedContent",
+              "beginMarkedContentProps",
               ["(", "rtl"],
               "endMarkedContent",
               ["אב", "rtl"],
-              "beginMarkedContent",
+              "beginMarkedContentProps",
               [")", "rtl"],
               "endMarkedContent",
             ]
@@ -6437,7 +6449,8 @@ page 1 / 3`);
         // The group starts and ends with Latin text, so it stays left to right
         // even though the line reads it as RTL.
         const pdfPage = await loadTextPage(
-          "BT /P BMC /F1 20 Tf 10 150 Td (A) Tj /F1 18 Tf 1 0 0 1 20 150 Tm <8180> Tj " +
+          "BT /P <</MCID 0>> BDC /F1 20 Tf 10 150 Td (A) Tj " +
+            "/F1 18 Tf 1 0 0 1 20 150 Tm <8180> Tj " +
             "/F1 20 Tf 1 0 0 1 38 150 Tm (B) Tj EMC " +
             "/F1 18 Tf 1 0 0 1 48 150 Tm (C) Tj ET",
           hebrewFont
@@ -6445,7 +6458,7 @@ page 1 / 3`);
 
         await checkTextItems(pdfPage, items => {
           expect(items.map(({ type, str }) => type ?? str)).toEqual([
-            "beginMarkedContent",
+            "beginMarkedContentProps",
             "A",
             "אב",
             "B",
@@ -6457,20 +6470,20 @@ page 1 / 3`);
 
       it("reorders marked groups with multiple runs painted right to left", async function () {
         const pdfPage = await loadTextPage(
-          "BT /F1 10 Tf /P BMC 15 150 Td <82> Tj " +
+          "BT /F1 10 Tf /P <</MCID 0>> BDC 15 150 Td <82> Tj " +
             "/F1 5 Tf 200 Tz 1 0 0 1 10 150 Tm <83> Tj EMC " +
-            "/P BMC /F1 10 Tf 100 Tz 1 0 0 1 25 150 Tm <80> Tj " +
+            "/P <</MCID 1>> BDC /F1 10 Tf 100 Tz 1 0 0 1 25 150 Tm <80> Tj " +
             "/F1 5 Tf 200 Tz 1 0 0 1 20 150 Tm <81> Tj EMC ET",
           hebrewFont
         );
 
         await checkTextItems(pdfPage, items => {
           expect(items.map(({ type, str }) => type ?? str)).toEqual([
-            "beginMarkedContent",
+            "beginMarkedContentProps",
             "א",
             "ב",
             "endMarkedContent",
-            "beginMarkedContent",
+            "beginMarkedContentProps",
             "ג",
             "ד",
             "endMarkedContent",
@@ -6499,7 +6512,7 @@ page 1 / 3`);
       it("orders marked punctuation painted right to left in its line context", async function () {
         function punctuation(y) {
           return (
-            `/Span BMC /F1 10 Tf 200 Tz 1 0 0 1 20 ${y} Tm (?) Tj ` +
+            `/Artifact BMC /F1 10 Tf 200 Tz 1 0 0 1 20 ${y} Tm (?) Tj ` +
             `/F1 20 Tf 100 Tz 1 0 0 1 10 ${y} Tm (!) Tj EMC `
           );
         }
@@ -6513,10 +6526,10 @@ page 1 / 3`);
 
       it("orders mixed-direction marked groups in either painting direction", async function () {
         const left =
-          "/P BMC /F1 20 Tf 50 Tz (A) Tj /F1 10 Tf 100 Tz <8180> Tj " +
+          "/Artifact BMC /F1 20 Tf 50 Tz (A) Tj /F1 10 Tf 100 Tz <8180> Tj " +
           "/F1 20 Tf 50 Tz (B) Tj EMC";
         const right =
-          "/P BMC /F1 20 Tf 50 Tz (C) Tj /F1 10 Tf 100 Tz <8382> Tj " +
+          "/Artifact BMC /F1 20 Tf 50 Tz (C) Tj /F1 10 Tf 100 Tz <8382> Tj " +
           "/F1 20 Tf 50 Tz (D) Tj EMC";
         const pdfPage = await loadTextPage(
           `BT 10 150 Td ${left} ${right} ` +
@@ -6532,7 +6545,7 @@ page 1 / 3`);
 
       it("resolves punctuation next to a marked group with mixed directions", async function () {
         const pdfPage = await loadTextPage(
-          "BT /F1 20 Tf 10 150 Td /Span BMC (A) Tj " +
+          "BT /F1 20 Tf 10 150 Td /Artifact BMC (A) Tj " +
             "/F1 18 Tf <8180> Tj EMC /F1 20 Tf (!?) Tj /F1 18 Tf <8382> Tj ET",
           hebrewFont
         );
@@ -6546,6 +6559,19 @@ page 1 / 3`);
           "beginMarkedContent",
           "אב",
           "endMarkedContent",
+        ]);
+      });
+
+      it("doesn't split the runs at marked content without structure", async function () {
+        // Each word is drawn in visual order.
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td /ReversedChars BMC <8382> Tj EMC ( ) Tj " +
+            "/ReversedChars BMC <8180> Tj EMC ET",
+          hebrewFont
+        );
+
+        await expectTextWithAndWithoutMarkedContent(pdfPage, "אב גד", [
+          "אב גד",
         ]);
       });
 
@@ -6737,7 +6763,7 @@ page 1 / 3`);
         await expectText(
           "BT /F1 24 Tf 10 150 Td (A) Tj " +
             "/F1 8 Tf 1 0 0 1 30 140 Tm " +
-            "/Span BMC (i) Tj EMC ".repeat(4) +
+            "/Artifact BMC (i) Tj EMC ".repeat(4) +
             "/F1 24 Tf 1 0 0 1 45 150 Tm (B) Tj ET",
           "A iiii B"
         );

@@ -2663,14 +2663,13 @@ class PartialEvaluator {
     }
 
     function closeMarkedContent(level = 0) {
-      textRuns.flush();
-
       while (markedContentStack.length > level) {
         if (actualText?.level === markedContentStack.length) {
           actualText.emit(textRuns);
           actualText = null;
         }
         if (markedContentStack.pop()) {
+          textRuns.flush();
           textContent.items.push({ type: "endMarkedContent" });
         }
       }
@@ -2678,11 +2677,9 @@ class PartialEvaluator {
 
     function closeContent() {
       closeMarkedContent();
-      // The replacement of a form XObject being a structure content item.
-      if (actualText) {
-        actualText.emit(textRuns);
-        textRuns.flush();
-      }
+      // A form XObject can have a replacement for the entire stream.
+      actualText?.emit(textRuns);
+      textRuns.flush();
     }
 
     function collectTextContent() {
@@ -2780,10 +2777,7 @@ class PartialEvaluator {
             textMarkedContentLevel = markedContentStack.length;
             break;
           case OPS.endText:
-            if (
-              textMarkedContentLevel !== null &&
-              markedContentStack.length > textMarkedContentLevel
-            ) {
+            if (textMarkedContentLevel !== null) {
               closeMarkedContent(textMarkedContentLevel);
             }
             textMarkedContentLevel = null;
@@ -3019,7 +3013,6 @@ class PartialEvaluator {
             return;
           case OPS.beginMarkedContent:
           case OPS.beginMarkedContentProps: {
-            textRuns.flush();
             const hasProps = fn === OPS.beginMarkedContentProps;
             const props =
               hasProps && (!actualText || enableMarkedContent)
@@ -3029,21 +3022,24 @@ class PartialEvaluator {
               enableMarkedContent || structActualTexts
                 ? props?.get("MCID")
                 : null;
+            const tag = args[0] instanceof Name ? args[0].name : null;
+            const hasMcid = Number.isInteger(mcid);
+            // The text layer uses markers for structure content and artifacts.
+            const emitMarkedContent =
+              enableMarkedContent && (hasMcid || tag === "Artifact");
+            const level = markedContentStack.length + 1;
             if (!actualText) {
               const entry = structActualTexts?.get(mcid);
               actualText = textExtraction.createActualText(
                 entry?.text ?? props?.get("ActualText"),
-                markedContentStack.length + 1,
+                level,
                 enableNormalization,
                 entry
               );
             }
-            const tag = args[0] instanceof Name ? args[0].name : null;
-            const hasMcid = Number.isInteger(mcid);
-            // Keep ActualText used as a glyph in the surrounding bidi line.
-            const emitMarkedContent =
-              enableMarkedContent &&
-              (hasMcid || tag === "Artifact" || !props?.has("ActualText"));
+            if (emitMarkedContent || actualText?.level === level) {
+              textRuns.flush();
+            }
             markedContentStack.push(emitMarkedContent);
             if (!emitMarkedContent) {
               break;

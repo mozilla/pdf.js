@@ -40,24 +40,6 @@ describe("evaluator", function () {
     return operatorList;
   }
 
-  async function runTextContentCheck(evaluator, stream) {
-    let items;
-    const textExtraction = new TextExtraction({
-      enqueue(chunk) {
-        items = chunk.items;
-      },
-    });
-    const task = new WorkerTask("TextContentCheck");
-    await evaluator.getTextContent({
-      stream,
-      task,
-      resources: Dict.empty,
-      textExtraction,
-    });
-    textExtraction.send();
-    return items;
-  }
-
   let partialEvaluator;
 
   beforeAll(function () {
@@ -365,46 +347,46 @@ describe("evaluator", function () {
   });
 
   describe("text content", function () {
-    it("should close marked content opened in a text object", async function () {
-      const stream = new StringStream(
-        "/Outer BMC BT /Inner BMC ET /Sibling BMC EMC EMC"
-      );
-      const items = await runTextContentCheck(partialEvaluator, stream);
+    async function getMarkers(operators) {
+      const markers = [];
+      const textExtraction = new TextExtraction({
+        enqueue({ items }) {
+          markers.push(...items.map(({ tag, type }) => tag ?? type));
+        },
+      });
+      await partialEvaluator.getTextContent({
+        stream: new StringStream(operators),
+        task: new WorkerTask("TextContentCheck"),
+        resources: Dict.empty,
+        textExtraction,
+      });
+      textExtraction.send();
+      return markers;
+    }
 
-      expect(items).toEqual([
-        { type: "beginMarkedContent", tag: "Outer" },
-        { type: "beginMarkedContent", tag: "Inner" },
-        { type: "endMarkedContent" },
-        { type: "beginMarkedContent", tag: "Sibling" },
-        { type: "endMarkedContent" },
-        { type: "endMarkedContent" },
-      ]);
+    const end = "endMarkedContent";
+    const nestedMarkers = ["Artifact", "Inner", end, end];
+
+    it("should close marked content opened in a text object", async function () {
+      const markers = await getMarkers(
+        "/Artifact BMC BT /Inner <</MCID 0>> BDC ET " +
+          "/Sibling <</MCID 1>> BDC EMC EMC"
+      );
+      expect(markers).toEqual(["Artifact", "Inner", end, "Sibling", end, end]);
     });
 
     it("should preserve marked content opened before a text object", async function () {
-      const stream = new StringStream(
-        "/Outer BMC BT ET BT ET /Inner BMC EMC EMC"
+      const markers = await getMarkers(
+        "/Artifact BMC BT ET BT ET /Inner <</MCID 0>> BDC EMC EMC"
       );
-      const items = await runTextContentCheck(partialEvaluator, stream);
-
-      expect(items).toEqual([
-        { type: "beginMarkedContent", tag: "Outer" },
-        { type: "beginMarkedContent", tag: "Inner" },
-        { type: "endMarkedContent" },
-        { type: "endMarkedContent" },
-      ]);
+      expect(markers).toEqual(nestedMarkers);
     });
 
     it("should not close marked content on an unmatched endText", async function () {
-      const stream = new StringStream("/Outer BMC ET /Inner BMC EMC EMC");
-      const items = await runTextContentCheck(partialEvaluator, stream);
-
-      expect(items).toEqual([
-        { type: "beginMarkedContent", tag: "Outer" },
-        { type: "beginMarkedContent", tag: "Inner" },
-        { type: "endMarkedContent" },
-        { type: "endMarkedContent" },
-      ]);
+      const markers = await getMarkers(
+        "/Artifact BMC ET /Inner <</MCID 0>> BDC EMC EMC"
+      );
+      expect(markers).toEqual(nestedMarkers);
     });
   });
 

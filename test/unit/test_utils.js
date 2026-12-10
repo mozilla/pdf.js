@@ -319,6 +319,7 @@ function createIdFactory(pageIndex) {
     pdfManager: pdfDocument.pdfManager,
     xref: pdfDocument.xref,
     pageIndex,
+    ref: Ref.get(pageIndex + 1, 0),
     globalIdFactory: pdfDocument._globalIdFactory,
   });
   return page._localIdFactory;
