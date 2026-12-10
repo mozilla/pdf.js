@@ -104,6 +104,72 @@ describe("PDF viewer", () => {
     });
   });
 
+  describe("Annotation requests on redraw", () => {
+    let pages;
+
+    beforeEach(async () => {
+      pages = await loadAndWait(
+        "tracemonkey.pdf",
+        ".page[data-page-number='1'] .annotationLayer",
+        "page-fit"
+      );
+    });
+
+    afterEach(async () => {
+      await closePages(pages);
+    });
+
+    it("reuses the pending annotations when zoom replaces the layer (issue 22699)", async () => {
+      await Promise.all(
+        pages.map(async ([browserName, page]) => {
+          const result = await page.evaluate(async () => {
+            const { pdfViewer } = window.PDFViewerApplication;
+            const pageView = pdfViewer.getPageView(0);
+            const firstRequest = Promise.withResolvers();
+            const annotations = Promise.withResolvers();
+            const replacementRender = Promise.withResolvers();
+            const getAnnotations = pageView.pdfPage.getAnnotations.bind(
+              pageView.pdfPage
+            );
+            let requests = 0;
+            pageView.pdfPage.getAnnotations = (...args) => {
+              if (++requests === 1) {
+                firstRequest.resolve(args);
+              }
+              return annotations.promise;
+            };
+
+            pageView.reset();
+            const firstDraw = pageView.draw();
+            const args = await firstRequest.promise;
+
+            pageView.update({ scale: pageView.scale * 1.25 });
+            const replacementDraw = pageView.draw();
+            const layer = pageView.annotationLayer;
+            const render = layer.render.bind(layer);
+            layer.render = options => {
+              replacementRender.resolve();
+              return render(options);
+            };
+
+            await replacementRender.promise;
+            annotations.resolve(await getAnnotations(...args));
+            await Promise.all([firstDraw, replacementDraw]);
+
+            return {
+              requests,
+              layerRendered: !!layer.div?.isConnected,
+            };
+          });
+
+          expect(result)
+            .withContext(`In ${browserName}`)
+            .toEqual({ requests: 1, layerRendered: true });
+        })
+      );
+    });
+  });
+
   describe("Zoom origin", () => {
     let pages;
 

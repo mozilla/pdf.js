@@ -125,6 +125,8 @@ class PDFPageView extends BasePDFPageView {
 
   #annotationMode = AnnotationMode.ENABLE_FORMS;
 
+  #annotationsPromise = null;
+
   #canvasWrapper = null;
 
   #commentManager = null;
@@ -371,16 +373,22 @@ class PDFPageView extends BasePDFPageView {
 
   async #renderAnnotationLayer(textLayerPromise = null) {
     const { annotationLayer, textLayer } = this;
+    const annotationsPromise = annotationLayer.div
+      ? null
+      : (this.#annotationsPromise ||= this.pdfPage.getAnnotations());
 
     let error = null;
     try {
       await this.annotationLayer.render({
         viewport: this.viewport,
-        intent: "display",
+        annotationsPromise,
         structTreeLayer: this.structTreeLayer,
         optionalContentConfigPromise: this._optionalContentConfigPromise,
       });
     } catch (ex) {
+      if (this.#annotationsPromise === annotationsPromise) {
+        this.#annotationsPromise = null;
+      }
       console.error("#renderAnnotationLayer:", ex);
       error = ex;
     } finally {
@@ -852,6 +860,10 @@ class PDFPageView extends BasePDFPageView {
     if (this.textLayer && (!keepTextLayer || !this.textLayer.div)) {
       this.textLayer.cancel();
       this.textLayer = null;
+    }
+    // A zoom can replace the builder while its annotations are still loading.
+    if (!keepAnnotationLayer) {
+      this.#annotationsPromise = null;
     }
     if (
       this.annotationLayer &&

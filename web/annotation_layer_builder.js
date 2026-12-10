@@ -63,6 +63,8 @@ import { PresentationModeState } from "./ui_utils.js";
  * @typedef {object} AnnotationLayerBuilderRenderOptions
  * @property {PageViewport} viewport
  * @property {string} [intent] - The default value is "display".
+ * @property {Promise} [annotationsPromise] - An existing annotation request
+ *   for the given intent, if available.
  * @property {StructTreeLayerBuilder} [structTreeLayer]
  * @property {Promise} [optionalContentConfigPromise]
  */
@@ -128,6 +130,7 @@ class AnnotationLayerBuilder {
   async render({
     viewport,
     intent = "display",
+    annotationsPromise = null,
     structTreeLayer = null,
     optionalContentConfigPromise = null,
   }) {
@@ -148,7 +151,7 @@ class AnnotationLayerBuilder {
 
     const [annotations, hasJSActions, fieldObjects, optionalContentConfig] =
       await Promise.all([
-        this.pdfPage.getAnnotations({ intent }),
+        annotationsPromise ?? this.pdfPage.getAnnotations({ intent }),
         this._hasJSActionsPromise,
         this._fieldObjectsPromise,
         optionalContentConfigPromise,
