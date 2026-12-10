@@ -7521,6 +7521,34 @@ ABCD E`);
       await loadingTask.destroy();
     });
 
+    it("gets text content, with the spaces and line breaks around a Type3 font", async function () {
+      const content =
+        "BT /F1 20 Tf 10 100 Td (A ) Tj /F2 20 Tf <01> Tj " +
+        "/F1 20 Tf ( B) Tj 0 -24 Td /F2 20 Tf <01> Tj ET";
+      const loadingTask = getDocument({
+        data: buildSinglePagePdf(
+          "/MediaBox [0 0 200 200] " +
+            "/Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R",
+          [
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 600 700] " +
+              "/FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << /x 7 0 R >> " +
+              "/Encoding << /Differences [1 /x] >> /FirstChar 1 /LastChar 1 " +
+              "/Widths [600] >>",
+            streamObject(content),
+            streamObject("600 0 0 0 600 700 d1 0 0 600 700 re f"),
+          ]
+        ),
+      });
+      const pdfDoc = await loadingTask.promise;
+      const pdfPage = await pdfDoc.getPage(1);
+      const { items } = await pdfPage.getTextContent();
+
+      expect(mergeText(items)).toEqual("A x B\nx");
+
+      await loadingTask.destroy();
+    });
+
     it("gets text content, preserving various word spaces", async function () {
       const loadingTask = getDocument(
         buildGetDocumentParams("issue18768_word_spaces.pdf")
