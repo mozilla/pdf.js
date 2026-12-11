@@ -524,9 +524,9 @@ pdfjs-editor-new-alt-text-generated-alt-text-with-disclaimer = Vytvorené automa
 ## Image alt-text settings
 
 pdfjs-image-alt-text-settings-button =
-    .title = Nastavenia alternatívneho textu obrázka
-pdfjs-image-alt-text-settings-button-label = Nastavenia alternatívneho textu obrázka
-pdfjs-editor-alt-text-settings-dialog-label = Nastavenia alternatívneho textu obrázka
+    .title = Nastavenia alternatívnych textov pre obrázky
+pdfjs-image-alt-text-settings-button-label = Nastavenia alternatívnych textov pre obrázky
+pdfjs-editor-alt-text-settings-dialog-label = Nastavenia alternatívnych textov pre obrázky
 pdfjs-editor-alt-text-settings-automatic-title = Automatický alternatívny text
 pdfjs-editor-alt-text-settings-create-model-button-label = Automaticky vytvoriť alternatívny text
 pdfjs-editor-alt-text-settings-create-model-description = Navrhuje popisy, ktoré pomôžu ľuďom, ktorým sa obrázok nezobrazuje alebo ak sa obrázok nenačíta.
