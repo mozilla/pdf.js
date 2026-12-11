@@ -16,10 +16,14 @@
 import {
   closePages,
   getAnnotationSelector,
+  getAnnotationStorage,
   getQuerySelector,
   getRect,
   getSelector,
   loadAndWait,
+  waitForEntryInStorage,
+  waitForSandboxTrip,
+  waitForScripting,
   waitForTextToBe,
   waitForTooltipToBe,
 } from "./test_utils.mjs";
@@ -1032,6 +1036,97 @@ a dynamic compiler for JavaScript based on our`
         })
       );
     });
+  });
+});
+
+describe("Choice widgets with duplicated export values (issue 22720)", () => {
+  let pages;
+
+  beforeEach(async () => {
+    pages = await loadAndWait("issue22720.pdf", getAnnotationSelector("7R"));
+  });
+
+  afterEach(async () => {
+    await closePages(pages);
+  });
+
+  const getSelectedIndices = (page, id) =>
+    page.$eval(getSelector(id), el =>
+      Array.from(el.selectedOptions, option => option.index)
+    );
+
+  it("must select the options from the indices or the first matching values", async () => {
+    await Promise.all(
+      pages.map(async ([browserName, page]) => {
+        for (const [id, indices] of [
+          ["7R", [1]],
+          ["8R", [1]],
+          ["9R", [3]],
+          ["10R", [3]],
+          ["11R", [1]],
+          ["12R", [1, 3]],
+          ["13R", [1]],
+          ["14R", [2]],
+          ["17R", [2]],
+          ["20R", [3]],
+          ["23R", [3]],
+        ]) {
+          expect(await getSelectedIndices(page, id))
+            .withContext(`In ${browserName}, ${id}`)
+            .toEqual(indices);
+        }
+      })
+    );
+  });
+
+  it("must select the matching option on reset and from JS", async () => {
+    await Promise.all(
+      pages.map(async ([browserName, page]) => {
+        await waitForScripting(page);
+        for (const [buttonId, choiceId, entry] of [
+          ["15R", "14R", { value: "200" }],
+          ["18R", "17R", { value: "200", indices: [1] }],
+          ["21R", "20R", { value: "200" }],
+        ]) {
+          await page.click(getAnnotationSelector(buttonId));
+          await waitForEntryInStorage(page, choiceId, entry);
+          expect(await getSelectedIndices(page, choiceId))
+            .withContext(`In ${browserName}, ${choiceId}`)
+            .toEqual([1]);
+        }
+      })
+    );
+  });
+
+  it("must keep the selected option among the duplicates with scripting", async () => {
+    await Promise.all(
+      pages.map(async ([browserName, page]) => {
+        await waitForScripting(page);
+        // 23R has a Keystroke script rejecting any change.
+        for (const [id, picked] of [
+          ["7R", 3],
+          ["23R", 1],
+        ]) {
+          await page.$eval(
+            getSelector(id),
+            (el, index) => {
+              el.selectedIndex = index;
+              el.dispatchEvent(new Event("input"));
+            },
+            picked
+          );
+          await waitForSandboxTrip(page);
+
+          expect(await getSelectedIndices(page, id))
+            .withContext(`In ${browserName}, ${id}`)
+            .toEqual([3]);
+          const storage = await getAnnotationStorage(page);
+          expect(storage[id])
+            .withContext(`In ${browserName}, ${id}`)
+            .toEqual({ value: "200", indices: [3] });
+        }
+      })
+    );
   });
 });
 

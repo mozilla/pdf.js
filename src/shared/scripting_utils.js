@@ -125,4 +125,26 @@ const DateFormats = [
 ];
 const TimeFormats = ["HH:MM", "h:MM tt", "HH:MM:ss", "h:MM:ss tt"];
 
-export { ColorConverters, DateFormats, TimeFormats };
+/**
+ * Map the values to indices in exportValues, each value matching at most one
+ * entry since export values may be duplicated: the preferred indices (e.g. the
+ * current selection) come first, then the first matching entries.
+ * @param {Array<string>} exportValues
+ * @param {string|Array<string>|null} values
+ * @param {Array<number>} [preferred]
+ * @returns {Array<number>}
+ */
+function getOptionIndices(exportValues, values, preferred = []) {
+  const remaining = [].concat(values ?? []);
+  const indices = new Set();
+  for (const i of [...preferred, ...exportValues.keys()]) {
+    const j = remaining.indexOf(exportValues[i]);
+    if (j !== -1 && !indices.has(i)) {
+      remaining.splice(j, 1);
+      indices.add(i);
+    }
+  }
+  return [...indices].sort((a, b) => a - b);
+}
+
+export { ColorConverters, DateFormats, getOptionIndices, TimeFormats };

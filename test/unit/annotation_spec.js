@@ -4674,6 +4674,27 @@ describe("annotation", function () {
       await promise;
     });
 
+    it("should read the indices from the parent field (issue 22720)", async function () {
+      const parentDict = new Dict();
+      parentDict.set("T", "choice");
+      parentDict.set("Opt", ["A", "B", "A"]);
+      parentDict.set("V", "A");
+      parentDict.set("I", [2]);
+      choiceWidgetDict.set("Parent", parentDict);
+
+      const choiceWidgetRef = Ref.get(970, 0);
+      const xref = new XRefMock([
+        { ref: choiceWidgetRef, data: choiceWidgetDict },
+      ]);
+      const { data } = await AnnotationFactory.create(
+        xref,
+        choiceWidgetRef,
+        annotationGlobalsMock,
+        idFactoryMock
+      );
+      expect(data.selectedIndices).toEqual([2]);
+    });
+
     it("should handle unknown flags", async function () {
       const choiceWidgetRef = Ref.get(166, 0);
       const xref = new XRefMock([
@@ -4989,6 +5010,50 @@ describe("annotation", function () {
           "endobj\n",
         ].join("\n")
       );
+    });
+
+    it("should save the selected option among duplicated export values (issue 22720)", async function () {
+      choiceWidgetDict.set("Ff", AnnotationFieldFlag.COMBO);
+      choiceWidgetDict.set("Opt", [
+        ["1", "A"],
+        ["2", "B"],
+        ["1", "C"],
+      ]);
+      choiceWidgetDict.set("V", "2");
+
+      const choiceWidgetRef = Ref.get(123, 0);
+      const xref = new XRefMock([
+        { ref: choiceWidgetRef, data: choiceWidgetDict },
+        fontRefObj,
+      ]);
+      partialEvaluator.xref = xref;
+      const task = new WorkerTask("test save");
+
+      const annotation = await AnnotationFactory.create(
+        xref,
+        choiceWidgetRef,
+        annotationGlobalsMock,
+        idFactoryMock
+      );
+      // Stale indices which don't match the value are ignored.
+      for (const [indices, entry, text] of [
+        [[2], "/V (1) /I [2]", "(C) Tj"],
+        [[1], "/V (1) /AP", "(A) Tj"],
+      ]) {
+        const annotationStorage = new Map([
+          [annotation.data.id, { value: "1", indices }],
+        ]);
+        const changes = new RefMap();
+        await annotation.save(
+          partialEvaluator,
+          task,
+          annotationStorage,
+          changes
+        );
+        const [newData, oldData] = await writeChanges(changes, xref);
+        expect(oldData.data).toContain(entry);
+        expect(newData.data).toContain(text);
+      }
     });
 
     it("should save choice with multiple selections", async function () {
