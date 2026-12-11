@@ -2262,11 +2262,10 @@ function canFitRun({ run, item, unmirrored }) {
 // with the font of the first one.
 function mergeEntries(previous, next, space, canMerge) {
   const left = previous.run,
-    right = next.run;
+    right = next?.run;
   const { dir } = previous.item;
   if (
     !right ||
-    previous.hasEOL ||
     dir !== next.item.dir ||
     !hasSameAxes(left.transform, right.transform) ||
     !canFitRun(previous) ||
@@ -2329,13 +2328,16 @@ function mergeRuns(entries, canMerge, reordered = false) {
   for (let i = 0, ii = entries.length; i < ii; i++) {
     const entry = entries[i];
     const previous = merged.at(-1);
-    // In the reading order, a space between two runs is an entry.
+    // Reordered spaces and line breaks are separate entries, and `hasEOL` is
+    // from the drawing order.
     const spaceItem = entry.item ?? entry;
     const separateSpace = reordered && !entry.run && spaceItem.str === " ";
     const next = separateSpace ? entries[i + 1] : entry;
     const space = reordered ? separateSpace && spaceItem : entry.leadingSpace;
     const joined =
-      previous?.run && next && mergeEntries(previous, next, space, canMerge);
+      previous?.run &&
+      (reordered || !previous.hasEOL) &&
+      mergeEntries(previous, next, space, canMerge);
     if (joined) {
       merged[merged.length - 1] = joined;
       if (separateSpace) {

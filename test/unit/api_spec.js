@@ -5751,9 +5751,10 @@ page 1 / 3`);
         expect(leaders[0].wordSpacing).toBe(0);
       });
 
-      // F1 is Helvetica and F2 Times-Roman.
-      async function getTwoFontsTextContent(content) {
+      // F1 is Helvetica and F2 is Times-Roman.
+      async function getTwoFontsTextContent(content, { fontEntries } = {}) {
         const pdfPage = await loadTextPage(`BT /F1 20 Tf ${content} ET`, {
+          fontEntries,
           fonts: "/F2 6 0 R",
           objects: [
             "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman " +
@@ -5785,6 +5786,17 @@ page 1 / 3`);
           "10 150 Td (AB) Tj /F2 20 Tf (A) Tj"
         );
         expect(items.map(({ str }) => str)).toEqual(["AB", "A"]);
+      });
+
+      it("merges the first run of an RTL line drawn from the left", async function () {
+        const { items } = await getTwoFontsTextContent(
+          "10 150 Td <8081> Tj /F2 20 Tf (,) Tj /F1 20 Tf <8283> Tj 0 -30 Td <80> Tj",
+          hebrewFont
+        );
+        expect(items.map(({ str, hasEOL }) => [str, hasEOL])).toEqual([
+          ["דג,בא", true],
+          ["א", false],
+        ]);
       });
 
       it("keeps apart the runs drawn backwards", async function () {
