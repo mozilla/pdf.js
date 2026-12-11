@@ -4871,12 +4871,8 @@ class SquareAnnotation extends MarkupAnnotation {
           const y = points[5] + this.borderStyle.width / 2;
           const width = points[6] - points[4] - this.borderStyle.width;
           const height = points[3] - points[7] - this.borderStyle.width;
-          buffer.push(`${x} ${y} ${width} ${height} re`);
-          if (fillColor) {
-            buffer.push("B");
-          } else {
-            buffer.push("S");
-          }
+          buffer.push(`${x} ${y} ${width} ${height} re`, fillColor ? "B" : "S");
+
           return [points[0], points[7], points[2], points[3]];
         },
       });
@@ -4932,13 +4928,9 @@ class CircleAnnotation extends MarkupAnnotation {
             `${x1} ${yMid - yOffset} ${xMid + xOffset} ${y0} ${xMid} ${y0} c`,
             `${xMid - xOffset} ${y0} ${x0} ${yMid - yOffset} ${x0} ${yMid} c`,
             `${x0} ${yMid + yOffset} ${xMid - xOffset} ${y1} ${xMid} ${y1} c`,
-            "h"
+            "h",
+            fillColor ? "B" : "S"
           );
-          if (fillColor) {
-            buffer.push("B");
-          } else {
-            buffer.push("S");
-          }
           return [points[0], points[7], points[2], points[3]];
         },
       });
