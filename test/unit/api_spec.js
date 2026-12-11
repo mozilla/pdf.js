@@ -5830,6 +5830,14 @@ page 1 / 3`);
         );
       });
 
+      it("merges runs when the gap matches the font's kerning", async function () {
+        await expectTwoFontSpans(
+          `/F2 40 Tf 10 150 Td [(r) 120 (y)] TJ
+           /F1 40 Tf 0 -50 Td [(r) 120] TJ /F2 40 Tf (yXZ) Tj`,
+          ["ry", "ryXZ"]
+        );
+      });
+
       function expectSpansWithScaledFont(advance, expected) {
         // The wide B forces the generated font to scale all advances.
         return expectTwoFontSpans(
@@ -5848,6 +5856,33 @@ page 1 / 3`);
 
       it("keeps apart different glyph widths when a font scales its advances", async function () {
         await expectSpansWithScaledFont(724, ["A", "A", "B"]);
+      });
+
+      it("draws two runs with the font of the second one when the first cannot", async function () {
+        // Helvetica already draws an A, wider in Times-Roman.
+        const { items } = await getTwoFontsTextContent(
+          "10 150 Td (A) Tj 0 -30 Td (b) Tj /F2 20 Tf (A) Tj"
+        );
+        expect(items.map(({ str }) => str)).toEqual(["A", "bA"]);
+        expect(items[0].fontName).not.toEqual(items[1].fontName);
+        expect(items[1].letterSpacing).toBe(0);
+      });
+
+      it("keeps the kerning of a run that the font of the next one cannot draw", async function () {
+        // Helvetica also draws a narrower exclamation mark.
+        await expectTwoFontSpans(
+          `/F1 40 Tf 10 150 Td ${kernedAV} /F2 40 Tf (!) Tj 0 -50 Td /F1 40 Tf (!) Tj`,
+          ["AVAV", "!", "!"]
+        );
+      });
+
+      it("keeps apart the runs that the font of the second one would kern at the join", async function () {
+        // X has different advances in the two fonts.
+        await expectTwoFontSpans(
+          `/F2 40 Tf 10 150 Td ${kernedRY} /F1 40 Tf 0 -50 Td (r) Tj
+           /F2 40 Tf (yXZ) Tj /F1 40 Tf 0 -50 Td (X) Tj`,
+          ["ry", "r", "yXZ", "X"]
+        );
       });
 
       it("merges the first run of an RTL line drawn from the left", async function () {

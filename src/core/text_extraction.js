@@ -2259,8 +2259,7 @@ function canFitRun({ run, item, unmirrored }) {
   );
 }
 
-// Join two consecutive entries in reading order, as one run drawn with the font
-// of the first one.
+// Join two consecutive entries in reading order.
 function mergeEntries(previous, next, space, { getMetrics, styles }) {
   const previousRun = previous.run,
     nextRun = next?.run;
@@ -2311,18 +2310,28 @@ function mergeEntries(previous, next, space, { getMetrics, styles }) {
       pair = getKerningKey(last, start);
     }
   }
-  const targetMetrics = getMetrics(previousRun.fontName),
-    sourceMetrics = getMetrics(nextRun.fontName);
-  if (!targetMetrics || !sourceMetrics) {
-    return null;
+  // Either font can draw the join, provided the other run fits into it.
+  let fontName;
+  for (const [target, source] of [
+    [previousRun, nextRun],
+    [nextRun, previousRun],
+  ]) {
+    const targetMetrics = getMetrics(target.fontName),
+      sourceMetrics = getMetrics(source.fontName);
+    if (!targetMetrics || !sourceMetrics) {
+      return null;
+    }
+    const kern = targetMetrics.kerning.get(pair) ?? 0;
+    const tolerance = kern ? POSITION_TOLERANCE / scale : MIN_SPACE_THRESHOLD;
+    if (
+      (space || Math.abs(gap - left.charSpacing - kern) <= tolerance) &&
+      mergeTextAdvances(targetMetrics, sourceMetrics, source.glyphs)
+    ) {
+      fontName = target.fontName;
+      break;
+    }
   }
-  // The font of the first run kerns the join.
-  const kern = targetMetrics.kerning.get(pair) ?? 0;
-  const tolerance = kern ? POSITION_TOLERANCE / scale : MIN_SPACE_THRESHOLD;
-  if (
-    (!space && Math.abs(gap - left.charSpacing - kern) > tolerance) ||
-    !mergeTextAdvances(targetMetrics, sourceMetrics, nextRun.glyphs)
-  ) {
+  if (!fontName) {
     return null;
   }
   const glyphs = first.glyphs.concat(
@@ -2334,7 +2343,7 @@ function mergeEntries(previous, next, space, { getMetrics, styles }) {
   );
   const run = {
     ...first,
-    fontName: previousRun.fontName,
+    fontName,
     glyphs,
     hasLigatures: first.hasLigatures || second.hasLigatures,
     hasEOL: next.hasEOL,
@@ -2348,8 +2357,6 @@ function mergeEntries(previous, next, space, { getMetrics, styles }) {
   };
 }
 
-// Merge the runs drawn next to each other on a baseline, in any fonts, when
-// the generated font of the first one can draw all of them.
 function mergeRuns(entries, fitting, reordered = false) {
   const merged = [];
   for (let i = 0, ii = entries.length; i < ii; i++) {
