@@ -5810,6 +5810,26 @@ page 1 / 3`);
         await expectSpansWithDifferentAdvances(720, ["A", "A"]);
       });
 
+      const kernedAV = "[(A) 80 (VA) 80 (V)] TJ";
+
+      it("keeps apart the runs whose fonts kern a pair differently", async function () {
+        // The extra a conflicts with the first font's advance for it.
+        await expectTwoFontSpans(
+          `/F1 40 Tf 10 150 Td (a) Tj /F2 40 Tf ${kernedAV} 0 -50 Td (a) Tj`,
+          ["a", "AVAV", "a"]
+        );
+      });
+
+      const kernedRY = "[(r) 80 (y)] TJ";
+
+      it("keeps apart the runs when either font would kern the join", async function () {
+        await expectTwoFontSpans(
+          `/F1 40 Tf 10 150 Td ${kernedRY} /F2 40 Tf 0 -50 Td ${kernedRY}
+           /F1 40 Tf 0 -50 Td (r) Tj /F2 40 Tf (yXZ) Tj`,
+          ["ry", "ry", "r", "yXZ"]
+        );
+      });
+
       function expectSpansWithScaledFont(advance, expected) {
         // The wide B forces the generated font to scale all advances.
         return expectTwoFontSpans(

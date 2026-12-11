@@ -183,7 +183,7 @@ function getTextAdvance(text, metrics, codePoints) {
 
 /**
  * Add to the metrics of a generated font the advances of some text drawn with
- * another one, unless a character would get another advance.
+ * another one, unless a character or a kerning pair would get another advance.
  * @param {object} target - See `TextLayerFonts.getMetrics`.
  * @param {object} source - The metrics of the font drawing the text.
  * @param {Array<object>} glyphs - The glyphs drawn with the source font.
@@ -194,10 +194,29 @@ function mergeTextAdvances(target, source, glyphs) {
     return true;
   }
   const { advances, pdfAdvances, advanceScale } = target;
+  // Allow one PDF unit plus the rounding of two unscaled kerning values.
+  const tolerance = 1 + 1000 / UNITS_PER_EM;
   const added = new Map();
-  for (const { unicode } of glyphs) {
+  let previous;
+  for (const { unicode, space } of glyphs) {
+    if (space) {
+      previous = undefined;
+    }
     for (const char of unicode) {
       const codePoint = getAdvanceCodePoint(char);
+      if (!isZeroWidth(char)) {
+        if (previous !== undefined) {
+          const pair = getKerningKey(previous, codePoint);
+          if (
+            Math.abs(
+              (target.kerning.get(pair) ?? 0) - (source.kerning.get(pair) ?? 0)
+            ) > tolerance
+          ) {
+            return false;
+          }
+        }
+        previous = codePoint;
+      }
       if (added.has(codePoint)) {
         continue;
       }
@@ -1327,6 +1346,7 @@ class TextLayerFonts {
 export {
   addLigature,
   buildTextLayerFont,
+  getAdvanceCodePoints,
   getJoinedAdvances,
   getKerningKey,
   getTextAdvance,
