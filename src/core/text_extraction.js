@@ -1577,7 +1577,9 @@ function getBidiRun(run, unmirrored, fonts, font) {
       (parts.length > 1 || /\p{Bidi_Mirrored}/u.test(item.str))
     ) {
       // An odd line level reverses neutral glyphs even when none is mirrored.
-      reverse = () => Object.assign(item, bidi(parts, 1, false, { onMirror }));
+      reverse = () => {
+        item.str = bidi(parts, 1, false, { onMirror }).str;
+      };
     }
   }
   // Only the fitter needs the original run.
