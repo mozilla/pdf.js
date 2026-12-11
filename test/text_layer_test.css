@@ -21,7 +21,7 @@
   line-height: 1;
   opacity: 1;
 
-  :is(span, br) {
+  span {
     color: cyan;
     position: absolute;
     white-space: pre;

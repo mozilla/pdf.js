@@ -2466,7 +2466,7 @@ describe("FreeText Editor", () => {
             const parent = document.getElementById(id);
             let span = null;
             for (const child of parent.childNodes) {
-              if (child.innerText.endsWith("000.[5]")) {
+              if (child.innerText.endsWith("000.[5]\n")) {
                 span = child;
                 break;
               }
