@@ -3043,7 +3043,8 @@ class PartialEvaluator {
                 entry
               );
             }
-            if (emitMarkedContent || actualText?.level === level) {
+            // A replacement without a marked-content item can share a run.
+            if (emitMarkedContent) {
               textRuns.flush();
             }
             if (tag === "ReversedChars" && !reversedCharsLevel) {

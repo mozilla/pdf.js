@@ -181,6 +181,56 @@ function getTextAdvance(text, metrics, codePoints) {
   return width;
 }
 
+/**
+ * Add to the metrics of a generated font the advances of some text drawn with
+ * another one, unless a character would get another advance.
+ * @param {object} target - See `TextLayerFonts.getMetrics`.
+ * @param {object} source - The metrics of the font drawing the text.
+ * @param {Array<object>} glyphs - The glyphs drawn with the source font.
+ * @returns {boolean} Whether the target font can draw the text.
+ */
+function mergeTextAdvances(target, source, glyphs) {
+  if (target === source) {
+    return true;
+  }
+  const { advances, advanceScale } = target;
+  // One unit in the coarser of the two fonts.
+  const tolerance =
+    (1000 * Math.max(advanceScale, source.advanceScale)) / UNITS_PER_EM;
+  const added = new Map();
+  for (const { unicode } of glyphs) {
+    for (const char of unicode) {
+      const codePoint = getAdvanceCodePoint(char);
+      if (added.has(codePoint)) {
+        continue;
+      }
+      const advance = source.advances.get(codePoint);
+      // The contextual forms have their own advances.
+      if (
+        advance === undefined ||
+        source.joining?.codePoints.has(codePoint) ||
+        target.joining?.codePoints.has(codePoint)
+      ) {
+        return false;
+      }
+      const current = advances.get(codePoint);
+      if (current === undefined) {
+        const quantized = quantizeAdvance(advance, advanceScale);
+        if (advance > MAX_ADVANCE * advanceScale || (!quantized && advance)) {
+          return false;
+        }
+        added.set(codePoint, quantized);
+      } else if (Math.abs(current - advance) > tolerance) {
+        return false;
+      }
+    }
+  }
+  for (const [codePoint, advance] of added) {
+    advances.set(codePoint, advance);
+  }
+  return true;
+}
+
 function getJoiningData(parts) {
   const codePoints = [],
     starts = [];
@@ -1277,6 +1327,7 @@ export {
   getKerningKey,
   getTextAdvance,
   isZeroWidth,
+  mergeTextAdvances,
   reserveFixedSpace,
   roundTextGap,
   TextLayerFonts,
