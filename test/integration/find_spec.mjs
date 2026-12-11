@@ -160,6 +160,50 @@ describe("find bar", () => {
     });
   });
 
+  describe("highlight across a line break", () => {
+    const selector = ".page[data-page-number='1'] .textLayer";
+    let pages;
+
+    beforeEach(async () => {
+      pages = await loadAndWait(
+        "tracemonkey.pdf",
+        `${selector} .endOfContent`,
+        100
+      );
+    });
+
+    afterEach(async () => {
+      await closePages(pages);
+    });
+
+    it("must keep the line break of the highlighted text", async () => {
+      await Promise.all(
+        pages.map(async ([browserName, page]) => {
+          const layer = await page.$(selector);
+          const readText = () => layer.evaluate(el => el.textContent);
+          const before = await readText();
+
+          await search(page, "for Dynamic Languages");
+          const selected = await layer.$$eval(".highlight.selected", spans =>
+            spans.map(span => span.textContent).join("")
+          );
+          expect(selected)
+            .withContext(browserName)
+            .toBe("for Dynamic\nLanguages");
+          expect(await readText())
+            .withContext(browserName)
+            .toBe(before);
+
+          await page.click("#viewFindButton");
+          await page.waitForSelector(".highlight", { hidden: true });
+          expect(await readText())
+            .withContext(browserName)
+            .toBe(before);
+        })
+      );
+    });
+  });
+
   describe("highlight in kerned text", () => {
     let pages;
 

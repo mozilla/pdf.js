@@ -81,6 +81,8 @@ class TextLayer {
 
   #lang = null;
 
+  #lastTextDiv = null;
+
   #hasTextLayerFonts = false;
 
   #ownerDocument;
@@ -340,8 +342,8 @@ class TextLayer {
   }
 
   /**
-   * @type {Array<string>} Strings rendered for the text items of the
-   *   textContent input.
+   * @type {Array<string>} Strings for the text items of the textContent input,
+   *   excluding the line breaks added for hasEOL.
    *   This is output and will initially be set to an empty array
    */
   get textContentItemsStr() {
@@ -482,8 +484,8 @@ class TextLayer {
     // Keeps screen readers from pausing on every new text span.
     textDiv.setAttribute("role", "presentation");
 
-    // Find uses the rendered string to restore highlighting. Each substituted
-    // space is one code unit, so offsets still match the extracted text.
+    // Each substituted space is one code unit, so find offsets still match
+    // the extracted text.
     const str = useGlyphSpacing
       ? (geom.textLayerStr ?? extractedText)
       : extractedText;
@@ -546,11 +548,11 @@ class TextLayer {
         divStyle.transform = `matrix(${a * sx},${b * sx},${c * sy},${d * sy},0,0)`;
       }
       this.#container.append(textDiv);
+      this.#lastTextDiv = textDiv;
     }
     if (geom.hasEOL) {
-      const br = this.#ownerDocument.createElement("br");
-      br.setAttribute("role", "presentation");
-      this.#container.append(br);
+      // Empty items aren't rendered, hence the line break ends the last text.
+      this.#lastTextDiv?.firstChild.appendData("\n");
     }
   }
 
