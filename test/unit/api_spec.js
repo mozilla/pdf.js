@@ -5395,24 +5395,6 @@ page 1 / 3`);
       await loadingTask.destroy();
     });
 
-    it("positions text after an overprinted accent in the text layer", async function () {
-      const loadingTask = getDocument(tracemonkeyGetDocumentParams);
-      const pdfDoc = await loadingTask.promise;
-      const pdfPage = await pdfDoc.getPage(2);
-      const { items } = await pdfPage.getTextContent(
-        unnormalizedTextLayerOptions
-      );
-
-      const index = items.findIndex(({ str }) => str === "a na\u00a8");
-      const item = items[index + 1];
-      expect(item.str).toMatch(/^\u0131ve implementation, inner loops/);
-      expect(item.transform[4]).toBeCloseTo(69.6272, 4);
-      expect(item.letterSpacing).toBeDefined();
-      expect(items[index].hasEOL).toBeFalse();
-
-      await loadingTask.destroy();
-    });
-
     describe("text layer extraction", function () {
       let loadingTask;
       async function loadPage(params, pageNumber = 1) {
@@ -5562,6 +5544,94 @@ page 1 / 3`);
         name => [name, 500]
       );
       const hebrewFont = fontOptions(hebrewGlyphs, 500);
+      const acuteFont = fontOptions([["acute", 500]], 500);
+
+      it("composes spacing accents overprinted by TeX", async function () {
+        const pdfPage = await loadPage(tracemonkeyGetDocumentParams, 2);
+        await checkTextItems(pdfPage, items => {
+          expect(mergeText(items)).toContain("a naïve implementation");
+        });
+      });
+
+      it("composes an overprinted accent at its letter's place", async function () {
+        // Draw the accent first on upright text, then last on reflected,
+        // sheared text with the accent raised and shifted to the left.
+        const pdfPage = await loadTextPage(
+          `BT /F1 20 Tf 7.5 154 Td <80> Tj 2.5 -4 Td (e) Tj ET
+           q -1 0 0.6 1 60 0 cm
+           BT /F1 10 Tf 10 70 Td (l) Tj -2.5 3 Td <80> Tj ET Q`,
+          fontOptions([["acute", 500]], 250)
+        );
+        await checkTextItems(pdfPage, items => {
+          expect(
+            items.map(({ str, transform, width }) => [
+              str,
+              transform[4],
+              transform[5],
+              width,
+            ])
+          ).toEqual([
+            ["é", 10, 150, 5],
+            ["ĺ", 89.5, 70, 2.5],
+          ]);
+        });
+      });
+
+      it("composes the spacing accents of other scripts", async function () {
+        // Greek dialytika tonos contributes two marks. Arabic fatha stays
+        // combining after normalization.
+        await expectText(
+          `BT /F1 20 Tf 10 154 Td <80> Tj 0 -4 Td <81> Tj
+             0 -40 Td <82> Tj 0 4 Td <83> Tj
+           ET`,
+          "ΐ\nاَ",
+          fontOptions(
+            ["dieresistonos", "iota", "uni0627", "uniFE76"].map(name => [
+              name,
+              500,
+            ])
+          )
+        );
+      });
+
+      it("keeps a spacing accent which isn't painted over a letter", async function () {
+        // Beside, kerned off-center, on the left, and raised by a text rise.
+        await expectText(
+          `BT /F1 20 Tf 10 150 Td (e) Tj <80> Tj
+             0 -20 Td [(e) 350 <80>] TJ
+             -3 -20 Td <80> Tj 3 0 Td (e) Tj
+             0 -20 Td (e) Tj 30 Ts 0 0 Td <80> Tj
+           ET`,
+          "e´\ne´\n´e\ne´",
+          acuteFont
+        );
+      });
+
+      it("keeps a spacing accent overprinted on an ActualText", async function () {
+        const replacement = "/Span << /ActualText (X) >> BDC (e) Tj EMC";
+        await expectText(
+          `BT /F1 20 Tf 10 150 Td ${replacement} 0 0 Td <80> Tj
+             0 -40 Td <80> Tj 0 0 Td ${replacement}
+           ET`,
+          "X´\n´X",
+          acuteFont
+        );
+      });
+
+      it("keeps the letter spacing across an overprinted accent", async function () {
+        const pdfPage = await loadTextPage(
+          `BT /F1 20 Tf 10 150 Td
+             [(a) -200 (b) -200 (e)] TJ 28 0 Td [<80> -200 (d)] TJ
+             -28 -40 Td [(a) -200 (b) -200 <80>] TJ 28 0 Td [(e) -200 (d)] TJ
+           ET`,
+          acuteFont
+        );
+        const { items } = await pdfPage.getTextContent(textLayerOptions);
+        expect(items.map(({ str }) => str)).toEqual(["abéd", "abéd"]);
+        for (const { letterSpacing } of items) {
+          expect(letterSpacing).toBeCloseTo(0.2);
+        }
+      });
 
       function expectSpaceWidths(item, styles, widths) {
         const { data, advanceScale } = styles[item.fontName].textLayerFont;

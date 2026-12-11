@@ -13,7 +13,7 @@
  * limitations under the License.
  */
 
-import { AbortException, normalizeUnicode } from "../shared/util.js";
+import { AbortException, normalizeUnicode, Util } from "../shared/util.js";
 import {
   addLigature,
   getAdvanceCodePoints,
@@ -40,6 +40,7 @@ import {
   reorderBidiRuns,
 } from "./bidi.js";
 import { reverseRange } from "./core_utils.js";
+import { SpacingAccents } from "./accent_tables.js";
 import { stringToPDFString } from "./string_utils.js";
 
 // Check printable ASCII before the larger Unicode set.
@@ -65,6 +66,10 @@ const MAX_LINE_GAP = 2; // font heights
 // The runs of a line which the next run can be drawn next to.
 const MAX_LINE_RUNS = 32;
 const NON_SPACING_MARK = /^\p{Mn}+$/u;
+// A letter, but not a modifier letter such as the spacing accent "ˆ".
+const ACCENT_BASE = /^(?!\p{Lm})\p{L}\p{M}*$/u;
+// The slant of the letter can shift a raised accent sideways.
+const MAX_ACCENT_SLANT = 0.5;
 // Ends the line in the reading order of `layoutBidiLines`.
 const LINE_END = Symbol("line end");
 // The nested marked content reordered as one entry of a line.
@@ -519,7 +524,8 @@ class TextRuns {
       charSpacing,
       spaceWidth,
       vertical,
-      /* lookAhead = */ singleGlyph
+      /* lookAhead = */ singleGlyph,
+      /* isActualText = */ true
     );
     const run = this.#run;
     if (run && !singleGlyph) {
@@ -547,7 +553,8 @@ class TextRuns {
     advance,
     charSpacing,
     spaceWidth,
-    vertical
+    vertical,
+    isActualText
   ) {
     const held = this.#zeroAdvance;
     const zeroAdvance =
@@ -624,6 +631,7 @@ class TextRuns {
       textRise,
       unicode,
       isUnicodeVisual,
+      isActualText,
       charSpacing,
       spaceWidth,
       space: this.#space,
@@ -696,7 +704,8 @@ class TextRuns {
         zero.charSpacing,
         zero.spaceWidth,
         /* vertical = */ false,
-        /* lookAhead = */ false
+        /* lookAhead = */ false,
+        zero.isActualText
       );
     }
     this.#space ||= space;
@@ -713,7 +722,8 @@ class TextRuns {
     charSpacing,
     spaceWidth,
     vertical,
-    lookAhead = true
+    lookAhead = true,
+    isActualText = false
   ) {
     let held;
     if (
@@ -729,7 +739,8 @@ class TextRuns {
         advance,
         charSpacing,
         spaceWidth,
-        vertical
+        vertical,
+        isActualText
       );
       if (held === false) {
         return;
@@ -784,18 +795,31 @@ class TextRuns {
       const shift = Math.abs(lineShift);
       const run = this.#run;
       const sameFontAndAxes = prevFontName === fontName && sameAxes;
-      if (
-        run &&
-        sameFontAndAxes &&
-        !this.#space &&
-        shift <= height &&
-        isZeroWidth(unicode)
-      ) {
+      const canAttach = run && sameFontAndAxes && !this.#space;
+      if (canAttach && shift <= height && isZeroWidth(unicode)) {
         // Keep the mark with its base for bidi and kerning. Preserve the
         // PDF advance and text-state spacing when the mark moves the cursor.
         base.unicode += unicode;
         base.advance += advance;
         base.charSpacing += charSpacing;
+        return;
+      }
+      if (
+        canAttach &&
+        !vertical &&
+        !held &&
+        !isActualText &&
+        !base.isActualText &&
+        this.#composeSpacingAccent(
+          transform,
+          textRise,
+          unicode,
+          isUnicodeVisual,
+          advance,
+          charSpacing,
+          along
+        )
+      ) {
         return;
       }
       // Some PDFs position each RTL glyph to the left of the previous one.
@@ -964,6 +988,9 @@ class TextRuns {
       space,
       trackingStart
     );
+    if (isActualText) {
+      glyph.isActualText = true;
+    }
     if (mark) {
       glyph.unicode += mark.unicode;
       glyph.charSpacing += mark.charSpacing;
@@ -974,6 +1001,73 @@ class TextRuns {
     this.#prevGlyph = glyph;
     this.#prevTransform.set(transform);
     this.#prevTextRise = textRise;
+  }
+
+  // Compose a spacing accent with the letter it's painted over, in either draw
+  // order.
+  #composeSpacingAccent(
+    transform,
+    textRise,
+    unicode,
+    isUnicodeVisual,
+    advance,
+    charSpacing,
+    along
+  ) {
+    const run = this.#run;
+    const previous = this.#prevGlyph;
+    const prevTransform = this.#prevTransform;
+    const previousAccent = SpacingAccents.get(previous.unicode);
+    const accent = previousAccent ?? SpacingAccents.get(unicode);
+    if (!accent) {
+      return false;
+    }
+    let letter = previousAccent ? unicode : previous.unicode;
+    if (!ACCENT_BASE.test(letter)) {
+      return false;
+    }
+
+    // Both glyphs share the same axes. Measure their separation in text space
+    // so rotation, reflection, and shear do not affect the overlap test.
+    const origin = [transform[4], transform[5]];
+    Util.applyInverseTransform(origin, prevTransform);
+    const centerOffset = 1000 * origin[0] + (advance - previous.advance) / 2;
+    const rise = (previousAccent ? -1000 : 1000) * origin[1];
+    const letterAdvance = previousAccent ? advance : previous.advance;
+    const tolerance = letterAdvance / 4 + Math.max(0, rise) * MAX_ACCENT_SLANT;
+    if (!(Math.abs(rise) <= 500 && Math.abs(centerOffset) <= tolerance)) {
+      return false;
+    }
+    if (previousAccent) {
+      // Give the accent's glyph the letter's position and metrics.
+      if (run.glyphs.length === 1) {
+        if (run.leadingSpace) {
+          run.leadingSpace.width = Math.max(0, run.leadingSpace.width + along);
+        }
+        run.transform.set(transform);
+      } else {
+        previous.offset += along / run.scale;
+      }
+      previous.advance = advance;
+      previous.charSpacing = charSpacing;
+      previous.isUnicodeVisual = isUnicodeVisual;
+      prevTransform.set(transform);
+      this.#prevTextRise = textRise;
+    }
+    // Positioning the accent doesn't start a tracking measurement.
+    this.#trackingStart = false;
+    const [marks, above] = accent;
+    // An accent above a dotless i or j replaces the dot.
+    if (above) {
+      letter = letter.replace("\u0131", "i").replace("\u0237", "j");
+    }
+    previous.unicode = (letter + marks).normalize("NFC");
+    this.#textExtraction.addReplacementGlyph(
+      run.fontName,
+      previous.unicode,
+      previous.advance
+    );
+    return true;
   }
 
   // Text without glyphs, e.g. an empty line in a form field, can end a line.

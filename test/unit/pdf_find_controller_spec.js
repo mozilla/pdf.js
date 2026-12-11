@@ -657,7 +657,7 @@ describe("pdf_find_controller", function () {
         pageIndex: 1,
         matchIndex: 0,
       },
-      pageMatches: [[], [1486]],
+      pageMatches: [[], [1484]],
       pageMatchesLength: [[], [11]],
     });
 
