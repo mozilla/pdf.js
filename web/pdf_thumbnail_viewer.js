@@ -129,6 +129,8 @@ class PDFThumbnailViewer {
 
   #manageExportButton = null;
 
+  #manageSelectRange = null;
+
   #manageDeleteButton = null;
 
   #manageCopyButton = null;
@@ -228,6 +230,7 @@ class PDFThumbnailViewer {
         copy,
         cut,
         delete: del,
+        selectRange,
         exportSelected,
       } = manageMenu;
 
@@ -251,6 +254,7 @@ class PDFThumbnailViewer {
         copy,
         cut,
         del,
+        selectRange,
         exportSelected,
       ]);
       this.#manageExportButton = exportSelected;
@@ -258,6 +262,8 @@ class PDFThumbnailViewer {
         "click",
         this.#saveExtractedPages.bind(this)
       );
+      this.#manageSelectRange = selectRange;
+      selectRange.addEventListener("click", this.#selectRange.bind(this));
       this.#manageDeleteButton = del;
       del.addEventListener("click", this.#deletePages.bind(this, "delete"));
       this.#manageCopyButton = copy;
@@ -280,6 +286,9 @@ class PDFThumbnailViewer {
               break;
             case "deletePage":
               this.#deletePages("delete");
+              break;
+            case "selectRange":
+              this.#selectRange();
               break;
             case "savePage":
               this.#saveExtractedPages();
@@ -1086,6 +1095,36 @@ class PDFThumbnailViewer {
     this.#clearSelection();
     this.#toggleMenuEntries(false);
     this.#updateStatus("select");
+  }
+
+  #selectRange() {
+    const total = this._thumbnails.length;
+    const input = window.prompt(
+      `Pages to select (1-${total}), e.g. 1-3, 5, 8-10`
+    );
+    if (!input) {
+      return;
+    }
+    const pages = new Set();
+    for (const part of input.split(",")) {
+      const match = part.trim().match(/^(\d+)(?:\s*-\s*(\d+))?$/);
+      const start = Number(match?.[1]);
+      const end = Number(match?.[2] ?? match?.[1]);
+      if (!match || start < 1 || end > total || start > end) {
+        window.alert(`Invalid range: "${part.trim()}"`);
+        return;
+      }
+      for (let i = start; i <= end; i++) {
+        pages.add(i);
+      }
+    }
+    if (this.#selectedPages) {
+      this.#clearSelection();
+    }
+    for (const page of [...pages].sort((a, b) => a - b)) {
+      this._thumbnails[page - 1].toggleSelected(true);
+      this.#selectPage(page, true);
+    }
   }
 
   #copyPages(clearSelection = true) {

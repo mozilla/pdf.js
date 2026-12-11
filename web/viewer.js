@@ -191,6 +191,7 @@ function getViewerConfiguration() {
         copy: document.getElementById("viewsManagerStatusActionCopy"),
         cut: document.getElementById("viewsManagerStatusActionCut"),
         delete: document.getElementById("viewsManagerStatusActionDelete"),
+        selectRange: document.getElementById("viewsManagerStatusActionSelect"),
         exportSelected: document.getElementById(
           "viewsManagerStatusActionExport"
         ),
