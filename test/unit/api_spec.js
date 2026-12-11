@@ -5764,6 +5764,11 @@ page 1 / 3`);
         return pdfPage.getTextContent(textLayerOptions);
       }
 
+      async function expectTwoFontSpans(content, expected, options) {
+        const { items } = await getTwoFontsTextContent(content, options);
+        expect(items.map(({ str }) => str)).toEqual(expected);
+      }
+
       it("fits adjacent glyphs from compatible fonts in one span", async function () {
         const {
           items: [item, ...others],
@@ -5782,10 +5787,47 @@ page 1 / 3`);
       });
 
       it("keeps apart the runs whose fonts draw a character differently", async function () {
-        const { items } = await getTwoFontsTextContent(
-          "10 150 Td (AB) Tj /F2 20 Tf (A) Tj"
+        await expectTwoFontSpans("10 150 Td (AB) Tj /F2 20 Tf (A) Tj", [
+          "AB",
+          "A",
+        ]);
+      });
+
+      function expectSpansWithDifferentAdvances(advance, expected) {
+        // Times-Roman gives A an advance of 722.
+        return expectTwoFontSpans(
+          "10 150 Td <80> Tj /F2 20 Tf (A) Tj",
+          expected,
+          fontOptions([["A", advance]])
         );
-        expect(items.map(({ str }) => str)).toEqual(["AB", "A"]);
+      }
+
+      it("fits glyphs whose widths are rounded differently in one span", async function () {
+        await expectSpansWithDifferentAdvances(721, ["AA"]);
+      });
+
+      it("keeps apart the runs whose widths differ by two thousandths of an em", async function () {
+        await expectSpansWithDifferentAdvances(720, ["A", "A"]);
+      });
+
+      function expectSpansWithScaledFont(advance, expected) {
+        // The wide B forces the generated font to scale all advances.
+        return expectTwoFontSpans(
+          "10 150 Td <80> Tj /F2 20 Tf (A) Tj /F1 20 Tf 0 -30 Td <81> Tj",
+          expected,
+          fontOptions([
+            ["A", advance],
+            ["B", 40000],
+          ])
+        );
+      }
+
+      it("fits compatible glyph widths when a font scales its advances", async function () {
+        await expectSpansWithScaledFont(722, ["AA", "B"]);
+      });
+
+      it("keeps apart different glyph widths when a font scales its advances", async function () {
+        await expectSpansWithScaledFont(724, ["A", "A", "B"]);
       });
 
       it("merges the first run of an RTL line drawn from the left", async function () {

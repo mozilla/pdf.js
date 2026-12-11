@@ -193,10 +193,7 @@ function mergeTextAdvances(target, source, glyphs) {
   if (target === source) {
     return true;
   }
-  const { advances, advanceScale } = target;
-  // One unit in the coarser of the two fonts.
-  const tolerance =
-    (1000 * Math.max(advanceScale, source.advanceScale)) / UNITS_PER_EM;
+  const { advances, pdfAdvances, advanceScale } = target;
   const added = new Map();
   for (const { unicode } of glyphs) {
     for (const char of unicode) {
@@ -204,7 +201,7 @@ function mergeTextAdvances(target, source, glyphs) {
       if (added.has(codePoint)) {
         continue;
       }
-      const advance = source.advances.get(codePoint);
+      const advance = source.pdfAdvances.get(codePoint);
       // The contextual forms have their own advances.
       if (
         advance === undefined ||
@@ -214,19 +211,24 @@ function mergeTextAdvances(target, source, glyphs) {
         return false;
       }
       const current = advances.get(codePoint);
-      if (current === undefined) {
-        const quantized = quantizeAdvance(advance, advanceScale);
-        if (advance > MAX_ADVANCE * advanceScale || (!quantized && advance)) {
-          return false;
-        }
-        added.set(codePoint, quantized);
-      } else if (Math.abs(current - advance) > tolerance) {
+      const width = current ?? quantizeAdvance(advance, advanceScale);
+      // The subsets of a font can round a width differently, and a font
+      // matrix can make it inexact.
+      if (
+        width > MAX_ADVANCE * advanceScale ||
+        (!width && advance > 0) ||
+        Math.abs((pdfAdvances.get(codePoint) ?? advance) - advance) > 1 + 1e-6
+      ) {
         return false;
+      }
+      if (current === undefined) {
+        added.set(codePoint, width);
       }
     }
   }
-  for (const [codePoint, advance] of added) {
-    advances.set(codePoint, advance);
+  for (const [codePoint, width] of added) {
+    advances.set(codePoint, width);
+    pdfAdvances.set(codePoint, source.pdfAdvances.get(codePoint));
   }
   return true;
 }
@@ -1251,6 +1253,7 @@ class TextLayerFonts {
       0x20,
       Math.max(DEFAULT_SPACE_ADVANCE, (advanceScale * 1000) / UNITS_PER_EM)
     );
+    const pdfAdvances = new Map(advances);
     // Keep the fitter in PDF units, using the same advances as the font.
     for (const widths of advanceMaps) {
       for (const [key, value] of widths) {
@@ -1277,6 +1280,7 @@ class TextLayerFonts {
     }
     return {
       advances,
+      pdfAdvances,
       kerning,
       advanceScale,
       spaceAdvance: advances.get(0x20),
