@@ -2414,6 +2414,8 @@ class PartialEvaluator {
     // Track whether each open sequence emitted a begin marker.
     const markedContentStack = [];
     let textMarkedContentLevel = null;
+    // The level of the outermost ReversedChars sequence, if any.
+    let reversedCharsLevel = 0;
     // Forms inside an ActualText sequence keep their own text, unless the form
     // itself is a structure content item.
     let actualText = textExtraction.createActualText(
@@ -2667,6 +2669,10 @@ class PartialEvaluator {
         if (actualText?.level === markedContentStack.length) {
           actualText.emit(textRuns);
           actualText = null;
+        }
+        if (reversedCharsLevel === markedContentStack.length) {
+          reversedCharsLevel = 0;
+          textRuns.rtlOverride = false;
         }
         if (markedContentStack.pop()) {
           textRuns.flush();
@@ -3039,6 +3045,10 @@ class PartialEvaluator {
             }
             if (emitMarkedContent || actualText?.level === level) {
               textRuns.flush();
+            }
+            if (tag === "ReversedChars" && !reversedCharsLevel) {
+              reversedCharsLevel = level;
+              textRuns.rtlOverride = true;
             }
             markedContentStack.push(emitMarkedContent);
             if (!emitMarkedContent) {

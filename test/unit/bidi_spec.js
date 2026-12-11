@@ -240,7 +240,7 @@ describe("bidi", function () {
     const glyphs = ["(", "ב", { unicode: "(", isUnicodeVisual: true }];
     const mirrored = [];
     const onMirror = (glyph, unicode) => mirrored.push([glyph, unicode]);
-    expect(bidi(glyphs, -1, false, onMirror).str).toEqual(")ב(");
+    expect(bidi(glyphs, -1, false, { onMirror }).str).toEqual(")ב(");
     expect(mirrored).toEqual([[glyphs[2], ")"]]);
   });
 

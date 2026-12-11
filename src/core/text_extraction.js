@@ -469,6 +469,9 @@ class TextRuns {
   // them.
   #zeroAdvance = [];
 
+  // A run doesn't mix glyphs with and without the override.
+  rtlOverride = false;
+
   constructor(emit, textExtraction) {
     this.#emit = emit;
     this.#textExtraction = textExtraction;
@@ -833,6 +836,7 @@ class TextRuns {
       } else if (
         !run ||
         !sameFontAndAxes ||
+        run.rtlOverride !== (this.rtlOverride && !vertical) ||
         (run.glyphs.length > 1 && run.logicalRTL !== rtl) ||
         farRTL ||
         backwards ||
@@ -892,6 +896,7 @@ class TextRuns {
       height: Math.hypot(transform[2 - axis], transform[3 - axis]),
       spaceWidth,
       vertical,
+      rtlOverride: this.rtlOverride && !vertical,
       leadingSpace,
       spaceOnRight,
       glyphs: [],
@@ -1468,17 +1473,20 @@ function splitBidiRun(
 }
 
 function getBidiRun(run, unmirrored, fonts, font) {
-  const { glyphs, vertical } = run;
+  const { glyphs, vertical, rtlOverride } = run;
   const item = makeTextItem(run, 0, glyphs.length - 1, "");
   if (unmirrored) {
     unmirrorTransform(item.transform, item.width);
   }
-  let type, types, split, reverse, bidiContext, bidiParts;
+  let type = rtlOverride ? "R" : undefined;
+  let types, split, reverse, bidiContext, bidiParts;
   if (run.isActualText) {
-    const { unicode } = glyphs[0];
-    item.str = unicode;
-    item.dir = vertical ? "ttb" : getLogicalDirection(unicode);
-    type = getRunBidiType(item);
+    // The replacement is already in logical order.
+    item.str = glyphs[0].unicode;
+    if (!vertical) {
+      item.dir = rtlOverride ? "rtl" : getLogicalDirection(item.str);
+    }
+    type ??= getRunBidiType(item);
   } else {
     // The glyphs tell bidi whether their Unicode is the shape to mirror.
     const parts = [];
@@ -1495,14 +1503,11 @@ function getBidiRun(run, unmirrored, fonts, font) {
     const onMirror =
       fonts &&
       ((glyph, unicode) => fonts.addGlyph(font, unicode, glyph.advance));
-    const { str, dir, mixed } = bidi(
-      parts,
-      -1,
-      vertical,
+    const { str, dir, mixed } = bidi(parts, -1, vertical, {
       onMirror,
-      /* returnPositions = */ false,
-      /* returnMixedTypes = */ !vertical && parts.length > 1
-    );
+      returnMixedTypes: parts.length > 1,
+      rtlOverride,
+    });
     item.str = str;
     item.dir = dir;
     if (
@@ -1515,13 +1520,14 @@ function getBidiRun(run, unmirrored, fonts, font) {
     }
     types = mixed?.types;
     bidiContext = mixed?.bidiContext;
-    type = getRunBidiType(item, !vertical && parts.length > 1);
+    type ??= getRunBidiType(item, !vertical && parts.length > 1);
     if (type === null) {
       types ??= parts.map(part =>
         getRunBidiType({ str: part.unicode ?? part, dir: "ltr" })
       );
     } else if (
       !types &&
+      !rtlOverride &&
       !vertical &&
       parts.length > 1 &&
       isStrongBidiType(type) &&
@@ -1551,7 +1557,7 @@ function getBidiRun(run, unmirrored, fonts, font) {
       (parts.length > 1 || /\p{Bidi_Mirrored}/u.test(item.str))
     ) {
       // An odd line level reverses neutral glyphs even when none is mirrored.
-      reverse = () => Object.assign(item, bidi(parts, 1, false, onMirror));
+      reverse = () => Object.assign(item, bidi(parts, 1, false, { onMirror }));
     }
   }
   // Only the fitter needs the original run.
