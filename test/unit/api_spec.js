@@ -6685,6 +6685,22 @@ page 1 / 3`);
         expect(font.getAdvance(0x29)).toBeCloseTo(500, 0);
       });
 
+      it("uses resolved bidi levels for weak runs on an RTL line", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F1 20 Tf 10 150 Td (12) Tj /F1 16 Tf (.) Tj " +
+            "/F1 20 Tf /ReversedChars BMC <8180> Tj EMC ET",
+          hebrewFont
+        );
+
+        await checkTextItems(pdfPage, items => {
+          expect(items.map(({ str, dir }) => [str, dir])).toEqual([
+            ["אב", "rtl"],
+            [".", "rtl"],
+            ["12", "ltr"],
+          ]);
+        });
+      });
+
       it("orders overlapping Arabic glyphs with and without a font size change", async function () {
         const pdfPage = await loadTextPage(
           "BT /F1 20 Tf 10 150 Td <80> Tj 5 0 Td <81> Tj " +

@@ -773,10 +773,12 @@ function reorderBidiRuns(runs, rtlBase = false, splitAlone = false) {
       entryLevels = [];
     let parents, parent;
     function append(entry, level) {
-      if (entry.item.str === " ") {
-        entry.item.dir = isOdd(level) ? "rtl" : "ltr";
-      } else if (isOdd(level)) {
-        entry.reverse?.();
+      if (!entry.group && !isStrongBidiType(entry.type)) {
+        const rtl = isOdd(level);
+        if (rtl) {
+          entry.reverse?.();
+        }
+        entry.item.dir = rtl ? "rtl" : "ltr";
       }
       ordered.push(entry);
       entryLevels.push(level);
