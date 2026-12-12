@@ -13,7 +13,12 @@
  * limitations under the License.
  */
 
-import { FindState, PDFFindController } from "../../web/pdf_find_controller.js";
+import {
+  FindState,
+  getOriginalIndex,
+  normalize,
+  PDFFindController,
+} from "../../web/pdf_find_controller.js";
 import { buildGetDocumentParams } from "./test_utils.js";
 import { EventBus } from "../../web/event_utils.js";
 import { getDocument } from "../../src/display/api.js";
@@ -236,6 +241,28 @@ describe("pdf_find_controller", function () {
 
     pdfFindController.setDocument(null);
     await loadingTask.destroy();
+  });
+
+  it("excludes trailing line breaks from the highlighted text", function () {
+    const text = "one\ntwo\n\nthree \nfour";
+    const [normalized, diffs] = normalize(text);
+    const textLayer = text.replaceAll("\n", "");
+
+    for (const [match, highlight] of [
+      ["one ", "one"],
+      ["two  ", "two"],
+      ["  ", ""],
+      ["two  three  ", "twothree "],
+    ]) {
+      const [start, length] = getOriginalIndex(
+        diffs,
+        normalized.indexOf(match),
+        match.length
+      );
+      expect(textLayer.slice(start, start + length))
+        .withContext(JSON.stringify(match))
+        .toEqual(highlight);
+    }
   });
 
   it("performs a normal search but the total counts is only updated one time", async function () {
