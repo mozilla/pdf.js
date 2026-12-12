@@ -17,11 +17,15 @@ import {
   awaitPromise,
   closePages,
   FSI,
+  getRect,
   getThumbnailSelector,
   kbFocusNext,
   loadAndWait,
   PDI,
   showViewsManager,
+  waitAndClick,
+  waitForBrowserTrip,
+  waitForTextToBe,
   waitForTooltipToBe,
 } from "./test_utils.mjs";
 
@@ -613,6 +617,242 @@ describe("PDF Thumbnail View", () => {
           );
         })
       );
+    });
+  });
+
+  describe("Selection rectangle", () => {
+    const viewSelector = "#viewsManagerContent";
+    const gridSelector = "#thumbnailsView";
+    const thumbnailsSelector = `${gridSelector} > .thumbnail`;
+    const rectangleSelector = `${gridSelector} > .selectionRectangle`;
+    const statusSelector = "#viewsManagerStatusActionLabel";
+    const undoSelector = "#viewsManagerStatusUndo";
+    const pageCount = 14;
+
+    async function loadThumbnailViews(filename) {
+      const pages = await loadAndWait(
+        filename,
+        "#viewsManagerToggleButton",
+        null,
+        null,
+        { enableSplitMerge: true },
+        { width: 1000, height: 800 }
+      );
+      await Promise.all(pages.map(([, page]) => showViewsManager(page)));
+      return pages;
+    }
+
+    function thumbnailSelector(pageNumber) {
+      return `${thumbnailsSelector}[page-number="${pageNumber}"]`;
+    }
+
+    function checkboxSelector(pageNumber) {
+      return `${thumbnailSelector(pageNumber)} > input`;
+    }
+
+    function waitForThumbnailCount(page, count) {
+      return page.waitForFunction(
+        (selector, expected) =>
+          document.querySelectorAll(selector).length === expected,
+        {},
+        thumbnailsSelector,
+        count
+      );
+    }
+
+    async function expectCheckedPages(page, browserName, expected) {
+      const checkedPages = await page.$$eval(
+        `${thumbnailsSelector}:has(> input:checked)`,
+        thumbnails =>
+          thumbnails.map(thumb => Number(thumb.getAttribute("page-number")))
+      );
+      expect(checkedPages).withContext(`In ${browserName}`).toEqual(expected);
+    }
+
+    async function deletePage(page, pageNumber) {
+      await waitAndClick(page, checkboxSelector(pageNumber));
+      await page.keyboard.press("Delete");
+      await page.waitForSelector(undoSelector, { visible: true });
+    }
+
+    async function thumbnailCenter(page, pageNumber) {
+      const { x, y, width, height } = await getRect(
+        page,
+        getThumbnailSelector(pageNumber)
+      );
+      return [x + width / 2, y + height / 2];
+    }
+
+    async function startRectangle(page, start, toPage) {
+      await page.mouse.move(...start);
+      await page.mouse.down();
+      await page.mouse.move(...(await thumbnailCenter(page, toPage)));
+      await waitForBrowserTrip(page);
+    }
+
+    async function dragFromBesideThumbnail(page, fromPage, toPage) {
+      const grid = await getRect(page, gridSelector);
+      const thumb = await getRect(page, thumbnailSelector(fromPage));
+      await startRectangle(
+        page,
+        [(grid.x + thumb.x) / 2, thumb.y + thumb.height / 2],
+        toPage
+      );
+    }
+
+    describe("In a document taller than the view", () => {
+      let pages;
+
+      beforeEach(async () => {
+        pages = await loadThumbnailViews("tracemonkey.pdf");
+      });
+
+      afterEach(async () => {
+        await closePages(pages);
+      });
+
+      it("should check the pages under the rectangle", async () => {
+        await Promise.all(
+          pages.map(async ([browserName, page]) => {
+            await dragFromBesideThumbnail(page, 1, 3);
+            await page.waitForSelector(rectangleSelector, { visible: true });
+            await expectCheckedPages(page, browserName, [1, 2, 3]);
+
+            await page.mouse.up();
+            await page.waitForSelector(rectangleSelector, { hidden: true });
+            await waitForTextToBe(
+              page,
+              statusSelector,
+              `${FSI}3${PDI} selected`
+            );
+            await expectCheckedPages(page, browserName, [1, 2, 3]);
+          })
+        );
+      });
+
+      it("should toggle pages as the rectangle grows and shrinks", async () => {
+        await Promise.all(
+          pages.map(async ([browserName, page]) => {
+            await waitAndClick(page, checkboxSelector(2));
+            await dragFromBesideThumbnail(page, 3, 1);
+            await expectCheckedPages(page, browserName, [1, 3]);
+
+            await page.mouse.move(...(await thumbnailCenter(page, 2)));
+            await page.mouse.up();
+            await expectCheckedPages(page, browserName, [3]);
+          })
+        );
+      });
+
+      it("should restore the selection on Escape", async () => {
+        await Promise.all(
+          pages.map(async ([browserName, page]) => {
+            await waitAndClick(page, checkboxSelector(1));
+            await dragFromBesideThumbnail(page, 2, 3);
+            await expectCheckedPages(page, browserName, [1, 2, 3]);
+
+            await page.keyboard.press("Escape");
+            await page.waitForSelector(rectangleSelector, { hidden: true });
+            await page.mouse.up();
+            await expectCheckedPages(page, browserName, [1]);
+          })
+        );
+      });
+
+      it("should keep selecting pages while the pointer scrolls the view", async () => {
+        await Promise.all(
+          pages.map(async ([browserName, page]) => {
+            await dragFromBesideThumbnail(page, 1, 2);
+            const [x] = await thumbnailCenter(page, 2);
+            const view = await getRect(page, viewSelector);
+            await page.mouse.move(x, view.y + view.height - 1);
+            await page.waitForSelector(
+              `${checkboxSelector(pageCount)}:checked`
+            );
+
+            await page.mouse.up();
+            await expectCheckedPages(
+              page,
+              browserName,
+              Array.from({ length: pageCount }, (_, i) => i + 1)
+            );
+          })
+        );
+      });
+
+      it("should keep the pending undo when the selection is cancelled", async () => {
+        await Promise.all(
+          pages.map(async ([browserName, page]) => {
+            await deletePage(page, 1);
+            await dragFromBesideThumbnail(page, 1, 2);
+            await expectCheckedPages(page, browserName, [1, 2]);
+
+            await page.keyboard.press("Escape");
+            await page.mouse.up();
+            await expectCheckedPages(page, browserName, []);
+            await waitAndClick(page, "#viewsManagerStatusUndoButton");
+            await waitForThumbnailCount(page, pageCount);
+          })
+        );
+      });
+
+      it("should dismiss the pending undo when the selection is committed", async () => {
+        await Promise.all(
+          pages.map(async ([browserName, page]) => {
+            await deletePage(page, 1);
+            await dragFromBesideThumbnail(page, 1, 2);
+            await page.waitForSelector(undoSelector, { visible: true });
+
+            await page.mouse.up();
+            await page.waitForSelector(undoSelector, { hidden: true });
+            await waitForTextToBe(
+              page,
+              statusSelector,
+              `${FSI}2${PDI} selected`
+            );
+            await expectCheckedPages(page, browserName, [1, 2]);
+          })
+        );
+      });
+    });
+
+    describe("In a document shorter than the view", () => {
+      let pages;
+
+      beforeEach(async () => {
+        pages = await loadThumbnailViews("two_pages.pdf");
+      });
+
+      afterEach(async () => {
+        await closePages(pages);
+      });
+
+      it("should allow keyboard shortcuts after selecting from below the thumbnails", async () => {
+        await Promise.all(
+          pages.map(async ([browserName, page]) => {
+            const grid = await getRect(page, gridSelector);
+            const view = await getRect(page, viewSelector);
+            const thumb = await getRect(page, getThumbnailSelector(2));
+            const x = thumb.x + thumb.width / 4;
+            const y = (grid.y + grid.height + view.y + view.height) / 2;
+            expect(
+              await page.evaluate(
+                (px, py) => document.elementFromPoint(px, py)?.id,
+                x,
+                y
+              )
+            )
+              .withContext(`In ${browserName}`)
+              .toEqual("viewsManagerContent");
+
+            await startRectangle(page, [x, y], 2);
+            await page.mouse.up();
+            await expectCheckedPages(page, browserName, [2]);
+            await page.keyboard.press("Delete");
+            await waitForThumbnailCount(page, 1);
+          })
+        );
+      });
     });
   });
 });

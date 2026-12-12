@@ -697,6 +697,29 @@
         contain: strict;
       }
 
+      > .selectionRectangle {
+        --selection-rectangle-color: var(--indicator-color);
+
+        position: absolute;
+        top: 0;
+        left: 0;
+        z-index: 1;
+        box-sizing: border-box;
+        border: 1px solid var(--selection-rectangle-color);
+        background-color: color-mix(
+          in srgb,
+          var(--selection-rectangle-color) 20%,
+          transparent
+        );
+        pointer-events: none;
+
+        @media screen and (forced-colors: active) {
+          --selection-rectangle-color: SelectedItem;
+
+          forced-color-adjust: none;
+        }
+      }
+
       &.pasteMode {
         gap: var(--gap-between-input-and-thumbnail);
 
