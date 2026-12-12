@@ -3823,6 +3823,13 @@ class Font {
     let unicode = this.toUnicode.get(charcode) || charcode;
     if (typeof unicode === "number") {
       unicode = String.fromCharCode(unicode);
+    } else if (unicode.length > 1) {
+      // Text extraction infers line breaks from the glyph positions.
+      unicode =
+        unicode
+          .split(/[\n\v\f\r\u0085\p{Zl}\p{Zp}]+/u)
+          .filter(Boolean)
+          .join(" ") || unicode;
     }
 
     let isInFont = this.toFontChar.has(charcode);

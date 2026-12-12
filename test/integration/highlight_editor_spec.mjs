@@ -1010,13 +1010,14 @@ describe("Highlight Editor", () => {
             1
           );
           await page.keyboard.press("ArrowUp");
-          const [text, offset] = await page.evaluate(() => {
+          const caret = await page.evaluate(() => {
             const selection = window.getSelection();
             return [selection.anchorNode.textContent, selection.anchorOffset];
           });
 
-          expect(text).withContext(`In ${browserName}`).toEqual("Abstract");
-          expect(offset).withContext(`In ${browserName}`).toEqual(1);
+          expect(caret)
+            .withContext(`In ${browserName}`)
+            .toEqual(["Abstract\n", 1]);
         })
       );
     });

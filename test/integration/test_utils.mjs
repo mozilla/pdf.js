@@ -889,7 +889,7 @@ async function setCaretAt(page, pageNumber, text, position) {
       for (const el of document.querySelectorAll(
         `.page[data-page-number="${pageN}"] > .textLayer > span`
       )) {
-        if (el.textContent === string) {
+        if (el.textContent.replaceAll("\n", "") === string) {
           window.getSelection().setPosition(el.firstChild, pos);
           break;
         }

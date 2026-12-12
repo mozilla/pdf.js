@@ -59,13 +59,13 @@ describe("accessibility", () => {
             el =>
               document.getElementById(el.getAttribute("aria-owns")).textContent
           );
-          expect(head1).withContext(`In ${browserName}`).toEqual("Heading 1");
+          expect(head1).withContext(`In ${browserName}`).toEqual("Heading 1\n");
           const head2 = await page.$eval(
             ".structTree [role='heading'][aria-level='2'] [aria-owns]",
             el =>
               document.getElementById(el.getAttribute("aria-owns")).textContent
           );
-          expect(head2).withContext(`In ${browserName}`).toEqual("Heading 2");
+          expect(head2).withContext(`In ${browserName}`).toEqual("Heading 2\n");
 
           // Check the order of the content.
           const texts = await page.$$eval(".structTree [aria-owns]", nodes =>
@@ -78,9 +78,9 @@ describe("accessibility", () => {
           expect(texts)
             .withContext(`In ${browserName}`)
             .toEqual([
-              "Heading 1",
-              "This paragraph 1.",
-              "Heading 2",
+              "Heading 1\n",
+              "This paragraph 1.\n",
+              "Heading 2\n",
               "This paragraph 2.",
             ]);
         })
@@ -138,7 +138,12 @@ describe("accessibility", () => {
 
           expect(spanContents)
             .withContext(`In ${browserName}`)
-            .toEqual(["Languages", "@intel.com", "Abstract", "Introduction"]);
+            .toEqual([
+              "Languages\n",
+              "@intel.com\n",
+              "Abstract\n",
+              "Introduction\n",
+            ]);
         })
       );
     });
