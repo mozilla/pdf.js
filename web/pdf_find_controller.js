@@ -194,6 +194,8 @@ function normalize(text, options = {}) {
 
   let normalized = text.normalize("NFD");
   const positions = [0, 0];
+  // Positions, in the normalized string, of the spaces replacing the EOLs.
+  const eolSpaces = [];
   let rawDiacriticsIndex = 0;
   let syllableIndex = 0;
   let shift = 0;
@@ -332,7 +334,9 @@ function normalize(text, options = {}) {
       if (p8) {
         // eol is replaced by space: "foo\nbar" is likely equivalent to
         // "foo bar".
-        positions.push(i - shift + 1, shift - 1);
+        const position = i - shift;
+        eolSpaces.push(position);
+        positions.push(position + 1, shift - 1);
         shift -= 1;
         shiftOrigin += 1;
         eol += 1;
@@ -363,22 +367,33 @@ function normalize(text, options = {}) {
     shifts[i >> 1] = positions[i + 1];
   }
 
-  return [normalized, [starts, shifts], hasDiacritics];
+  return [
+    normalized,
+    [starts, shifts, new Uint32Array(eolSpaces)],
+    hasDiacritics,
+  ];
 }
 
 // Determine the original, non-normalized, match index such that highlighting of
 // search results is correct in the `textLayer` for strings containing e.g. "½"
 // characters; essentially "inverting" the result of the `normalize` function.
-function getOriginalIndex(diffs, pos, len) {
+function getOriginalIndex(diffs, start, length) {
   if (!diffs) {
-    return [pos, len];
+    return [start, length];
   }
 
-  const [starts, shifts] = diffs;
-  // First char in the new string.
-  const start = pos;
-  // Last char in the new string.
-  const end = pos + len - 1;
+  const [starts, shifts, eolSpaces] = diffs;
+  // Skip trailing spaces inserted for line breaks.
+  let end = start + length - 1;
+  let eolIndex = binarySearchFirstItem(eolSpaces, x => x >= end);
+  while (end >= start && eolSpaces[eolIndex] === end) {
+    --end;
+    --eolIndex;
+  }
+  if (end < start) {
+    return [start, 0];
+  }
+
   let i = binarySearchFirstItem(starts, x => x >= start);
   if (starts[i] > start) {
     --i;
@@ -389,14 +404,9 @@ function getOriginalIndex(diffs, pos, len) {
     --j;
   }
 
-  // First char in the old string.
   const oldStart = start + shifts[i];
-
-  // Last char in the old string.
-  const oldEnd = end + shifts[j];
-  const oldLen = oldEnd + 1 - oldStart;
-
-  return [oldStart, oldLen];
+  const oldEnd = end + shifts[j] + 1;
+  return [oldStart, oldEnd - oldStart];
 }
 
 /**
