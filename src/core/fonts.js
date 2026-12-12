@@ -36,6 +36,7 @@ import {
 } from "./fonts_utils.js";
 import {
   getCharUnicodeCategory,
+  getGlyphsUnicodeForText,
   getUnicodeForGlyph,
   getUnicodeRangeFor,
   mapSpecialUnicodeValues,
@@ -175,7 +176,7 @@ function adjustTrueTypeToUnicode(properties, isSymbolicFont, nameRecords) {
   const encoding = WinAnsiEncoding;
 
   const toUnicode = new CharCodeMap(),
-    glyphsUnicodeMap = getGlyphsUnicode();
+    glyphsUnicodeMap = getGlyphsUnicodeForText();
   for (const charCode in encoding) {
     const glyphName = encoding[charCode];
     if (glyphName === "") {
@@ -201,7 +202,7 @@ function adjustType1ToUnicode(properties, builtInEncoding) {
     return;
   }
   const toUnicode = new CharCodeMap(),
-    glyphsUnicodeMap = getGlyphsUnicode();
+    glyphsUnicodeMap = getGlyphsUnicodeForText();
   for (const charCode in builtInEncoding) {
     if (properties.hasEncoding) {
       if (
@@ -234,7 +235,7 @@ function fillToUnicodeFromGlyphNames(
   hasGlyph
 ) {
   const map = new CharCodeMap(),
-    glyphsUnicodeMap = getGlyphsUnicode();
+    glyphsUnicodeMap = getGlyphsUnicodeForText();
   for (const [charCode, glyphId] of charCodeToGlyphId) {
     if (toUnicode.has(charCode) || !hasGlyph(glyphId)) {
       continue;

@@ -5607,6 +5607,19 @@ page 1 / 3`);
         );
       });
 
+      it("extracts standard Unicode for legacy private-use glyph names", async function () {
+        await expectText(
+          `BT /F1 20 Tf 10 150 Td <808182> Tj
+             0 -36 Td <83> Tj 0 -4 Td <81> Tj ET`,
+          "©ȷ\uF6BE\nĵ",
+          fontOptions(
+            ["copyrightserif", "dotlessj.alt", "uniF6BE", "circumflex"].map(
+              name => [name, 500]
+            )
+          )
+        );
+      });
+
       it("keeps a spacing accent overprinted on an ActualText", async function () {
         const replacement = "/Span << /ActualText (X) >> BDC (e) Tj EMC";
         await expectText(

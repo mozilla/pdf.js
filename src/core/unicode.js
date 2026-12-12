@@ -13,41 +13,65 @@
  * limitations under the License.
  */
 
+import { getGlyphsUnicode } from "./glyphlist.js";
 import { getLookupTableFactory } from "./core_utils.js";
 
-// Some characters, e.g. copyrightserif, are mapped to the private use area
-// and might not be displayed using standard fonts. Mapping/hacking well-known
-// chars to the similar equivalents in the normal characters range.
-const getSpecialPUASymbols = getLookupTableFactory(function (t) {
-  t[63721] = 0x00a9; // copyrightsans (0xF8E9) => copyright
-  t[63193] = 0x00a9; // copyrightserif (0xF6D9) => copyright
-  t[63720] = 0x00ae; // registersans (0xF8E8) => registered
-  t[63194] = 0x00ae; // registerserif (0xF6DA) => registered
-  t[63722] = 0x2122; // trademarksans (0xF8EA) => trademark
-  t[63195] = 0x2122; // trademarkserif (0xF6DB) => trademark
-  t[63717] = 0x203e; // radicalex (0xF8E5) => overline
-  t[63718] = 0x23d0; // arrowvertex (0xF8E6)
-  t[63719] = 0x23af; // arrowhorizex (0xF8E7)
-  t[63732] = 0x23aa; // braceex (0xF8F4)
-  t[63733] = 0x23ae; // integralex (0xF8F5)
-  t[63729] = 0x23a7; // bracelefttp (0xF8F1)
-  t[63730] = 0x23a8; // braceleftmid (0xF8F2)
-  t[63731] = 0x23a9; // braceleftbt (0xF8F3)
-  t[63740] = 0x23ab; // bracerighttp (0xF8FC)
-  t[63741] = 0x23ac; // bracerightmid (0xF8FD)
-  t[63742] = 0x23ad; // bracerightbt (0xF8FE)
-  t[63726] = 0x23a1; // bracketlefttp (0xF8EE)
-  t[63727] = 0x23a2; // bracketleftex (0xF8EF)
-  t[63728] = 0x23a3; // bracketleftbt (0xF8F0)
-  t[63737] = 0x23a4; // bracketrighttp (0xF8F9)
-  t[63738] = 0x23a5; // bracketrightex (0xF8FA)
-  t[63739] = 0x23a6; // bracketrightbt (0xF8FB)
-  t[63723] = 0x239b; // parenlefttp (0xF8EB)
-  t[63724] = 0x239c; // parenleftex (0xF8EC)
-  t[63725] = 0x239d; // parenleftbt (0xF8ED)
-  t[63734] = 0x239e; // parenrighttp (0xF8F6)
-  t[63735] = 0x239f; // parenrightex (0xF8F7)
-  t[63736] = 0x23a0; // parenrightbt (0xF8F8)
+// Standard Unicode equivalents for glyphs that the Adobe Glyph List assigns
+// to the Private Use Area.
+const StandardGlyphsUnicode = {
+  dotlessj: 0x0237,
+  copyrightsans: 0x00a9,
+  copyrightserif: 0x00a9,
+  registersans: 0x00ae,
+  registerserif: 0x00ae,
+  trademarksans: 0x2122,
+  trademarkserif: 0x2122,
+  radicalex: 0x203e,
+  arrowvertex: 0x23d0,
+  arrowhorizex: 0x23af,
+  braceex: 0x23aa,
+  integralex: 0x23ae,
+  bracelefttp: 0x23a7,
+  braceleftmid: 0x23a8,
+  braceleftbt: 0x23a9,
+  bracerighttp: 0x23ab,
+  bracerightmid: 0x23ac,
+  bracerightbt: 0x23ad,
+  bracketlefttp: 0x23a1,
+  bracketleftex: 0x23a2,
+  bracketleftbt: 0x23a3,
+  bracketrighttp: 0x23a4,
+  bracketrightex: 0x23a5,
+  bracketrightbt: 0x23a6,
+  parenlefttp: 0x239b,
+  parenleftex: 0x239c,
+  parenleftbt: 0x239d,
+  parenrighttp: 0x239e,
+  parenrightex: 0x239f,
+  parenrightbt: 0x23a0,
+};
+
+let glyphsUnicodeForText;
+
+/**
+ * The glyph name to Unicode map to use when building a ToUnicode map, i.e. for
+ * the extracted text: unlike `getGlyphsUnicode`, it gives standard characters
+ * instead of the Private Use Area ones. Keep using `getGlyphsUnicode` when the
+ * value is used to look up a glyph in the font, e.g. through its cmap, since
+ * fonts use the Adobe Glyph List values for these glyphs.
+ */
+function getGlyphsUnicodeForText() {
+  return (glyphsUnicodeForText ??= Object.assign(
+    Object.create(getGlyphsUnicode()),
+    StandardGlyphsUnicode
+  ));
+}
+
+const getSpecialPUASymbols = getLookupTableFactory(t => {
+  const glyphsUnicode = getGlyphsUnicode();
+  for (const [name, unicode] of Object.entries(StandardGlyphsUnicode)) {
+    t[glyphsUnicode[name]] = unicode;
+  }
 });
 
 function mapSpecialUnicodeValues(code) {
@@ -55,7 +79,7 @@ function mapSpecialUnicodeValues(code) {
     // Specials unicode block.
     return 0;
   } else if (code >= 0xf600 && code <= 0xf8ff) {
-    return getSpecialPUASymbols()[code] || code;
+    return getSpecialPUASymbols()[code] ?? code;
   } else if (code === /* softhyphen = */ 0x00ad) {
     return 0x002d; // hyphen
   }
@@ -277,6 +301,7 @@ function clearUnicodeCaches() {
 export {
   clearUnicodeCaches,
   getCharUnicodeCategory,
+  getGlyphsUnicodeForText,
   getUnicodeForGlyph,
   getUnicodeRangeFor,
   mapSpecialUnicodeValues,
