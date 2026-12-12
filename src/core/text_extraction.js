@@ -16,6 +16,7 @@
 import { AbortException, normalizeUnicode } from "../shared/util.js";
 import {
   addLigature,
+  getAdvanceCodePoints,
   getJoinedAdvances,
   getKerningKey,
   getTextAdvance,
@@ -2242,7 +2243,7 @@ function markLineEnd(items) {
 function haveCloseVerticalMetrics(a, b) {
   const isClose = (x, y) =>
     Math.abs(x - y) <= MAX_METRICS_DIFF || (Number.isNaN(x) && Number.isNaN(y));
-  return isClose(a.ascent, b.ascent) && isClose(a.descent, b.descent);
+  return a && b && isClose(a.ascent, b.ascent) && isClose(a.descent, b.descent);
 }
 
 // Whether a run can be fitted, with its text being its glyphs in visual order.
@@ -2258,24 +2259,23 @@ function canFitRun({ run, item, unmirrored }) {
   );
 }
 
-// Join two entries following each other in the reading order, as one run drawn
-// with the font of the first one.
-function mergeEntries(previous, next, space, canMerge) {
-  const left = previous.run,
-    right = next.run;
+// Join two consecutive entries in reading order.
+function mergeEntries(previous, next, space, { getMetrics, styles }) {
+  const previousRun = previous.run,
+    nextRun = next?.run;
   const { dir } = previous.item;
   if (
-    !right ||
-    previous.hasEOL ||
+    !nextRun ||
     dir !== next.item.dir ||
-    !hasSameAxes(left.transform, right.transform) ||
+    !hasSameAxes(previousRun.transform, nextRun.transform) ||
     !canFitRun(previous) ||
     !canFitRun(next)
   ) {
     return null;
   }
   // The glyphs are in visual order.
-  const [first, second] = dir === "rtl" ? [right, left] : [left, right];
+  const [first, second] =
+    dir === "rtl" ? [nextRun, previousRun] : [previousRun, nextRun];
   const { transform, scale } = first;
   const shift =
     getBaselineDistance(
@@ -2284,19 +2284,54 @@ function mergeEntries(previous, next, space, canMerge) {
       POSITION_TOLERANCE,
       1000 * scale
     ) / scale;
-  const end = first.glyphs.at(-1);
-  const gap = shift + getGap(end, second.glyphs[0]);
-  // As in a run, the glyphs move forward on a baseline and are separated by a
-  // word space or by kerning and letter spacing. A wide gap would split the
-  // span, so it mustn't extend the font of the first run.
+  const left = first.glyphs.at(-1),
+    right = second.glyphs[0];
+  const gap = shift + getGap(left, right);
   if (
-    !(gap >= -end.advance) ||
+    !(gap >= -left.advance) ||
     gap > MAX_INLINE_SPACE ||
-    (space
-      ? Math.abs(gap * scale - space.width) > POSITION_TOLERANCE
-      : Math.abs(gap - end.charSpacing) > MIN_SPACE_THRESHOLD) ||
-    !canMerge(left, right)
+    (space && Math.abs(gap * scale - space.width) > POSITION_TOLERANCE)
   ) {
+    return null;
+  }
+  if (
+    !haveCloseVerticalMetrics(
+      styles[previousRun.fontName],
+      styles[nextRun.fontName]
+    )
+  ) {
+    return null;
+  }
+  let pair;
+  if (!space) {
+    const last = getAdvanceCodePoints(left.unicode).at(-1);
+    const start = getAdvanceCodePoints(right.unicode)[0];
+    if (last !== undefined && start !== undefined) {
+      pair = getKerningKey(last, start);
+    }
+  }
+  // Either font can draw the join, provided the other run fits into it.
+  let fontName;
+  for (const [target, source] of [
+    [previousRun, nextRun],
+    [nextRun, previousRun],
+  ]) {
+    const targetMetrics = getMetrics(target.fontName),
+      sourceMetrics = getMetrics(source.fontName);
+    if (!targetMetrics || !sourceMetrics) {
+      return null;
+    }
+    const kern = targetMetrics.kerning.get(pair) ?? 0;
+    const tolerance = kern ? POSITION_TOLERANCE / scale : MIN_SPACE_THRESHOLD;
+    if (
+      (space || Math.abs(gap - left.charSpacing - kern) <= tolerance) &&
+      mergeTextAdvances(targetMetrics, sourceMetrics, source.glyphs)
+    ) {
+      fontName = target.fontName;
+      break;
+    }
+  }
+  if (!fontName) {
     return null;
   }
   const glyphs = first.glyphs.concat(
@@ -2308,34 +2343,35 @@ function mergeEntries(previous, next, space, canMerge) {
   );
   const run = {
     ...first,
-    fontName: previous.item.fontName,
+    fontName,
     glyphs,
     hasLigatures: first.hasLigatures || second.hasLigatures,
     hasEOL: next.hasEOL,
   };
   const str = previous.item.str + (space ? " " : "") + next.item.str;
   return {
-    ...previous,
     item: makeTextItem(run, 0, glyphs.length - 1, str, dir),
     run,
+    leadingSpace: previous.leadingSpace,
     hasEOL: next.hasEOL,
   };
 }
 
-// Merge the runs drawn next to each other on a baseline, in any fonts, when
-// the generated font of the first one can draw all of them.
-function mergeRuns(entries, canMerge, reordered = false) {
+function mergeRuns(entries, fitting, reordered = false) {
   const merged = [];
   for (let i = 0, ii = entries.length; i < ii; i++) {
     const entry = entries[i];
     const previous = merged.at(-1);
-    // In the reading order, a space between two runs is an entry.
+    // Reordered spaces and line breaks are separate entries, and `hasEOL` is
+    // from the drawing order.
     const spaceItem = entry.item ?? entry;
     const separateSpace = reordered && !entry.run && spaceItem.str === " ";
     const next = separateSpace ? entries[i + 1] : entry;
     const space = reordered ? separateSpace && spaceItem : entry.leadingSpace;
     const joined =
-      previous?.run && next && mergeEntries(previous, next, space, canMerge);
+      previous?.run &&
+      (reordered || !previous.hasEOL) &&
+      mergeEntries(previous, next, space, fitting);
     if (joined) {
       merged[merged.length - 1] = joined;
       if (separateSpace) {
@@ -2348,8 +2384,9 @@ function mergeRuns(entries, canMerge, reordered = false) {
   return merged;
 }
 
-function layoutBidiLines(entries, getMetrics, canMerge) {
+function layoutBidiLines(entries, fitting) {
   const items = [];
+  const getMetrics = fitting?.getMetrics;
   // Mirroring can add glyphs to the fonts, so order all lines before fitting.
   const ordered = getMetrics ? [] : null;
   const emit = ordered ? entry => ordered.push(entry) : emitItem;
@@ -2455,7 +2492,7 @@ function layoutBidiLines(entries, getMetrics, canMerge) {
   flushLine();
 
   if (ordered) {
-    for (const entry of mergeRuns(ordered, canMerge, true)) {
+    for (const entry of mergeRuns(ordered, fitting, true)) {
       emitItem(entry);
     }
   }
@@ -2718,13 +2755,13 @@ class TextExtraction {
     return true;
   }
 
-  #layoutItems(entries, getMetrics, canMerge) {
+  #layoutItems(entries, fitting) {
     if (this.#hasRTL) {
-      return layoutBidiLines(entries, getMetrics, canMerge);
+      return layoutBidiLines(entries, fitting);
     }
     const items = [];
-    for (const entry of canMerge ? mergeRuns(entries, canMerge) : entries) {
-      appendUnorderedItem(entry, getMetrics, items);
+    for (const entry of fitting ? mergeRuns(entries, fitting) : entries) {
+      appendUnorderedItem(entry, fitting?.getMetrics, items);
     }
     return items;
   }
@@ -2762,21 +2799,7 @@ class TextExtraction {
     const getFontMetrics = font =>
       metrics.getOrInsertComputed(font, computeMetrics);
     const getMetrics = name => getFontMetrics(this.#fonts.get(name));
-    // On success, the font of the target run gets the advances of the source.
-    const canMerge = (target, source) => {
-      const targetMetrics = getMetrics(target.fontName),
-        sourceMetrics = getMetrics(source.fontName);
-      return (
-        !!targetMetrics &&
-        !!sourceMetrics &&
-        haveCloseVerticalMetrics(
-          styles[target.fontName],
-          styles[source.fontName]
-        ) &&
-        mergeTextAdvances(targetMetrics, sourceMetrics, source.glyphs)
-      );
-    };
-    const items = this.#layoutItems(entries, getMetrics, canMerge);
+    const items = this.#layoutItems(entries, { getMetrics, styles });
     compactSpaces(items, getMetrics);
 
     const textLayerFonts = new Map();
