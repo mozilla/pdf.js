@@ -17,11 +17,13 @@ import {
   awaitPromise,
   clearInput,
   closePages,
+  decodePNG,
   getAnnotationSelector,
   getAnnotationStorage,
   getComputedStyleSelector,
   getFirstSerialized,
   getQuerySelector,
+  getRect,
   getSelector,
   kbDeleteLastWord,
   kbSelectAll,
@@ -3085,6 +3087,56 @@ describe("Interaction", () => {
           await page.waitForFunction(
             `${getQuerySelector("19R")}.value === "veg = [Potato]"`
           );
+        })
+      );
+    });
+  });
+
+  describe("in issue22713.pdf", () => {
+    const WHITE = 0xffffffff;
+    let pages;
+
+    beforeEach(async () => {
+      pages = await loadAndWait("issue22713.pdf", getSelector("5R"));
+    });
+
+    afterEach(async () => {
+      await closePages(pages);
+    });
+
+    it("should hide the TextWidgetAnnotation on load", async () => {
+      await Promise.all(
+        pages.map(async ([browserName, page]) => {
+          await waitForScripting(page);
+
+          const textWidgetSelector = getAnnotationSelector("5R");
+          await page.waitForFunction(
+            `document.querySelector('${textWidgetSelector}').style.visibility === "hidden"`
+          );
+
+          // The `TextWidgetAnnotation` contains a red (filled) rectangle.
+          // Check that the center of the page-container is WHITE once
+          // scripting is loaded and the annotation has been hidden.
+          const { x, y, width, height } = await getRect(
+            page,
+            `.page[data-page-number="1"]`
+          );
+          const centerX = x + width / 2;
+          const centerY = y + height / 2;
+
+          const png = await page.screenshot({
+            clip: {
+              x: centerX,
+              y: centerY,
+              width: 1,
+              height: 1,
+            },
+            type: "png",
+          });
+          const img = await decodePNG(png);
+          const uint32Img = new Uint32Array(img.data.buffer);
+
+          expect(uint32Img.every(p => p === WHITE)).toBeTrue();
         })
       );
     });
