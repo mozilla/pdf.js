@@ -426,7 +426,7 @@ const defaultOptions = new Map([
     "enableOptimizedPartialRendering",
     {
       /** @type {boolean} */
-      value: false,
+      value: true,
       kind: OptionKind.VIEWER + OptionKind.PREFERENCE,
     },
   ],
