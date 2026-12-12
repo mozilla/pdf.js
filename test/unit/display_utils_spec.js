@@ -18,6 +18,7 @@ import {
   findContrastColor,
   getRGB,
   getRGBA,
+  relativeLuminance,
 } from "../../src/display/display_utils.js";
 import { isNodeJS } from "../../src/shared/util.js";
 
@@ -69,11 +70,59 @@ describe("display_utils", function () {
     });
   });
 
+  describe("relativeLuminance", function () {
+    it("linearizes sRGB channels before weighting them", function () {
+      expect(relativeLuminance([128, 64, 192])).toBeCloseTo(0.12062, 5);
+    });
+  });
+
   describe("findContrastColor", function () {
-    it("Check that the lightness is changed correctly", function () {
-      expect(findContrastColor([210, 98, 76], [197, 113, 89])).toEqual(
-        "#260e09"
-      );
+    it("reaches the highest supported contrast target after rounding", function () {
+      const baseColors = [
+        "#000000",
+        "#ffffff",
+        "#777777",
+        "#ff0000",
+        "#00ff00",
+        "#0000ff",
+        "#ffff98",
+        "#d0ecef",
+      ];
+
+      for (const [fixed, minContrast] of [
+        ["#15141a", 12], // Light-theme comment text.
+        ["#fbfbfe", 12], // Dark-theme comment text.
+        ["#0000ff", 7],
+        ["#aaaaaa", 7],
+        ["#777777", 4.5],
+        ["#c57159", 4.5],
+      ]) {
+        const fixedRGB = getRGB(fixed);
+        const foreground = relativeLuminance(fixedRGB) + 0.05;
+        for (const base of baseColors) {
+          const color = findContrastColor(getRGB(base), fixedRGB);
+          const background = relativeLuminance(getRGB(color)) + 0.05;
+          const contrast =
+            Math.max(foreground, background) / Math.min(foreground, background);
+          expect(contrast)
+            .withContext(`${base} becomes ${color} against ${fixed}`)
+            .toBeGreaterThanOrEqual(minContrast);
+        }
+      }
+    });
+
+    it("preserves the base hue", function () {
+      for (const fixed of [
+        "#15141a",
+        "#fbfbfe",
+        "#0000ff",
+        "#aaaaaa",
+        "#c57159",
+      ]) {
+        const [r, g, b] = getRGB(findContrastColor([255, 0, 0], getRGB(fixed)));
+        expect(r).withContext(fixed).toBeGreaterThan(g);
+        expect(g).withContext(fixed).toEqual(b);
+      }
     });
   });
 
