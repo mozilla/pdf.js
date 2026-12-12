@@ -1,0 +1,65 @@
+%PDF-1.3
+%¿÷¢þ
+1 0 obj
+<< /AcroForm 2 0 R /Names 3 0 R /Pages 4 0 R /Type /Catalog >>
+endobj
+2 0 obj
+<< /Fields [ 5 0 R ] >>
+endobj
+3 0 obj
+<< /JavaScript 6 0 R >>
+endobj
+4 0 obj
+<< /Count 1 /Kids [ 7 0 R ] /Type /Pages >>
+endobj
+5 0 obj
+<< /AP << /N 8 0 R >> /F 4 /FT /Tx /Ff 37752837 /Rect [ 0 0 250 250 ] /Subtype /Widget /T (cover) /Type /Annot >>
+endobj
+6 0 obj
+<< /Names [ (hideCover) 9 0 R ] >>
+endobj
+7 0 obj
+<< /AA << /O << /JS (this.hideCover\(\);) /S /JavaScript >> >> /Annots [ 5 0 R ] /MediaBox [ 0 0 250 250 ] /Parent 4 0 R /Resource << >> /Resources << >> /Type /Page >>
+endobj
+8 0 obj
+<< /BBox [ 0 0 250 250 ] /FormType 1 /Subtype /Form /Type /XObject /Length 28 >>
+stream
+25 25 200 200 re
+1 0 0 rg f
+endstream
+endobj
+9 0 obj
+<< /JS 10 0 R /S /JavaScript >>
+endobj
+10 0 obj
+<< /Length 242 >>
+stream
+function hideCover() {
+	if (typeof app !== "undefined" && (
+		app.viewerType === "Reader"||
+		app.viewerType === "Exchange" ||
+		app.viewerType === "Exchange-Pro" ||
+		app.isFoxit)
+	) {
+		this.getField("cover").display = display.hidden;
+	}
+}
+endstream
+endobj
+xref
+0 11
+0000000000 65535 f 
+0000000015 00000 n 
+0000000093 00000 n 
+0000000132 00000 n 
+0000000171 00000 n 
+0000000230 00000 n 
+0000000359 00000 n 
+0000000409 00000 n 
+0000000593 00000 n 
+0000000734 00000 n 
+0000000781 00000 n 
+trailer << /Root 1 0 R /Size 11 /ID [<7b42029234f8676f874de2f90a86ab8a><7b42029234f8676f874de2f90a86ab8a>] >>
+startxref
+1074
+%%EOF
