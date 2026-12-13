@@ -5421,32 +5421,31 @@ page 1 / 3`);
         }
       }
 
+      function checkText(pdfPage, expected, options) {
+        return checkTextItems(
+          pdfPage,
+          items => {
+            const actual =
+              typeof expected === "string"
+                ? mergeText(items)
+                : items.map(({ type, str }) => type ?? str);
+            expect(actual).toEqual(expected);
+          },
+          options
+        );
+      }
+
       async function expectText(content, expected, font) {
-        const pdfPage = await loadTextPage(content, font);
-        await checkTextItems(pdfPage, items => {
-          expect(mergeText(items)).toBe(expected);
-        });
+        await checkText(await loadTextPage(content, font), expected);
       }
 
       async function expectTextWithAndWithoutMarkedContent(
         pdfPage,
         expectedText,
-        expectedItems
+        expectedWithMarkers = expectedText
       ) {
-        await checkTextItems(
-          pdfPage,
-          items => expect(mergeText(items)).toBe(expectedText),
-          { enableMarkedContent: false }
-        );
-        await checkTextItems(pdfPage, markedItems => {
-          if (expectedItems) {
-            expect(markedItems.map(({ type, str }) => type ?? str)).toEqual(
-              expectedItems
-            );
-          } else {
-            expect(mergeText(markedItems)).toBe(expectedText);
-          }
-        });
+        await checkText(pdfPage, expectedText, { enableMarkedContent: false });
+        await checkText(pdfPage, expectedWithMarkers);
       }
 
       it("streams page and form text together in order", async function () {
@@ -5533,11 +5532,13 @@ page 1 / 3`);
           .fill(asciiWidth)
           .concat(glyphs.map(([, width]) => width));
         const differences = glyphs.map(([name]) => `/${name}`).join(" ");
+        const encoding = differences
+          ? `<< /BaseEncoding /WinAnsiEncoding /Differences [${firstDifference} ${differences}] >>`
+          : "/WinAnsiEncoding";
         return {
           fontEntries:
             `/FirstChar ${firstChar} /LastChar ${firstChar + widths.length - 1} ` +
-            `/Widths [${widths.join(" ")}] /Encoding << /BaseEncoding /WinAnsiEncoding ` +
-            `/Differences [${firstDifference} ${differences}] >>`,
+            `/Widths [${widths.join(" ")}] /Encoding ${encoding}`,
         };
       }
       const hebrewGlyphs = ["uni05D0", "uni05D1", "uni05D2", "uni05D3"].map(
@@ -5545,6 +5546,8 @@ page 1 / 3`);
       );
       const hebrewFont = fontOptions(hebrewGlyphs, 500);
       const acuteFont = fontOptions([["acute", 500]], 500);
+      const fixedWidthFont = fontOptions([], 500);
+      const combiningAcuteFont = fontOptions([["acutecomb", 0]], 500);
 
       it("composes spacing accents overprinted by TeX", async function () {
         const pdfPage = await loadPage(tracemonkeyGetDocumentParams, 2);
@@ -5644,6 +5647,138 @@ page 1 / 3`);
         for (const { letterSpacing } of items) {
           expect(letterSpacing).toBeCloseTo(0.2);
         }
+      });
+
+      it("drops the copies of the different kinds of fake bold text", async function () {
+        // Each line or column describes how it's drawn: the whole string or
+        // each glyph drawn again with a small shift. The Hebrew lines are drawn
+        // in visual order, or from right to left. Switching to vertical text
+        // doesn't end the line.
+        const pdfPage = await loadPage(
+          buildGetDocumentParams("poor_man_bold.pdf", {
+            cMapUrl: CMAP_URL,
+            useWorkerFetch: false,
+          })
+        );
+        await checkText(
+          pdfPage,
+          `String drawn again with a shift
+Shadow drawn first, then the text
+String drawn three times like TeX pmb
+Copy in another text object
+Filled, then stroked again
+Each glyph drawn twice in a TJ
+Each glyph drawn three times
+Each glyph by its own Tj
+Each glyph shifted up and right
+מחרוזת כפולה
+מימין לשמאל
+כל אות פעמיים
+אות אחר אות縦の文字列を横にずらす
+縦の文字列を下にずらす
+各文字を二回描く
+各文字を別々に描く`
+        );
+      });
+
+      it("drops the glyphs drawn again to look bold", async function () {
+        // Draw the first "l" three times before advancing to the second "l".
+        await expectText(
+          `BT /F1 20 Tf 10 150 Td
+             [(a) 475 (a) 25
+              (l) 475 (l) 525 (l)
+              (l) 475 (l) 25
+              (y)] TJ
+           ET`,
+          "ally",
+          fixedWidthFont
+        );
+      });
+
+      it("drops the glyphs and spaces drawn again by their own operators", async function () {
+        const copies = ["a", " ", "b"]
+          .map(char => `(${char}) Tj 0.5 0 Td (${char}) Tj`)
+          .join(" 9.5 0 Td ");
+        await expectText(
+          `BT /F1 20 Tf 10 150 Td ${copies} ET`,
+          "a b",
+          fixedWidthFont
+        );
+      });
+
+      it("drops a string drawn again over itself", async function () {
+        // Reverse the shift on the second line and put the copy in an artifact.
+        const pdfPage = await loadTextPage(
+          `BT /F1 20 Tf 11 149 Td (Hello World) Tj -1 1 Td (Hello World) Tj
+             -1 -41 Td /P <</MCID 0>> BDC (Hello) Tj EMC
+             1 -1 Td /Artifact BMC (Hello) Tj EMC ( World) Tj
+           ET`
+        );
+        await expectTextWithAndWithoutMarkedContent(
+          pdfPage,
+          "Hello World\nHello World"
+        );
+      });
+
+      it("drops a copied mark and keeps a mark from ActualText", async function () {
+        await expectText(
+          `BT /F1 20 Tf 10 150 Td (e) Tj <80> Tj 0.5 0 Td (e) Tj <80> Tj
+             -0.5 -40 Td ${showActualText("\u0301", "<80> Tj")}
+           ET`,
+          "e\u0301\n\u0301",
+          combiningAcuteFont
+        );
+      });
+
+      it("drops an RTL copy that crosses a marked-content boundary", async function () {
+        const pdfPage = await loadTextPage(
+          `BT /F1 20 Tf 100 150 Td [<80> 1000 <81> 1000 <82> 1000 <83>] TJ
+             0.5 0 Td <80> Tj
+             /Artifact BMC -10 0 Td [<81> 1000 <82> 1000 <83>] TJ EMC
+           ET`,
+          hebrewFont
+        );
+        await expectTextWithAndWithoutMarkedContent(pdfPage, "אבגד");
+      });
+
+      it("drops a copy starting after a marked-content boundary", async function () {
+        // The copies, shifted forward, don't move back from the last glyph.
+        const pdfPage = await loadTextPage(
+          `BT /F1 20 Tf 10 150 Td /P <</MCID 0>> BDC (A) Tj EMC
+             0.5 0 Td /Artifact BMC (A) Tj EMC
+           ET
+           BT /F1 20 Tf 100 110 Td /P <</MCID 1>> BDC [<80> 1000 <81>] TJ EMC
+             -0.5 0 Td /Artifact BMC [<80> 1000 <81>] TJ EMC
+           ET`,
+          hebrewFont
+        );
+        await expectTextWithAndWithoutMarkedContent(pdfPage, "A\nאב");
+      });
+
+      it("keeps the tagged text drawn over an artifact shadow", async function () {
+        // Assistive technology needs the tagged copy.
+        const pdfPage = await loadTextPage(
+          `BT /F1 20 Tf 11 149 Td /Artifact BMC (Hello) Tj EMC
+             -1 1 Td /P <</MCID 0>> BDC (Hello) Tj EMC
+           ET`
+        );
+        await expectTextWithAndWithoutMarkedContent(pdfPage, "Hello", [
+          "beginMarkedContent",
+          "Hello",
+          "endMarkedContent",
+          "beginMarkedContentProps",
+          "Hello",
+          "endMarkedContent",
+        ]);
+      });
+
+      it("keeps a glyph drawn again far from the first one", async function () {
+        // Shifted by half its width, or a line below.
+        await expectText(
+          "BT /F1 20 Tf 10 150 Td [(a) 250 (a)] TJ 0 -3 Td (a) Tj ET",
+          "aaa",
+          fixedWidthFont
+        );
       });
 
       function expectSpaceWidths(item, styles, widths) {

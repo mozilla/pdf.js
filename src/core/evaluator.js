@@ -2414,7 +2414,7 @@ class PartialEvaluator {
     resources ||= Dict.empty;
     stateManager ||= new StateManager(new TextState());
 
-    // Track whether each open sequence emitted a begin marker.
+    // Keep the emitted begin marker (if any) for each open sequence.
     const markedContentStack = [];
     let textMarkedContentLevel = null;
     // The level of the outermost ReversedChars sequence, if any.
@@ -2692,9 +2692,13 @@ class PartialEvaluator {
           reversedCharsLevel = 0;
           textRuns.rtlOverride = false;
         }
-        if (markedContentStack.pop()) {
+        const marker = markedContentStack.pop();
+        if (marker) {
           textRuns.flush();
           textContent.items.push({ type: "endMarkedContent" });
+          if (marker.tag === "Artifact") {
+            textRuns.artifactDepth--;
+          }
         }
       }
     }
@@ -3048,9 +3052,10 @@ class PartialEvaluator {
                 : null;
             const tag = args[0] instanceof Name ? args[0].name : null;
             const hasMcid = Number.isInteger(mcid);
+            const isArtifact = tag === "Artifact";
             // The text layer uses markers for structure content and artifacts.
             const emitMarkedContent =
-              enableMarkedContent && (hasMcid || tag === "Artifact");
+              enableMarkedContent && (hasMcid || isArtifact);
             const level = markedContentStack.length + 1;
             if (!actualText) {
               const entry = structActualTexts?.get(mcid);
@@ -3062,27 +3067,27 @@ class PartialEvaluator {
               );
             }
             // A replacement without a marked-content item can share a run.
+            let marker = null;
             if (emitMarkedContent) {
               textRuns.flush();
+              if (isArtifact) {
+                textRuns.artifactDepth++;
+              }
+              marker = hasProps
+                ? {
+                    type: "beginMarkedContentProps",
+                    id: hasMcid
+                      ? `${self.idFactory.getPageObjId()}${markedContentScope}_mc${mcid}`
+                      : null,
+                    tag,
+                  }
+                : { type: "beginMarkedContent", tag };
+              textContent.items.push(marker);
             }
+            markedContentStack.push(marker);
             if (tag === "ReversedChars" && !reversedCharsLevel) {
               reversedCharsLevel = level;
               textRuns.rtlOverride = true;
-            }
-            markedContentStack.push(emitMarkedContent);
-            if (!emitMarkedContent) {
-              break;
-            }
-            if (hasProps) {
-              textContent.items.push({
-                type: "beginMarkedContentProps",
-                id: hasMcid
-                  ? `${self.idFactory.getPageObjId()}${markedContentScope}_mc${mcid}`
-                  : null,
-                tag,
-              });
-            } else {
-              textContent.items.push({ type: "beginMarkedContent", tag });
             }
             break;
           }
