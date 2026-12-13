@@ -1142,7 +1142,8 @@ class TextLayerFonts {
    * @param {number} advance - In 1/1000 em.
    */
   addGlyph(font, unicode, advance) {
-    if (!unicode) {
+    // The font can't encode a negative advance.
+    if (!unicode || advance < 0) {
       return;
     }
     const { advances, ligatures } = this.#getStats(font);

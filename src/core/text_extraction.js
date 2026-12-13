@@ -327,11 +327,13 @@ class ActualText {
 
   #state;
 
-  constructor(text, level, collectCenters, state = null) {
+  constructor(text, level, collectCenters, state = null, drawnRuns = null) {
     this.text = text;
     this.level = level;
     this.#state = state;
     this.#positions = collectCenters ? { chars: [...text], centers: [] } : null;
+    // The drawn glyphs only give their metrics to the text layer font.
+    this.drawnRuns = drawnRuns;
   }
 
   addGlyph(
@@ -425,6 +427,7 @@ class ActualText {
   }
 
   emit(textRuns) {
+    this.drawnRuns?.flush();
     if (!this.#first || this.#state?.emitted) {
       return;
     }
@@ -1726,6 +1729,21 @@ function layoutRun(entry, font, items) {
     return;
   }
 
+  if (run.isActualText) {
+    // Keep the individual advances when they fit with the PDF's character
+    // spacing. A span-wide ligature would split selection evenly.
+    const { advance, charSpacing } = glyphs[0];
+    const codePoints = [];
+    const width =
+      getTextAdvance(item.str, font, codePoints) +
+      (codePoints.length - 1) * charSpacing;
+    if (Math.abs(width - advance) <= POSITION_TOLERANCE / run.scale) {
+      item.letterSpacing = charSpacing / 1000;
+      items.push(item);
+      return;
+    }
+  }
+
   // Keep the feature local to the PDF glyph. The same text can also be
   // drawn by other glyphs with different advances.
   let first = 0;
@@ -2784,40 +2802,50 @@ class TextExtraction {
       .replaceAll(/\p{Cc}/gu, "");
     // Preserve the drawn text for format-only replacements, e.g. a
     // discretionary hyphen needed by Find.
-    return /^\p{Cf}+$/u.test(text)
-      ? null
-      : new ActualText(
-          enableNormalization ? normalizeUnicode(text) : text,
-          level,
-          !!this.#intersector,
-          state
-        );
+    if (/^\p{Cf}+$/u.test(text)) {
+      return null;
+    }
+    return new ActualText(
+      enableNormalization ? normalizeUnicode(text) : text,
+      level,
+      !!this.#intersector,
+      state,
+      text && this.fonts
+        ? new TextRuns(run => this.#prepareRun(run), this)
+        : null
+    );
+  }
+
+  #prepareRun(run, intersector = null) {
+    if (!run.glyphs) {
+      if (run.hasEOL) {
+        intersector?.addExtraChar("\n");
+      }
+      return null;
+    }
+    const { fonts } = this;
+    const font = this.#fonts.get(run.fontName);
+    const unmirrored = hasReflectedBaseline(run);
+    inferSpaces(run, fonts, font, unmirrored);
+    if (intersector) {
+      intersectRun(intersector, run);
+      return null;
+    }
+    return getBidiRun(run, unmirrored, fonts, font);
   }
 
   collect(chunk) {
     this.chunkCount++;
-    const { fonts } = this;
     const intersector = this.#intersector;
     const { items, styles, lang } = chunk;
     for (let i = 0, ii = items.length; i < ii; i++) {
       const run = items[i];
-      if (!run.glyphs) {
-        if (run.hasEOL) {
-          intersector?.addExtraChar("\n");
-        }
-        continue;
+      const entry = this.#prepareRun(run, intersector);
+      if (entry) {
+        run.bidiRun = entry;
+        items[i] = entry;
+        this.#hasRTL ||= entry.item.dir === "rtl" || entry.bidiContext?.hasRTL;
       }
-      const font = this.#fonts.get(run.fontName);
-      const unmirrored = hasReflectedBaseline(run);
-      inferSpaces(run, fonts, font, unmirrored);
-      if (intersector) {
-        intersectRun(intersector, run);
-        continue;
-      }
-      const entry = getBidiRun(run, unmirrored, fonts, font);
-      run.bidiRun = entry;
-      items[i] = entry;
-      this.#hasRTL ||= entry.item.dir === "rtl" || entry.bidiContext?.hasRTL;
     }
     if (intersector) {
       return;
