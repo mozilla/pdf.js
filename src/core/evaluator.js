@@ -55,6 +55,7 @@ import {
   WinAnsiEncoding,
   ZapfDingbatsEncoding,
 } from "./encodings.js";
+import { getGlyphsUnicodeForText, getUnicodeForGlyph } from "./unicode.js";
 import {
   getMarkedContentProps,
   parseMarkedContentProps,
@@ -88,9 +89,7 @@ import { ColorSpace } from "./colorspace.js";
 import { ColorSpaceUtils } from "./colorspace_utils.js";
 import { compilePatternInfo } from "./obj_bin_transform_core.js";
 import { getFontSubstitution } from "./font_substitutions.js";
-import { getGlyphsUnicode } from "./glyphlist.js";
 import { getMetrics } from "./metrics.js";
-import { getUnicodeForGlyph } from "./unicode.js";
 import { Hellbox } from "./hellbox.js";
 import { MurmurHash3_64 } from "../shared/murmurhash3.js";
 import { PDFImage } from "./image.js";
@@ -3316,7 +3315,7 @@ class PartialEvaluator {
       }
       encoding[charCode] = glyphName;
     }
-    const glyphsUnicodeMap = getGlyphsUnicode();
+    const glyphsUnicodeMap = getGlyphsUnicodeForText();
     for (const charcode in encoding) {
       // a) Map the character code to a character name.
       let glyphName = encoding[charcode];
