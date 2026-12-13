@@ -104,6 +104,32 @@ describe("Text layer", () => {
       await closePages(pages);
     });
 
+    it("must leave the text layer in place when typing outside the viewer (issue 22466)", async () => {
+      await Promise.all(
+        pages.map(async ([_, page]) => {
+          const getChanges = await page.evaluateHandle(() => {
+            const input = document.createElement("textarea");
+            document.body.append(input);
+            input.focus();
+
+            const layer = document.querySelector(".textLayer");
+            let changes = 0;
+            const observer = new MutationObserver(records => {
+              changes += records.length;
+            });
+            observer.observe(layer, { childList: true });
+            return () => {
+              observer.disconnect();
+              return changes;
+            };
+          });
+
+          await page.keyboard.type("abc");
+          expect(await getChanges.evaluate(read => read())).toEqual(0);
+        })
+      );
+    });
+
     it("must ignore inherited text spacing styles", async () => {
       await Promise.all(
         pages.map(async ([_, page]) => {
