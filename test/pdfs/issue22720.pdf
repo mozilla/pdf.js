@@ -1,0 +1,125 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [7 0 R 8 0 R 9 0 R 10 0 R 11 0 R 12 0 R 13 0 R 14 0 R 15 0 R 17 0 R 18 0 R 20 0 R 21 0 R 23 0 R] /NeedAppearances true /DA (/Helv 10 Tf 0 g) /DR << /Font << /Helv 5 0 R >> >> >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /Helv 5 0 R >> >> /Contents 4 0 R /Annots [7 0 R 8 0 R 9 0 R 10 0 R 11 0 R 12 0 R 13 0 R 14 0 R 15 0 R 17 0 R 18 0 R 20 0 R 21 0 R 23 0 R] >>
+endobj
+4 0 obj
+<< /Length 1235 >>
+stream
+BT /Helv 14 Tf 40 760 Td (Choice fields with the duplicated export value 200 (B and D)) Tj ET
+BT /Helv 9 Tf 40 721 Td (Combo, /V (200) /I [1]) Tj 0 -11 Td (Expected: Option B) Tj ET
+BT /Helv 9 Tf 40 687 Td (Combo, /V (200), no /I) Tj 0 -11 Td (Expected: Option B) Tj ET
+BT /Helv 9 Tf 40 653 Td (Combo, /V (200) /I [3]) Tj 0 -11 Td (Expected: Option D) Tj ET
+BT /Helv 9 Tf 40 619 Td (List, /V (200) /I [3]) Tj 0 -11 Td (Expected: Option D only) Tj ET
+BT /Helv 9 Tf 40 541 Td (List, /V (200), no /I) Tj 0 -11 Td (Expected: Option B only) Tj ET
+BT /Helv 9 Tf 40 463 Td (Multi, /V [(200) (200)] /I [1 3]) Tj 0 -11 Td (Expected: Options B and D) Tj ET
+BT /Helv 9 Tf 40 385 Td (Multi, /V (200), no /I) Tj 0 -11 Td (Expected: Option B only) Tj ET
+BT /Helv 9 Tf 40 307 Td (Combo, /V (300) /DV (200): click Reset) Tj 0 -11 Td (Expected: Option B after reset) Tj ET
+BT /Helv 9 Tf 40 273 Td (Combo, /V (300): click Set 200 (JS value = '200')) Tj 0 -11 Td (Expected: Option B after click) Tj ET
+BT /Helv 9 Tf 40 239 Td (Combo, /V (200) /I [3] /DV (200): click Reset) Tj 0 -11 Td (Expected: Option B after reset) Tj ET
+BT /Helv 9 Tf 40 205 Td (Combo, /V (200) /I [3], Keystroke rc = false: pick Option B) Tj 0 -11 Td (Expected: Option D kept) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+[[(100) (Option A)] [(200) (Option B)] [(300) (Option C)] [(200) (Option D)] [(500) (Option E)]]
+endobj
+7 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Ch /T (issue) /Ff 131072 /F 4 /P 3 0 R /Rect [330 710 490 730] /Opt 6 0 R /V (200) /I [1] /DA (/Helv 10 Tf 0 g) /MK << /BC [0 0 0] /BG [1 1 1] >> >>
+endobj
+8 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Ch /T (comboV) /Ff 131072 /F 4 /P 3 0 R /Rect [330 676 490 696] /Opt 6 0 R /V (200) /DA (/Helv 10 Tf 0 g) /MK << /BC [0 0 0] /BG [1 1 1] >> >>
+endobj
+9 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Ch /T (comboI3) /Ff 131072 /F 4 /P 3 0 R /Rect [330 642 490 662] /Opt 6 0 R /V (200) /I [3] /DA (/Helv 10 Tf 0 g) /MK << /BC [0 0 0] /BG [1 1 1] >> >>
+endobj
+10 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Ch /T (listI3) /Ff 0 /F 4 /P 3 0 R /Rect [330 564 490 628] /Opt 6 0 R /V (200) /I [3] /DA (/Helv 10 Tf 0 g) /MK << /BC [0 0 0] /BG [1 1 1] >> >>
+endobj
+11 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Ch /T (listV) /Ff 0 /F 4 /P 3 0 R /Rect [330 486 490 550] /Opt 6 0 R /V (200) /DA (/Helv 10 Tf 0 g) /MK << /BC [0 0 0] /BG [1 1 1] >> >>
+endobj
+12 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Ch /T (multiI) /Ff 2097152 /F 4 /P 3 0 R /Rect [330 408 490 472] /Opt 6 0 R /V [(200) (200)] /I [1 3] /DA (/Helv 10 Tf 0 g) /MK << /BC [0 0 0] /BG [1 1 1] >> >>
+endobj
+13 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Ch /T (multiV) /Ff 2097152 /F 4 /P 3 0 R /Rect [330 330 490 394] /Opt 6 0 R /V (200) /DA (/Helv 10 Tf 0 g) /MK << /BC [0 0 0] /BG [1 1 1] >> >>
+endobj
+14 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Ch /T (reset) /Ff 131072 /F 4 /P 3 0 R /Rect [330 296 490 316] /Opt 6 0 R /V (300) /DV (200) /DA (/Helv 10 Tf 0 g) /MK << /BC [0 0 0] /BG [1 1 1] >> >>
+endobj
+15 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Btn /Ff 65536 /T (resetButton) /F 4 /P 3 0 R /Rect [500 296 572 316] /MK << /BC [0 0 0] /BG [0.85 0.85 0.85] /CA (Reset) >> /A << /S /ResetForm /Fields [14 0 R] >> /AP << /N 16 0 R >> >>
+endobj
+16 0 obj
+<< /Type /XObject /Subtype /Form /BBox [0 0 72 20] /Resources << /Font << /Helv 5 0 R >> >> /Length 84 >>
+stream
+0.85 g 0 0 72 20 re f 0 G 0.5 0.5 71 19 re S BT /Helv 10 Tf 0 g 8 6 Td (Reset) Tj ET
+endstream
+endobj
+17 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Ch /T (js) /Ff 131072 /F 4 /P 3 0 R /Rect [330 262 490 282] /Opt 6 0 R /V (300) /DA (/Helv 10 Tf 0 g) /MK << /BC [0 0 0] /BG [1 1 1] >> >>
+endobj
+18 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Btn /Ff 65536 /T (jsButton) /F 4 /P 3 0 R /Rect [500 262 572 282] /MK << /BC [0 0 0] /BG [0.85 0.85 0.85] /CA (Set 200) >> /A << /S /JavaScript /JS (this.getField\('js'\).value = '200';) >>  /AP << /N 19 0 R >> >>
+endobj
+19 0 obj
+<< /Type /XObject /Subtype /Form /BBox [0 0 72 20] /Resources << /Font << /Helv 5 0 R >> >> /Length 86 >>
+stream
+0.85 g 0 0 72 20 re f 0 G 0.5 0.5 71 19 re S BT /Helv 10 Tf 0 g 8 6 Td (Set 200) Tj ET
+endstream
+endobj
+20 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Ch /T (resetI) /Ff 131072 /F 4 /P 3 0 R /Rect [330 228 490 248] /Opt 6 0 R /V (200) /I [3] /DV (200) /DA (/Helv 10 Tf 0 g) /MK << /BC [0 0 0] /BG [1 1 1] >> >>
+endobj
+21 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Btn /Ff 65536 /T (resetIButton) /F 4 /P 3 0 R /Rect [500 228 572 248] /MK << /BC [0 0 0] /BG [0.85 0.85 0.85] /CA (Reset) >> /A << /S /ResetForm /Fields [20 0 R] >> /AP << /N 22 0 R >> >>
+endobj
+22 0 obj
+<< /Type /XObject /Subtype /Form /BBox [0 0 72 20] /Resources << /Font << /Helv 5 0 R >> >> /Length 84 >>
+stream
+0.85 g 0 0 72 20 re f 0 G 0.5 0.5 71 19 re S BT /Helv 10 Tf 0 g 8 6 Td (Reset) Tj ET
+endstream
+endobj
+23 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Ch /T (reject) /Ff 131072 /F 4 /P 3 0 R /Rect [330 194 490 214] /Opt 6 0 R /V (200) /I [3] /AA << /K << /S /JavaScript /JS (event.rc = false;) >> >> /DA (/Helv 10 Tf 0 g) /MK << /BC [0 0 0] /BG [1 1 1] >> >>
+endobj
+xref
+0 24
+0000000000 65535 f 
+0000000015 00000 n 
+0000000263 00000 n 
+0000000320 00000 n 
+0000000553 00000 n 
+0000001840 00000 n 
+0000001937 00000 n 
+0000002049 00000 n 
+0000002251 00000 n 
+0000002447 00000 n 
+0000002651 00000 n 
+0000002850 00000 n 
+0000003041 00000 n 
+0000003256 00000 n 
+0000003454 00000 n 
+0000003660 00000 n 
+0000003901 00000 n 
+0000004125 00000 n 
+0000004318 00000 n 
+0000004586 00000 n 
+0000004812 00000 n 
+0000005026 00000 n 
+0000005268 00000 n 
+0000005492 00000 n 
+trailer
+<< /Size 24 /Root 1 0 R >>
+startxref
+5754
+%%EOF

@@ -154,7 +154,11 @@ class EventDispatcher {
           const field = this.#objects[fieldId];
           if (field) {
             // The view has already been reset.
-            FieldInternals.setValue(field, field.defaultValue);
+            FieldInternals.setValue(
+              field,
+              field.defaultValue,
+              /* keepSelection = */ false
+            );
           }
         }
       }
@@ -206,18 +210,22 @@ class EventDispatcher {
       return;
     }
 
+    if (FieldInternals.getIsChoice(source) && !event.willCommit) {
+      // The indices identify the options with duplicated export values: send
+      // the new ones when accepted, else the previous ones.
+      if (event.rc) {
+        FieldInternals.setIndices(source, baseEvent.changeIndices);
+      }
+      FieldInternals.send(source, {
+        indices: [].concat(source.currentValueIndices),
+      });
+      return;
+    }
+
     if (event.rc) {
       if (event.willCommit) {
         this.#runValidation(source, event);
       } else {
-        if (FieldInternals.getIsChoice(source)) {
-          FieldInternals.setValue(source, savedChange.changeEx);
-          FieldInternals.send(source, {
-            value: FieldInternals.getValue(source),
-          });
-          return;
-        }
-
         const value = mergeChange(event);
         FieldInternals.setValue(source, value);
         let selStart, selEnd;
