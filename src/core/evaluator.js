@@ -123,6 +123,10 @@ const PatternType = {
 // The page-space rise offset of the text drawn without Ts.
 const NO_TEXT_RISE = Object.freeze([0, 0]);
 
+// Skip U+FE70–U+FE7F in Forms-B because some of those forms normalize
+// to a space or tatweel followed by a combining mark under NFKC.
+const ARABIC_PRESENTATION_FORMS_REGEXP = /[\ufb50-\ufdff\ufe80-\ufefc]/u;
+
 const deferred = Promise.resolve();
 
 // Callback function used when validating operation arguments.
@@ -2528,6 +2532,7 @@ class PartialEvaluator {
     function resetTextMatrix() {
       textState.setTextMatrix(textState.textLineMatrix);
       textRuns.resetTracking();
+      actualText?.drawnRuns?.resetTracking();
     }
 
     function moveText(x, y) {
@@ -2590,6 +2595,7 @@ class PartialEvaluator {
         : textState.wordSpacing;
       const charSpacingUnits = ((1000 * charSpacing) / fontSize) * axisSign;
       const replacement = actualText?.text;
+      const drawnRuns = actualText ? actualText.drawnRuns : textRuns;
       const keepGlyphWhitespace = keepWhiteSpace || !!actualText;
       let rise = null;
       for (let i = 0, ii = glyphs.length; i < ii; i++) {
@@ -2608,6 +2614,9 @@ class PartialEvaluator {
           textLayerFonts?.addGlyph(font, " ", extent);
           textRuns.addSpace();
         } else if (actualText ? replacement : !isInvisibleFormatMark) {
+          let unicode =
+            drawnRuns &&
+            (enableNormalization ? glyph.normalizedUnicode : glyph.unicode);
           // Both collectors copy what they keep from the shared transform.
           const transform = getCurrentTextTransform(glyphTransform);
           const x = transform[4],
@@ -2616,11 +2625,8 @@ class PartialEvaluator {
             x + ((vertical ? -transform[2] : transform[0]) * advance) / 1000;
           const endY =
             y + ((vertical ? -transform[3] : transform[1]) * advance) / 1000;
-          const unicode =
-            replacement ??
-            (enableNormalization ? glyph.normalizedUnicode : glyph.unicode);
           if (
-            unicode &&
+            (replacement ?? unicode) &&
             Math.max(x, endX) >= viewBox[0] &&
             Math.min(x, endX) <= viewBox[2] &&
             Math.max(y, endY) >= viewBox[1] &&
@@ -2643,19 +2649,32 @@ class PartialEvaluator {
                 vertical,
                 isWhitespace
               );
-            } else {
-              textRuns.addGlyph(
-                loadedName,
-                transform,
-                rise,
-                unicode,
-                glyph.isUnicodeVisual,
-                extent,
-                charSpacingUnits,
-                spaceWidth,
-                vertical
-              );
-              textLayerFonts?.addGlyph(font, unicode, extent);
+            }
+            if (unicode) {
+              const space = actualText && isWhitespace;
+              if (space) {
+                drawnRuns.addSpace();
+              } else {
+                // Match the base letters used in the replacement.
+                if (
+                  actualText &&
+                  ARABIC_PRESENTATION_FORMS_REGEXP.test(glyph.unicode)
+                ) {
+                  unicode = glyph.unicode.normalize("NFKC");
+                }
+                drawnRuns.addGlyph(
+                  loadedName,
+                  transform,
+                  rise,
+                  unicode,
+                  glyph.isUnicodeVisual,
+                  extent,
+                  charSpacingUnits,
+                  spaceWidth,
+                  vertical
+                );
+              }
+              textLayerFonts?.addGlyph(font, space ? " " : unicode, extent);
             }
           }
         }

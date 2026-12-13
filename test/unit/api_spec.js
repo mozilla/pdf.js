@@ -5781,32 +5781,91 @@ page 1 / 3`);
         expect(mergeText(markedItems)).toBe("foo CDE bar");
       });
 
-      it("fits single and multi-character replacements in a font used only by ActualText", async function () {
+      async function getActualTextContent(operators, glyphs) {
         const pdfPage = await loadTextPage(
-          "BT /F1 20 Tf 10 150 Td " +
-            `${showActualText("CDE", "[(A) -200 (B)] TJ")} 0 -30 Td ` +
-            `${showActualText("C", "(A) Tj")} ET`
+          `BT /F1 20 Tf 10 150 Td ${operators} ET`,
+          glyphs && fontOptions(glyphs)
         );
-
         const { items, styles } =
           await pdfPage.getTextContent(textLayerOptions);
-        const [ligature, replacement] = items.filter(({ str }) => str);
-        expect(ligature.str).toBe("CDE");
-        expect(ligature.width).toBeCloseTo(30.68, 2);
-        expect(ligature.textLayerLigature).toBeDefined();
-        expect(ligature.textLayerAdvance * 20).toBeCloseTo(ligature.width, 2);
+        const textItems = items.filter(({ str }) => str);
+        const { textLayerFont } = styles[textItems[0].fontName];
+        return { items: textItems, textLayerFont };
+      }
 
-        expect(replacement.str).toBe("C");
-        expect(replacement.width).toBeCloseTo(13.34, 2);
-        const { data, advanceScale } =
-          styles[replacement.fontName].textLayerFont;
+      function getActualTextFont({ data, advanceScale }) {
         const font = new FontTestData(data);
-        expect(
-          (font.getAdvance(replacement.str.codePointAt(0)) *
-            advanceScale *
-            20) /
-            1000
-        ).toBeCloseTo(replacement.width, 2);
+        const getAdvances = str =>
+          Array.from(
+            str,
+            char => font.getAdvance(char.codePointAt(0)) * advanceScale
+          );
+        return { font, getAdvances };
+      }
+
+      it("fits single and multi-character replacements in a font used only by ActualText", async function () {
+        const { items, textLayerFont } = await getActualTextContent(
+          `${showActualText("CDE", "[(A) -200 (B)] TJ")} 0 -30 Td ` +
+            showActualText("C", "(A) Tj")
+        );
+        expect(items.map(({ str }) => str)).toEqual(["CDE", "C"]);
+        expect(items[0].width).toBeCloseTo(30.68, 2);
+        expect(items[1].width).toBeCloseTo(13.34, 2);
+        const { getAdvances } = getActualTextFont(textLayerFont);
+        for (const { str, width, height } of items) {
+          expect((Math.sumPrecise(getAdvances(str)) * height) / 1000)
+            .withContext(str)
+            .toBeCloseTo(width, 2);
+        }
+        // D and E share what remains, so no ligature is needed.
+        expect(items[0].textLayerLigature).toBeUndefined();
+      });
+
+      it("gets the advances and kerning of the glyphs drawn for an ActualText", async function () {
+        const {
+          items: [item],
+          textLayerFont,
+        } = await getActualTextContent(
+          showActualText("AV", "1 Tc [<80> 100 <81>] TJ"),
+          [
+            ["A", 667],
+            ["V", 600],
+          ]
+        );
+        expect(item.str).toBe("AV");
+        expect(item.width).toBeCloseTo(24.34, 2);
+        const { font, getAdvances } = getActualTextFont(textLayerFont);
+        expect(getAdvances(item.str).map(Math.round)).toEqual([667, 600]);
+        font.expectKerningPairs([["A", "V", -100]]);
+        expect(item.textLayerLigature).toBeUndefined();
+        expect(item.letterSpacing).toBeCloseTo(0.05, 3);
+      });
+
+      it("gets the advances of the letters drawn by presentation forms for an ActualText", async function () {
+        // The final teh marbuta is drawn to the left of the initial kaf.
+        const {
+          items: [item],
+          textLayerFont,
+        } = await getActualTextContent(showActualText("كة", "<8180> Tj"), [
+          ["uniFEDB", 332],
+          ["uniFE94", 476],
+        ]);
+        expect(item.str).toBe("كة");
+        const { getAdvances } = getActualTextFont(textLayerFont);
+        expect(getAdvances(item.str).map(Math.round)).toEqual([332, 476]);
+      });
+
+      it("keeps the text layer font when a glyph has a negative advance", async function () {
+        const { items, textLayerFont } = await getActualTextContent(
+          `${showActualText("AB", "<8081> Tj")} 0 -30 Td <8081> Tj`,
+          [
+            ["A", -100],
+            ["B", 500],
+          ]
+        );
+        expect(items.map(({ str }) => str).join("")).toBe("ABAB");
+        expect(new Set(items.map(({ fontName }) => fontName)).size).toBe(1);
+        expect(textLayerFont).toBeDefined();
       });
 
       it("places ActualText on the first non-whitespace glyph when available", async function () {
