@@ -39,6 +39,7 @@ import {
   getGlyphsUnicodeForText,
   getUnicodeForGlyph,
   getUnicodeRangeFor,
+  glyphUnicodeToString,
   mapSpecialUnicodeValues,
 } from "./unicode.js";
 import { getDingbatsGlyphsUnicode, getGlyphsUnicode } from "./glyphlist.js";
@@ -176,7 +177,7 @@ function adjustTrueTypeToUnicode(properties, isSymbolicFont, nameRecords) {
   const encoding = WinAnsiEncoding;
 
   const toUnicode = new CharCodeMap(),
-    glyphsUnicodeMap = getGlyphsUnicodeForText();
+    glyphsUnicodeMap = getGlyphsUnicodeForText(properties.name);
   for (const charCode in encoding) {
     const glyphName = encoding[charCode];
     if (glyphName === "") {
@@ -186,7 +187,7 @@ function adjustTrueTypeToUnicode(properties, isSymbolicFont, nameRecords) {
     if (unicode === undefined) {
       continue;
     }
-    toUnicode.set(+charCode, String.fromCharCode(unicode));
+    toUnicode.set(+charCode, glyphUnicodeToString(unicode));
   }
   properties.toUnicode.amend(toUnicode);
 }
@@ -202,7 +203,7 @@ function adjustType1ToUnicode(properties, builtInEncoding) {
     return;
   }
   const toUnicode = new CharCodeMap(),
-    glyphsUnicodeMap = getGlyphsUnicodeForText();
+    glyphsUnicodeMap = getGlyphsUnicodeForText(properties.name);
   for (const charCode in builtInEncoding) {
     if (properties.hasEncoding) {
       if (
@@ -213,9 +214,13 @@ function adjustType1ToUnicode(properties, builtInEncoding) {
       }
     }
     const glyphName = builtInEncoding[charCode];
-    const unicode = getUnicodeForGlyph(glyphName, glyphsUnicodeMap);
+    let unicode = getUnicodeForGlyph(glyphName, glyphsUnicodeMap);
+    if (unicode === -1) {
+      // Ignore the suffix, as for the `Differences` entries (e.g. "a.sc").
+      unicode = getUnicodeForGlyphBaseName(glyphName, glyphsUnicodeMap);
+    }
     if (unicode !== -1) {
-      toUnicode.set(+charCode, String.fromCharCode(unicode));
+      toUnicode.set(+charCode, glyphUnicodeToString(unicode));
     }
   }
   properties.toUnicode.amend(toUnicode);
@@ -232,10 +237,11 @@ function fillToUnicodeFromGlyphNames(
   toUnicode,
   charCodeToGlyphId,
   glyphNames,
-  hasGlyph
+  hasGlyph,
+  fontName
 ) {
   const map = new CharCodeMap(),
-    glyphsUnicodeMap = getGlyphsUnicodeForText();
+    glyphsUnicodeMap = getGlyphsUnicodeForText(fontName);
   for (const [charCode, glyphId] of charCodeToGlyphId) {
     if (toUnicode.has(charCode) || !hasGlyph(glyphId)) {
       continue;
@@ -244,8 +250,8 @@ function fillToUnicodeFromGlyphNames(
       glyphNames[glyphId],
       glyphsUnicodeMap
     );
-    if (unicode > 0) {
-      map.set(charCode, String.fromCodePoint(unicode));
+    if (unicode !== -1 && unicode !== 0) {
+      map.set(charCode, glyphUnicodeToString(unicode));
     }
   }
   toUnicode.amend(map);
@@ -3551,7 +3557,13 @@ class Font {
       this.toUnicode instanceof ToUnicodeMap
     ) {
       charset = font.getCharset();
-      fillToUnicodeFromGlyphNames(this.toUnicode, mapping, charset, hasGlyph);
+      fillToUnicodeFromGlyphNames(
+        this.toUnicode,
+        mapping,
+        charset,
+        hasGlyph,
+        properties.name
+      );
       this.#glyphShapes = getMirroredGlyphShapes(
         mapping,
         this.toUnicode,

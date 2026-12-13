@@ -15,6 +15,7 @@
 
 import {
   getCharUnicodeCategory,
+  getGlyphsUnicodeForText,
   getUnicodeForGlyph,
   getUnicodeRangeFor,
   mapSpecialUnicodeValues,
@@ -38,6 +39,8 @@ describe("unicode", function () {
       expect(mapSpecialUnicodeValues(0xf8e9)).toEqual(0x00a9);
       // braceex => curly bracket extension
       expect(mapSpecialUnicodeValues(0xf8f4)).toEqual(0x23aa);
+      // Asmall => a
+      expect(mapSpecialUnicodeValues(0xf761)).toEqual(0x0061);
       // Private Use Area characters
       expect(mapSpecialUnicodeValues(0xffff)).toEqual(0);
     });
@@ -188,6 +191,61 @@ describe("unicode", function () {
       expect(getUnicodeForGlyph("uniD800", standardMap)).toEqual(-1);
       expect(getUnicodeForGlyph("uDFFF", standardMap)).toEqual(-1);
       expect(getUnicodeForGlyph("u110000", standardMap)).toEqual(-1);
+    });
+  });
+
+  describe("getGlyphsUnicodeForText", function () {
+    it("uses the font-specific glyph names of the TeX fonts", function () {
+      const standard = {
+        kappa: 0x03ba,
+        gimel: 0x05d2,
+        diamond: 0x2666,
+        heart: 0x2665,
+      };
+      const msbm = { ...standard, kappa: 0x03f0, gimel: 0x2137 };
+      const msam = { ...standard, diamond: 0x2662 };
+      const symbols = { ...standard, diamond: 0x2662, heart: 0x2661 };
+      for (const [fontName, expected] of [
+        ["MSBM10", msbm],
+        ["ABCDEF+MSBM7", msbm],
+        ["MSAM10", msam],
+        ["txsya", msam],
+        ["CMSY10", symbols],
+        ["ABCDEF+LMMathSymbols10-Bold", symbols],
+        ["Pxsy", symbols],
+        ["CMMI10", standard],
+        [undefined, standard],
+      ]) {
+        const { kappa, gimel, diamond, heart } =
+          getGlyphsUnicodeForText(fontName);
+        expect({ kappa, gimel, diamond, heart })
+          .withContext(fontName ?? "no font name")
+          .toEqual(expected);
+      }
+    });
+
+    it("maps the expert glyph names to standard characters", function () {
+      const map = getGlyphsUnicodeForText();
+      expect(map.Asmall).toBe(0x0061);
+      expect(map.zerooldstyle).toBe(0x0030);
+      expect(map.Acute).toBe(0x00b4);
+    });
+
+    it("maps the glyph names made of several characters", function () {
+      const map = getGlyphsUnicodeForText();
+      expect(map.SS).toBe("SS");
+      expect(map.Germandbls).toBe("SS");
+      expect(map.longst).toBe("\u017ft");
+      expect(map.dalethatafpatah).toBe("\u05d3\u05b2");
+      // Only used for the extracted text.
+      expect(getGlyphsUnicode().SS).toBeUndefined();
+    });
+
+    it("keeps the AMS glyph names out of the glyph lookup map", function () {
+      // A glyph lookup in the cmap of another font must still fall back to its
+      // ToUnicode entry for these names.
+      expect(getGlyphsUnicodeForText().rightanglenw).toBe(0x231c);
+      expect(getGlyphsUnicode().rightanglenw).toBeUndefined();
     });
   });
 

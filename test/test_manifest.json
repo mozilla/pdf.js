@@ -15588,5 +15588,13 @@
     "rounds": 1,
     "type": "text",
     "about": "Text-layer alignment for joined Arabic letters with equal and unequal word gaps."
+  },
+  {
+    "id": "tex_glyph_names",
+    "file": "pdfs/tex_glyph_names.pdf",
+    "md5": "0192daf6894efdb994b931c6fcacf44d",
+    "rounds": 1,
+    "type": "text",
+    "about": "Text layer for all the glyphs of the AMS symbol fonts, MSAM10 and MSBM10, and some Computer Modern and Latin Modern glyphs, without ToUnicode data."
   }
 ]

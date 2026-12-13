@@ -55,7 +55,11 @@ import {
   WinAnsiEncoding,
   ZapfDingbatsEncoding,
 } from "./encodings.js";
-import { getGlyphsUnicodeForText, getUnicodeForGlyph } from "./unicode.js";
+import {
+  getGlyphsUnicodeForText,
+  getUnicodeForGlyph,
+  glyphUnicodeToString,
+} from "./unicode.js";
 import {
   getMarkedContentProps,
   parseMarkedContentProps,
@@ -3339,20 +3343,21 @@ class PartialEvaluator {
       }
       encoding[charCode] = glyphName;
     }
-    const glyphsUnicodeMap = getGlyphsUnicodeForText();
-    for (const charcode in encoding) {
+    const glyphsUnicodeMap = getGlyphsUnicodeForText(properties.name);
+    for (const key in encoding) {
       // a) Map the character code to a character name.
-      let glyphName = encoding[charcode];
+      const charCode = +key;
+      const glyphName = encoding[charCode];
       if (glyphName === "") {
         continue;
       }
       // b) Look up the character name in the Adobe Glyph List (see the
       //    Bibliography) to obtain the corresponding Unicode value.
       const glyphBaseName = glyphName.split(".", 1)[0];
-      let unicode =
+      const unicode =
         glyphsUnicodeMap[glyphName] ?? glyphsUnicodeMap[glyphBaseName];
       if (unicode !== undefined) {
-        toUnicode.set(+charcode, String.fromCharCode(unicode));
+        toUnicode.set(charCode, glyphUnicodeToString(unicode));
         continue;
       }
       // (undocumented) c) Few heuristics to recognize unknown glyphs
@@ -3399,10 +3404,7 @@ class PartialEvaluator {
             }
             break;
           case "u": // 'uniXXXX'/'uXXXX{XX}' glyphs
-            unicode = getUnicodeForGlyph(name, glyphsUnicodeMap);
-            if (unicode !== -1) {
-              code = unicode;
-            }
+            code = getUnicodeForGlyph(name, glyphsUnicodeMap);
             break;
           default:
             // Support (some) non-standard ligatures.
@@ -3410,7 +3412,7 @@ class PartialEvaluator {
               case "f_h":
               case "f_t":
               case "T_h":
-                toUnicode.set(+charcode, name.replaceAll("_", ""));
+                toUnicode.set(charCode, name.replaceAll("_", ""));
                 code = Infinity; // Break the loop, using an invalid code.
             }
             break;
@@ -3423,19 +3425,19 @@ class PartialEvaluator {
 
       if (code > 0 && code <= 0x10ffff && Number.isInteger(code)) {
         // If `baseEncodingName` is one the predefined encodings, and `code`
-        // equals `charcode`, using the glyph defined in the baseEncoding
+        // equals `charCode`, using the glyph defined in the baseEncoding
         // seems to yield a better `toUnicode` mapping (fixes issue 5070).
-        if (baseEncodingName && code === +charcode) {
-          const baseEncoding = getEncoding(baseEncodingName);
-          if (baseEncoding && (glyphName = baseEncoding[charcode])) {
+        if (baseEncodingName && code === charCode) {
+          const baseGlyphName = getEncoding(baseEncodingName)?.[charCode];
+          if (baseGlyphName) {
             toUnicode.set(
-              +charcode,
-              String.fromCharCode(glyphsUnicodeMap[glyphName])
+              charCode,
+              glyphUnicodeToString(glyphsUnicodeMap[baseGlyphName] ?? 0)
             );
             continue;
           }
         }
-        toUnicode.set(+charcode, String.fromCodePoint(code));
+        toUnicode.set(charCode, String.fromCodePoint(code));
       }
     }
     return toUnicode;
