@@ -2146,11 +2146,11 @@ const PDFViewerApplication = {
       !info.IsAcroFormPresent &&
       !pdfDocument.isPureXfa
     ) {
-      if (pdfDocument.loadingParams.enableXfa) {
-        console.warn("Warning: XFA Foreground documents are not supported");
-      } else {
-        console.warn("Warning: XFA support is not enabled");
-      }
+      console.warn(
+        pdfDocument.loadingParams.enableXfa
+          ? "Warning: XFA Foreground documents are not supported"
+          : "Warning: XFA support is not enabled"
+      );
     } else if (
       (info.IsAcroFormPresent || info.IsXFAPresent) &&
       !this.pdfViewer.renderForms

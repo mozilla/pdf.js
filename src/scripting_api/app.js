@@ -155,11 +155,9 @@ class App {
   #cleanTimeout({ callbackId, interval }) {
     this.#unregisterTimeoutCallback(callbackId);
 
-    if (interval) {
-      this.#externalCall("clearInterval", [callbackId]);
-    } else {
-      this.#externalCall("clearTimeout", [callbackId]);
-    }
+    this.#externalCall(interval ? "clearInterval" : "clearTimeout", [
+      callbackId,
+    ]);
   }
 
   static #getPlatform(platform) {
