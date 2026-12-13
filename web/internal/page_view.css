@@ -187,7 +187,7 @@
   line-height: 0;
 
   /* Make text-layer spans visible in the debugger (normally transparent). */
-  .textLayer :is(span, br) {
+  .textLayer span {
     color: color-mix(
       in srgb,
       var(--text-layer-color, #c03030) 70%,
@@ -203,7 +203,7 @@
     );
   }
 
-  &.show-span-borders .textLayer :is(span, br) {
+  &.show-span-borders .textLayer span {
     outline: var(--text-layer-screen-px, 1px) solid
       color-mix(in srgb, var(--text-layer-color, #c03030) 60%, black);
   }

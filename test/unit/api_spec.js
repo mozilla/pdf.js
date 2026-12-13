@@ -5649,6 +5649,17 @@ page 1 / 3`);
         font.expectKerningPairs([]);
       });
 
+      it("infers line breaks from layout when a glyph mapping contains them", async function () {
+        const pdfPage = await loadPage({
+          data: buildToUnicodeTextPdf(
+            "BT /F1 20 Tf 10 150 Td (AX) Tj 0 -30 Td (B) Tj ET",
+            [["X", "\u2028a\r\nb\n"]]
+          ),
+        });
+        const { items } = await pdfPage.getTextContent();
+        expect(mergeText(items)).toBe("Aa b\nB");
+      });
+
       it("doesn't map a glyph drawing a digit", async function () {
         const pdfPage = await loadPage({
           data: buildToUnicodeTextPdf("BT /F1 20 Tf 10 150 Td (X) Tj ET", [

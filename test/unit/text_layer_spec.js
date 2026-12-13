@@ -275,6 +275,32 @@ describe("textLayer", function () {
     await loadingTask.destroy();
   });
 
+  it("renders line breaks independently of the text item boundaries", async function () {
+    const container = document.createElement("div");
+    const items = [
+      { str: "A " },
+      { str: "B" },
+      { str: "", hasEOL: true },
+      { str: "C", hasEOL: true },
+      { str: "D" },
+    ].map(item => ({
+      width: 10,
+      height: 10,
+      transform: [10, 0, 0, 10, 10, 700],
+      ...item,
+    }));
+    const textLayer = createSyntheticTextLayer(items, { container });
+    await textLayer.render();
+
+    expect(textLayer.textContentItemsStr).toEqual(["A ", "B", "", "C", "D"]);
+    expect(Array.from(container.children, span => span.textContent)).toEqual([
+      "A ",
+      "B\n",
+      "C\n",
+      "D",
+    ]);
+  });
+
   it("fits a single glyph of a font with scaled advances", async function () {
     const container = createTextLayerContainer();
     // The 80 em advance of A is encoded with a scale in the font.
@@ -566,9 +592,6 @@ describe("textLayer", function () {
       await textLayer.render();
 
       const { textDivs, textContentItemsStr } = textLayer;
-      expect(textContentItemsStr).toEqual(
-        textDivs.map(span => span.textContent)
-      );
       expect(
         textContentItemsStr.map(str => str.replaceAll(/\s/gu, " "))
       ).toEqual(["AVAVAV B", "A B A B", "AB CD"]);
@@ -621,17 +644,15 @@ describe("textLayer", function () {
     });
     await textLayer.render();
 
-    const textDivs = textLayer.textDivs.filter(span => span.textContent);
-    const features = textDivs.map(span => span.style.fontFeatureSettings);
-    expect(
-      textDivs.map((span, i) => [span.textContent, !!features[i]])
-    ).toEqual(expected);
+    const { textDivs, textContentItemsStr: strs } = textLayer;
+    const rendered = [...strs.keys()].filter(i => strs[i]);
+    const features = rendered.map(i => textDivs[i].style.fontFeatureSettings);
+    expect(rendered.map((i, j) => [strs[i], !!features[j]])).toEqual(expected);
     const range = document.createRange();
-    const items = textContent.items.filter(item => item.str);
-    for (const [i, span] of textDivs.entries()) {
-      range.selectNodeContents(span);
+    for (const i of rendered) {
+      range.selectNodeContents(textDivs[i]);
       expect(range.getBoundingClientRect().width).toBeCloseTo(
-        items[i].width,
+        textContent.items[i].width,
         0
       );
     }

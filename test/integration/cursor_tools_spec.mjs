@@ -69,9 +69,11 @@ describe("Cursor tools", () => {
             y = spanRect.y + spanRect.height / 2;
 
           await page.mouse.click(x, y, { count: 3 });
+          // Chrome also selects the line break ending the line.
           await waitForSelectionChange(
             page,
-            "Trace-based Just-in-Time Type Specialization for Dynamic"
+            "Trace-based Just-in-Time Type Specialization for Dynamic" +
+              (browserName === "chrome" ? "\n" : "")
           );
 
           // Remove the selection.

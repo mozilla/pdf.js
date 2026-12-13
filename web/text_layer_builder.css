@@ -39,7 +39,7 @@
     touch-action: none;
   }
 
-  :is(span, br) {
+  span {
     color: transparent;
     position: absolute;
     white-space: pre;
@@ -54,7 +54,7 @@
     mix-blend-mode: difference;
   }
 
-  &.debugFonts :is(span, br) {
+  &.debugFonts span {
     color: cyan;
   }
 
@@ -155,13 +155,6 @@
       color: transparent;
     }
   }
-
-  /* Avoids https://github.com/mozilla/pdf.js/issues/13840 in Chrome */
-  /*#if !MOZCENTRAL*/
-  br::selection {
-    background: transparent;
-  }
-  /*#endif*/
 
   .endOfContent {
     display: block;

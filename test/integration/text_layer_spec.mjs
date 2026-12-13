@@ -1659,16 +1659,10 @@ describe("Text layer", () => {
       it("must merge the text drawn with compatible fonts", async () => {
         await Promise.all(
           pages.map(async ([browserName, page]) => {
-            const texts = await page.evaluate(() =>
-              Array.from(
-                document.querySelectorAll(
-                  `.page[data-page-number = "1"] .textLayer span`
-                ),
-                ({ textContent }) => textContent
-              )
-            );
             // The italic "trace" and the roman period share a span.
-            expect(texts).withContext(browserName).toContain("trace.");
+            expect(await getSpanRectFromText(page, 1, "trace."))
+              .withContext(browserName)
+              .not.toBeNull();
           })
         );
       });
