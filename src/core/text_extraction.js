@@ -89,8 +89,8 @@ const MAX_SPACE_WIDTH = 333; // thousandths of an em
 const TYPE3_SPACE_FACTOR = 0.25;
 // In page units, for the edges of adjacent items.
 const EDGE_TOLERANCE = 1e-3;
-// The difference of ascent or descent between two fonts sharing a span.
-const MAX_METRICS_DIFF = 0.1; // em
+// One-em spans shifted by up to 1/9 em overlap by at least 80% of their union.
+const MAX_ASCENT_SHIFT = 1 / 9; // em
 
 // Offsets and advances along the baseline are in thousandths of an em.
 function transformAt(transform, offset, vertical) {
@@ -2497,14 +2497,6 @@ function markLineEnd(items) {
   }
 }
 
-// A span is placed with the ascent and descent of its font. Two unknown metrics
-// are handled alike.
-function haveCloseVerticalMetrics(a, b) {
-  const isClose = (x, y) =>
-    Math.abs(x - y) <= MAX_METRICS_DIFF || (Number.isNaN(x) && Number.isNaN(y));
-  return a && b && isClose(a.ascent, b.ascent) && isClose(a.descent, b.descent);
-}
-
 // Whether a run can be fitted, with its text being its glyphs in visual order.
 function canFitRun({ run, item, unmirrored }) {
   const { str, dir } = item;
@@ -2519,7 +2511,7 @@ function canFitRun({ run, item, unmirrored }) {
 }
 
 // Join two consecutive entries in reading order.
-function mergeEntries(previous, next, space, { getMetrics, styles }) {
+function mergeEntries(previous, next, space, getMetrics) {
   const previousRun = previous.run,
     nextRun = next?.run;
   const { dir } = previous.item;
@@ -2553,14 +2545,21 @@ function mergeEntries(previous, next, space, { getMetrics, styles }) {
   ) {
     return null;
   }
-  if (
-    !haveCloseVerticalMetrics(
-      styles[previousRun.fontName],
-      styles[nextRun.fontName]
-    )
-  ) {
+  const previousMetrics = getMetrics(previousRun.fontName),
+    nextMetrics = getMetrics(nextRun.fontName);
+  if (!previousMetrics || !nextMetrics) {
     return null;
   }
+  // Keep the original ascents so repeated merges can't move glyphs farther
+  // from their original span boxes.
+  const minAscent = Math.min(
+    previousRun.minAscent ?? previousMetrics.ascent,
+    nextRun.minAscent ?? nextMetrics.ascent
+  );
+  const maxAscent = Math.max(
+    previousRun.maxAscent ?? previousMetrics.ascent,
+    nextRun.maxAscent ?? nextMetrics.ascent
+  );
   let pair;
   if (!space) {
     const last = getAdvanceCodePoints(left.unicode).at(-1);
@@ -2569,18 +2568,25 @@ function mergeEntries(previous, next, space, { getMetrics, styles }) {
       pair = getKerningKey(last, start);
     }
   }
-  // Either font can draw the join, provided the other run fits into it.
+  // Either font can draw the join, provided the other run fits into it. Try
+  // the longer run's font first.
+  const candidates = [
+    [previousRun, previousMetrics, nextRun, nextMetrics],
+    [nextRun, nextMetrics, previousRun, previousMetrics],
+  ];
+  if (nextRun.glyphs.length > previousRun.glyphs.length) {
+    candidates.reverse();
+  }
   let fontName;
-  for (const [target, source] of [
-    [previousRun, nextRun],
-    [nextRun, previousRun],
-  ]) {
-    const targetMetrics = getMetrics(target.fontName),
-      sourceMetrics = getMetrics(source.fontName);
-    if (!targetMetrics || !sourceMetrics) {
-      return null;
+  for (const [target, targetMetrics, source, sourceMetrics] of candidates) {
+    const { ascent, kerning } = targetMetrics;
+    if (
+      maxAscent - ascent > MAX_ASCENT_SHIFT ||
+      ascent - minAscent > MAX_ASCENT_SHIFT
+    ) {
+      continue;
     }
-    const kern = targetMetrics.kerning.get(pair) ?? 0;
+    const kern = kerning.get(pair) ?? 0;
     const tolerance = kern ? POSITION_TOLERANCE / scale : MIN_SPACE_THRESHOLD;
     if (
       (space || Math.abs(gap - left.charSpacing - kern) <= tolerance) &&
@@ -2604,6 +2610,8 @@ function mergeEntries(previous, next, space, { getMetrics, styles }) {
     ...first,
     fontName,
     glyphs,
+    minAscent,
+    maxAscent,
     hasLigatures: first.hasLigatures || second.hasLigatures,
     hasEOL: next.hasEOL,
   };
@@ -2616,7 +2624,7 @@ function mergeEntries(previous, next, space, { getMetrics, styles }) {
   };
 }
 
-function mergeRuns(entries, fitting, reordered = false) {
+function mergeRuns(entries, getMetrics, reordered = false) {
   const merged = [];
   for (let i = 0, ii = entries.length; i < ii; i++) {
     const entry = entries[i];
@@ -2630,7 +2638,7 @@ function mergeRuns(entries, fitting, reordered = false) {
     const joined =
       previous?.run &&
       (reordered || !previous.hasEOL) &&
-      mergeEntries(previous, next, space, fitting);
+      mergeEntries(previous, next, space, getMetrics);
     if (joined) {
       merged[merged.length - 1] = joined;
       if (separateSpace) {
@@ -2643,9 +2651,8 @@ function mergeRuns(entries, fitting, reordered = false) {
   return merged;
 }
 
-function layoutBidiLines(entries, fitting) {
+function layoutBidiLines(entries, getMetrics) {
   const items = [];
-  const getMetrics = fitting?.getMetrics;
   // Mirroring can add glyphs to the fonts, so order all lines before fitting.
   const ordered = getMetrics ? [] : null;
   const emit = ordered ? entry => ordered.push(entry) : emitItem;
@@ -2751,7 +2758,7 @@ function layoutBidiLines(entries, fitting) {
   flushLine();
 
   if (ordered) {
-    for (const entry of mergeRuns(ordered, fitting, true)) {
+    for (const entry of mergeRuns(ordered, getMetrics, true)) {
       emitItem(entry);
     }
   }
@@ -3024,13 +3031,13 @@ class TextExtraction {
     return true;
   }
 
-  #layoutItems(entries, fitting) {
+  #layoutItems(entries, getMetrics) {
     if (this.#hasRTL) {
-      return layoutBidiLines(entries, fitting);
+      return layoutBidiLines(entries, getMetrics);
     }
     const items = [];
-    for (const entry of fitting ? mergeRuns(entries, fitting) : entries) {
-      appendUnorderedItem(entry, fitting?.getMetrics, items);
+    for (const entry of getMetrics ? mergeRuns(entries, getMetrics) : entries) {
+      appendUnorderedItem(entry, getMetrics, items);
     }
     return items;
   }
@@ -3068,7 +3075,7 @@ class TextExtraction {
     const getFontMetrics = font =>
       metrics.getOrInsertComputed(font, computeMetrics);
     const getMetrics = name => getFontMetrics(this.#fonts.get(name));
-    const items = this.#layoutItems(entries, { getMetrics, styles });
+    const items = this.#layoutItems(entries, getMetrics);
     compactSpaces(items, getMetrics);
 
     const textLayerFonts = new Map();

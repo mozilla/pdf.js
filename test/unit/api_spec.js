@@ -35,6 +35,7 @@ import {
 import {
   assemblePdf,
   buildGetDocumentParams,
+  buildPdfWithFont,
   buildSinglePagePdf,
   buildTextPdf,
   buildToUnicodeTextPdf,
@@ -6072,6 +6073,50 @@ Each glyph shifted up and right
         expect(
           new FontTestData(data).getAdvance(0x69) * advanceScale
         ).toBeCloseTo(278, 0);
+      });
+
+      it("fits the braces from a symbol font in the span of the text they enclose", async function () {
+        // The braces are from CMSY10, whose ascent is 0.75 instead of 0.611.
+        const pdfPage = await loadPage(tracemonkeyGetDocumentParams);
+        const { items, styles } =
+          await pdfPage.getTextContent(textLayerOptions);
+        const addresses = items.filter(({ str }) => str?.includes("@"));
+        expect(addresses.length).toBe(4);
+        for (const { str, fontName } of addresses) {
+          expect(str).toMatch(/^\{[^}]+\}@[\w.]+$/);
+          expect(styles[fontName].fontFamily).toEqual("monospace");
+        }
+      });
+
+      it("keeps the merged glyphs close to the ascent of the span font", async function () {
+        const fonts = [
+          ["a", 900],
+          ["b", 800],
+          ["c", 700],
+        ].map(([glyph, ascent]) => {
+          const code = glyph.charCodeAt(0);
+          return (
+            `<< /Type /Font /Subtype /Type3 /FontBBox [0 ${ascent - 1000} 1000 ${ascent}] ` +
+            "/FontMatrix [0.001 0 0 0.001 0 0] " +
+            `/CharProcs << /${glyph} 8 0 R >> /Encoding << /Differences [${code} /${glyph}] >> ` +
+            `/FirstChar ${code} /LastChar ${code} /Widths [500] >>`
+          );
+        });
+        const pdfPage = await loadPage({
+          data: buildPdfWithFont(
+            "BT /F1 20 Tf 10 150 Td (a) Tj /F2 20 Tf (bb) Tj /F3 20 Tf (cccc) Tj ET",
+            [...fonts, streamObject("500 0 d0")],
+            { fonts: "/F2 6 0 R /F3 7 0 R" }
+          ),
+        });
+        const { items, styles } =
+          await pdfPage.getTextContent(textLayerOptions);
+        expect(items.map(({ str }) => str)).toEqual(["abbcccc"]);
+        // Only the middle font's box overlaps enough with both other boxes.
+        expect(styles[items[0].fontName].textLayerFont.ascent).toBeCloseTo(
+          0.8,
+          6
+        );
       });
 
       it("keeps apart the runs whose fonts draw a character differently", async function () {
