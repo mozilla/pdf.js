@@ -296,7 +296,11 @@ class PDFDateString {
       minute -= offsetMinute;
     }
 
-    return new Date(Date.UTC(year, month, day, hour, minute, second));
+    // Date.UTC maps years 0 through 99 to 1900 through 1999.
+    const date = new Date(0);
+    date.setUTCFullYear(year, month, day);
+    date.setUTCHours(hour, minute, second);
+    return date;
   }
 }
 

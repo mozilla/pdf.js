@@ -270,6 +270,8 @@ describe("dom_utils", function () {
           D2019: null,
           "D:": null,
           "D:201": null,
+          "D:0001": new Date("0001-01-01T00:00:00Z"),
+          "D:00991231233000-01'00'": new Date("0100-01-01T00:30:00Z"),
           "D:2019": new Date(Date.UTC(2019, 0, 1, 0, 0, 0)),
           "D:20190": new Date(Date.UTC(2019, 0, 1, 0, 0, 0)),
           "D:201900": new Date(Date.UTC(2019, 0, 1, 0, 0, 0)),
