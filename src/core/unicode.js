@@ -16,6 +16,7 @@
 import {
   addAMSGlyphsUnicode,
   addGlyphsUnicodeSequences,
+  getDingbatsGlyphsUnicode,
   getGlyphsUnicode,
 } from "./glyphlist.js";
 import { getLookupTableFactory } from "./core_utils.js";
@@ -197,6 +198,8 @@ const FontSpecificGlyphsUnicode = [
       gimel: 0x2137, // \gimel, instead of the Hebrew letter.
     },
   ],
+  // The ZapfDingbats glyph names (e.g. a1).
+  [/Dingbats/i, getDingbatsGlyphsUnicode],
 ];
 
 let glyphsUnicodeForText;
@@ -224,7 +227,12 @@ function getGlyphsUnicodeForText(fontName) {
         return fontSpecificGlyphsUnicodeForText.getOrInsertComputed(
           glyphsUnicode,
           () =>
-            Object.assign(Object.create(glyphsUnicodeForText), glyphsUnicode)
+            Object.assign(
+              Object.create(glyphsUnicodeForText),
+              typeof glyphsUnicode === "function"
+                ? glyphsUnicode()
+                : glyphsUnicode
+            )
         );
       }
     }

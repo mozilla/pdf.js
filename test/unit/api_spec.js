@@ -5471,6 +5471,19 @@ LMRoman10: STRASSE`
         );
       });
 
+      it("gets text content for the ZapfDingbats glyph names", async function () {
+        const pdfPage = await loadTextPage(
+          "BT /F2 20 Tf 10 150 Td (3H\x80) Tj ET",
+          {
+            objects: [
+              "<< /Type /Font /Subtype /Type1 /BaseFont /ZapfDingbats >>",
+            ],
+            fonts: "/F2 6 0 R",
+          }
+        );
+        await checkText(pdfPage, "✓★❨");
+      });
+
       async function expectTextWithAndWithoutMarkedContent(
         pdfPage,
         expectedText,
