@@ -5484,6 +5484,26 @@ LMRoman10: STRASSE`
         await checkText(pdfPage, "✓★❨");
       });
 
+      it("extracts distinct characters for glyphs whose codes are controls", async function () {
+        const pdfPage = await loadPage(buildGetDocumentParams("issue2799.pdf"));
+        await checkTextItems(pdfPage, items => {
+          expect(mergeText(items)).toContain(
+            "\u{100008} \u{100009} \u{10000a}"
+          );
+        });
+      });
+
+      it("preserves mapped whitespace and moves other mapped controls to private use", async function () {
+        const pdfPage = await loadPage({
+          data: buildToUnicodeTextPdf("BT /F1 20 Tf 10 150 Td (aXbYcZ) Tj ET", [
+            ["X", "\t"],
+            ["Y", "\x01"],
+            ["Z", "\u009f"],
+          ]),
+        });
+        await checkText(pdfPage, "a b\u{100001}c\u{10009f}");
+      });
+
       async function expectTextWithAndWithoutMarkedContent(
         pdfPage,
         expectedText,
