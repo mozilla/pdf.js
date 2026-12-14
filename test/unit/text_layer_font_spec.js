@@ -300,18 +300,32 @@ describe("text layer font", function () {
     ]);
   });
 
-  it("kerns the Arabic glyphs shaped together in visual order", function () {
+  function expectArabicKerning(samples, expectedAdvance) {
     const font = {};
     const textLayerFonts = new TextLayerFonts(idFactory, false);
     textLayerFonts.addGlyph(font, "د", 400);
     textLayerFonts.addGlyph(font, "ر", 300);
     // The reh is drawn on the left of the dal.
-    textLayerFonts.addKerning(font, "ر", "د", -50);
-    textLayerFonts.addKerning(font, "ر", "د", -50);
+    for (const advance of samples) {
+      textLayerFonts.addKerning(font, "ر", "د", advance);
+    }
     const metrics = textLayerFonts.getMetrics(font);
-    expect(getJoinedAdvances(["د", "ر"], metrics).map(Math.round)).toEqual([
-      400, 250,
-    ]);
+    const advances = getJoinedAdvances(["د", "ر"], metrics);
+    expect(advances.map(Math.round)).toEqual([400, expectedAdvance]);
+  }
+
+  it("kerns the Arabic glyphs shaped together in visual order", function () {
+    expectArabicKerning([-50, -50], 250);
+  });
+
+  it("kerns a pair whose samples straddle two neighboring bins", function () {
+    // The same kerning with some noise, rounded to -55 and -60.
+    expectArabicKerning([-57.4, -57.6, -57.6], 242);
+  });
+
+  it("keeps the kerning of a pair mostly in one bin", function () {
+    // Averaging with the other bin would give about -50.8.
+    expectArabicKerning([-50, -50, -50, -50, -50, -55], 250);
   });
 
   it("includes the Thai and Lao SARA AM shaping components", function () {
