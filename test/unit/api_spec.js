@@ -5439,6 +5439,38 @@ page 1 / 3`);
         await checkText(await loadTextPage(content, font), expected);
       }
 
+      it("gets text content for TeX fonts without ToUnicode data", async function () {
+        const pdfPage = await loadPage(
+          buildGetDocumentParams("tex_glyph_names.pdf")
+        );
+        await checkText(
+          pdfPage,
+          `MSAM10
+0x ⊡ ⊞ ⊠ □ ■ · ♢ ♦ ⟳ ⟲ ⇌ ⇋ ⊟ ⊩ ⊪ ⊨
+1x ↠ ↞ ⇔ ⇒ ⇈ ⇊ ↾ ⇂ ↿ ⇃ ↣ ↢ ⇆ ⇄ ↰ ↱
+2x ⇝ ↭ ↫ ↬ ⊜ ≿ ≳ ⪆ ⊸ ∴ ∵ ≑ ≜ ≾ ≲ ⪅
+3x ⪕ ⪖ ⋞ ⋟ ≼ ≦ ⩽ ≶ ‵ − ≓ ≒ ≽ ≧ ⩾ ≷
+4x ⊏ ⊐ ▷ ◁ ⊵ ⊴ ⋆ ≬ ▼ ▶ ◀ → ← △ ▲ ▽
+5x ≖ ⋚ ⋛ ⪋ ⪌ ¥ ⇛ ⇚ ✓ ⊻ ⊼ ⩞ ∠ ∡ ∢ ∝
+6x ⌣ ⌢ ⋐ ⋑ ⋓ ⋒ ⋏ ⋎ ⋋ ⋌ ⫅ ⫆ ≏ ≎ ≪≫
+7x ⌜ ⌝ ® Ⓢ ⋔ ∔ ∽ ⋍ ⌞ ⌟ ✠ ∁ ⊺ ⊚ ⊛ ⊖
+MSBM10
+0x ≨ ≩ ≰ ≱ ≮ ≯ ⊀ ⊁ ≨ ≩ ⩽̸ ⩾̸ ⪇ ⪈ ⪯̸ ⪰̸
+1x ⋨ ⋩ ⋦ ⋧ ≦̸ ≧̸ ⪵ ⪶ ⪹ ⪺ ⪉ ⪊ ≁ ≇ ⧸ ⧹
+2x ⊊ ⊋ ⫅̸ ⫆̸ ⫋ ⫌ ⫋ ⫌ ⊊ ⊋ ⊈ ⊉ ∦ ∤ ∤ ∦
+3x ⊬ ⊮ ⊭ ⊯ ⋭ ⋬ ⋪ ⋫ ↚ ↛ ⇍ ⇏ ⇎ ↮ ⋇ ∅
+4x ∄ A B C D E F G H I J K L M N O
+5x P Q R S T U V W X Y Ẑ̂˜˜
+6x Ⅎ ⅁ ℧ ð ≂ ℶ ℷ ℸ ⋖ ⋗ ⋉ ⋊
+7x ∣ ∥ ∖ ∼ ≈ ≊ ≿ ≾ ↶ ↷ ϝ ϰ k ℏ ℏ ϶
+Computer Modern and Latin Modern
+CMSY10: ♣ ♢ ♡ ♠
+LMMathSymbols10: ♣ ♢ ♡ ♠
+CMMI10: 0123456789
+LMRoman10: STRASSE`
+        );
+      });
+
       async function expectTextWithAndWithoutMarkedContent(
         pdfPage,
         expectedText,
@@ -7698,7 +7730,7 @@ Each glyph shifted up and right
     });
 
     describe("Type1 font with an incomplete ToUnicode map", function () {
-      async function getText(codes, bfChars) {
+      async function getText(codes, bfChars = []) {
         // A symbolic Type1C font whose built-in encoding maps 0-4 to
         // parenleftbig, parenrightbig, unknownGlyph, bracketleftbig and
         // bracketrightbig, and 0xA9, 0xAD and 0xAB to parenleftbig.1,
@@ -7723,7 +7755,7 @@ Each glyph shifted up and right
             "<< /Type /Font /Subtype /Type1 /BaseFont /TestMath " +
               `/FirstChar 0 /LastChar 173 /Widths [${"500 ".repeat(174)}] ` +
               "/Encoding << /Differences [5 /plus] >> " +
-              "/FontDescriptor 6 0 R /ToUnicode 7 0 R >>",
+              `/FontDescriptor 6 0 R ${bfChars.length ? "/ToUnicode 7 0 R" : ""} >>`,
             "<< /Type /FontDescriptor /FontName /TestMath /Flags 4 " +
               "/FontBBox [0 0 500 700] /Ascent 700 /Descent 0 " +
               "/FontFile3 8 0 R >>",
@@ -7746,6 +7778,10 @@ Each glyph shifted up and right
         expect(await getText("0001030405A9ADAB", ["<04> <0058>"])).toEqual(
           "()[X+(\u239c\u239d"
         );
+      });
+
+      it("ignores the glyph name suffixes without ToUnicode map", async function () {
+        expect(await getText("0001A9ADAB")).toEqual("()(\u239c\u239d");
       });
 
       it("mirrors the glyphs of the filled gaps in RTL text", async function () {
