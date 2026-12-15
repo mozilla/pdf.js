@@ -80,10 +80,12 @@ import { pruneCompositeGlyphCycles } from "./glyf.js";
 import { Stream } from "./stream.js";
 import { Type1Font } from "./type1_font.js";
 
+const SUPPLEMENTARY_PRIVATE_USE_AREA_B = 0x100000;
+
 // Unicode Private Use Areas:
 const PRIVATE_USE_AREAS = [
   [0xe000, 0xf8ff], // BMP (0)
-  [0x100000, 0x10fffd], // PUP (16)
+  [SUPPLEMENTARY_PRIVATE_USE_AREA_B, 0x10fffd], // PUP (16)
 ];
 
 // PDF Glyph Space Units are one Thousandth of a TextSpace Unit
@@ -3833,7 +3835,8 @@ class Font {
       vmetric = [w1y, width * 0.5, vy];
     }
 
-    let unicode = this.toUnicode.get(charcode) || charcode;
+    const mappedUnicode = this.toUnicode.get(charcode);
+    let unicode = mappedUnicode || charcode;
     if (typeof unicode === "number") {
       unicode = String.fromCharCode(unicode);
     } else if (unicode.length > 1) {
@@ -3843,6 +3846,19 @@ class Font {
           .split(/[\n\v\f\r\u0085\p{Zl}\p{Zp}]+/u)
           .filter(Boolean)
           .join(" ") || unicode;
+    }
+    if (/^\p{Cc}$/u.test(unicode)) {
+      // Keep whitespace from a ToUnicode map (e.g. a tab). Give other
+      // controls distinct code points that can represent drawn glyphs.
+      const isMappedWhitespace =
+        this.#hasIncludedToUnicodeMap &&
+        this.toUnicode instanceof ToUnicodeMap &&
+        /^\s$/.test(mappedUnicode);
+      if (!isMappedWhitespace) {
+        unicode = String.fromCodePoint(
+          SUPPLEMENTARY_PRIVATE_USE_AREA_B + unicode.charCodeAt(0)
+        );
+      }
     }
 
     let isInFont = this.toFontChar.has(charcode);
