@@ -140,7 +140,7 @@ describe("accessibility", () => {
             .withContext(`In ${browserName}`)
             .toEqual([
               "Languages\n",
-              "@intel.com\n",
+              "{mohammad.r.haghighat}@intel.com\n",
               "Abstract\n",
               "Introduction\n",
             ]);

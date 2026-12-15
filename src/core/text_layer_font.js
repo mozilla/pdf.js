@@ -1271,7 +1271,7 @@ class TextLayerFonts {
 
   /**
    * @param {Font} font
-   * @returns {object|null} The advances and kerning for fitting the spans.
+   * @returns {object|null} The font metrics for fitting the spans.
    */
   getMetrics(font) {
     const stats = this.#stats.get(font);
@@ -1325,7 +1325,12 @@ class TextLayerFonts {
         kerning.set(key, quantizeAdvance(value, advanceScale));
       }
     }
+    // Vertical glyphs are centered on their column.
+    const ascent = font.vertical
+      ? 0.5
+      : getAscentRatio(font, this.#heightScaled.has(font));
     return {
+      ascent,
       advances,
       pdfAdvances,
       kerning,
@@ -1345,11 +1350,8 @@ class TextLayerFonts {
     if (!metrics) {
       return null;
     }
-    // Vertical glyphs are centered on their column.
-    const ascent = font.vertical
-      ? 0.5
-      : getAscentRatio(font, this.#heightScaled.has(font));
-    const { advances, kerning, advanceScale, substitutions, joining } = metrics;
+    const { ascent, advances, kerning, advanceScale, substitutions, joining } =
+      metrics;
     const data = buildTextLayerFont(
       advances,
       ascent,
