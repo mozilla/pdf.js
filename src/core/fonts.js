@@ -282,8 +282,8 @@ function amendFallbackToUnicode(properties) {
 
 // The characters of the glyph shapes, from the glyph names or else the Unicode
 // cmap of the font, for the char codes whose ToUnicode entry is a mirrored
-// character.
-function getMirroredGlyphShapes(
+// character or U+0000.
+function getGlyphShapes(
   charCodeToGlyphId,
   toUnicode,
   glyphNames,
@@ -294,7 +294,7 @@ function getMirroredGlyphShapes(
     glyphIdToUnicode;
   for (const [charCode, glyphId] of charCodeToGlyphId) {
     const unicode = toUnicode.get(charCode);
-    if (!unicode || !getMirroredChar(unicode)) {
+    if (!unicode || (unicode !== "\0" && !getMirroredChar(unicode))) {
       continue;
     }
     let shape = getUnicodeForGlyphBaseName(
@@ -1624,6 +1624,7 @@ class Font {
   }
 
   checkAndRepair(name, font, properties) {
+    const { isSymbolicFont } = this;
     const VALID_TABLES = [
       "OS/2",
       "cmap",
@@ -1807,7 +1808,8 @@ class Font {
      * Read the appropriate subtable from the cmap according to 9.6.6.4 from
      * PDF spec
      */
-    function readCmapTable(cmap, file, isSymbolicFont, hasEncoding, numGlyphs) {
+    function readCmapTable(preferFullUnicode = false) {
+      const { cmap } = tables;
       if (!cmap) {
         warn("No cmap table available.");
         return {
@@ -1817,6 +1819,9 @@ class Font {
           hasShortCmap: false,
         };
       }
+      const file = font;
+      const isSymbolic = !preferFullUnicode && isSymbolicFont;
+      const hasEncoding = preferFullUnicode || properties.hasEncoding;
       let segment;
       let start = (file.start || 0) + cmap.offset;
       file.pos = start;
@@ -1830,6 +1835,7 @@ class Font {
       // use:
       // - non-symbolic fonts the preference is a 3,1 table then a 1,0 table
       // - symbolic fonts the preference is a 3,0 table then a 1,0 table
+      // - for glyph shapes, prefer a full Unicode subtable in format 12
       // The following takes advantage of the fact that the tables are sorted
       // to work.
       for (let i = 0; i < numTables; i++) {
@@ -1848,6 +1854,14 @@ class Font {
         }
 
         if (
+          preferFullUnicode &&
+          ((platformId === 0 && encodingId === 4) ||
+            (platformId === 3 && encodingId === 10)) &&
+          offset + 2 <= cmap.view.byteLength &&
+          cmap.view.getUint16(offset) === 12
+        ) {
+          useTable = canBreak = true;
+        } else if (
           platformId === 0 &&
           (encodingId === /* Unicode Default */ 0 ||
             encodingId === /* Unicode 1.1 */ 1 ||
@@ -1866,10 +1880,8 @@ class Font {
           (hasEncoding || !potentialTable)
         ) {
           useTable = true;
-          if (!isSymbolicFont) {
-            canBreak = true;
-          }
-        } else if (isSymbolicFont && platformId === 3 && encodingId === 0) {
+          canBreak = !isSymbolic && !preferFullUnicode;
+        } else if (isSymbolic && platformId === 3 && encodingId === 0) {
           useTable = true;
 
           let correctlySorted = true;
@@ -3235,7 +3247,6 @@ class Font {
       return !missingGlyphs?.[glyphId];
     }
 
-    let cmapTable = null;
     if (properties.composite) {
       const { cidToGidMap, cMap } = properties;
       const isCidToGidMapEmpty = !cidToGidMap?.size;
@@ -3256,16 +3267,11 @@ class Font {
     } else {
       // Most of the following logic in this code branch is based on the
       // 9.6.6.4 of the PDF spec.
-      cmapTable = readCmapTable(
-        tables.cmap,
-        font,
-        this.isSymbolicFont,
-        properties.hasEncoding,
-        numGlyphs
-      );
-      const cmapPlatformId = cmapTable.platformId;
-      const cmapEncodingId = cmapTable.encodingId;
-      const cmapMappings = cmapTable.mappings;
+      const {
+        platformId: cmapPlatformId,
+        encodingId: cmapEncodingId,
+        mappings: cmapMappings,
+      } = readCmapTable();
       let baseEncoding = [],
         forcePostTable = false;
       if (
@@ -3408,7 +3414,7 @@ class Font {
     }
 
     if (properties.hasIncludedToUnicodeMap) {
-      this.#glyphShapes = getMirroredGlyphShapes(
+      this.#glyphShapes = getGlyphShapes(
         charCodeToGlyphId,
         this.toUnicode,
         hasGlyphNames ? properties.glyphNames : null,
@@ -3417,18 +3423,20 @@ class Font {
           if (!tables.cmap) {
             return glyphIdToUnicode;
           }
-          // Prefer the (3, 1) table, even for a symbolic font.
-          cmapTable ??= readCmapTable(
-            tables.cmap,
-            font,
-            /* isSymbolicFont = */ false,
-            /* hasEncoding = */ true,
-            numGlyphs
+          // Prefer a Unicode table, even for a symbolic font, and one beyond
+          // the BMP (e.g. for the mathematical alphanumeric symbols).
+          const { platformId, encodingId, mappings } = readCmapTable(
+            /* preferFullUnicode = */ true
           );
-          const { platformId, encodingId, mappings } = cmapTable;
-          if (platformId === 0 || (platformId === 3 && encodingId === 1)) {
+          if (
+            platformId === 0 ||
+            (platformId === 3 && (encodingId === 1 || encodingId === 10))
+          ) {
             for (const { charCode, glyphId } of mappings) {
-              glyphIdToUnicode.getOrInsert(glyphId, charCode);
+              // Glyph 0 represents unmapped characters.
+              if (glyphId) {
+                glyphIdToUnicode.getOrInsert(glyphId, charCode);
+              }
             }
           }
           return glyphIdToUnicode;
@@ -3566,11 +3574,7 @@ class Font {
         hasGlyph,
         properties.name
       );
-      this.#glyphShapes = getMirroredGlyphShapes(
-        mapping,
-        this.toUnicode,
-        charset
-      );
+      this.#glyphShapes = getGlyphShapes(mapping, this.toUnicode, charset);
     }
 
     const { numGlyphs, seacs } = font;
@@ -3836,6 +3840,9 @@ class Font {
     }
 
     const mappedUnicode = this.toUnicode.get(charcode);
+    const hasExplicitToUnicode =
+      this.#hasIncludedToUnicodeMap && this.toUnicode instanceof ToUnicodeMap;
+    const useGlyphShape = hasExplicitToUnicode && mappedUnicode === "\0";
     let unicode = mappedUnicode || charcode;
     if (typeof unicode === "number") {
       unicode = String.fromCharCode(unicode);
@@ -3847,19 +3854,23 @@ class Font {
           .filter(Boolean)
           .join(" ") || unicode;
     }
-    if (/^\p{Cc}$/u.test(unicode)) {
-      // Keep whitespace from a ToUnicode map (e.g. a tab). Give other
-      // controls distinct code points that can represent drawn glyphs.
-      const isMappedWhitespace =
-        this.#hasIncludedToUnicodeMap &&
-        this.toUnicode instanceof ToUnicodeMap &&
-        /^\s$/.test(mappedUnicode);
-      if (!isMappedWhitespace) {
-        unicode = String.fromCodePoint(
-          SUPPLEMENTARY_PRIVATE_USE_AREA_B + unicode.charCodeAt(0)
-        );
-      }
+    if (useGlyphShape) {
+      // Producers use U+0000 both for glyphs without text and for characters
+      // they can't encode (e.g. U+1D434).
+      unicode = this.#getGlyphShape(charcode) ?? "";
+    } else if (
+      /^\p{Cc}$/u.test(unicode) &&
+      !(hasExplicitToUnicode && /^\s$/.test(mappedUnicode))
+    ) {
+      // Preserve explicitly mapped whitespace and represent other controls
+      // with distinct code points for the drawn glyphs.
+      unicode = String.fromCodePoint(
+        SUPPLEMENTARY_PRIVATE_USE_AREA_B + unicode.charCodeAt(0)
+      );
     }
+    const isUnicodeVisual = useGlyphShape
+      ? !!getMirroredChar(unicode)
+      : this.#isUnicodeVisual(charcode, mappedUnicode);
 
     let isInFont = this.toFontChar.has(charcode);
     // First try the toFontChar map, if it's not there then try falling
@@ -3944,7 +3955,7 @@ class Font {
       isSpace,
       isInFont,
       isRotated,
-      this.#isUnicodeVisual(charcode)
+      isUnicodeVisual
     );
     this.#glyphCache.set(charcode, glyph);
     return glyph;
@@ -3953,8 +3964,7 @@ class Font {
   // Whether a mirrored character is the one of the glyph shape. A ToUnicode
   // map can give the logical character instead, so the shape must be known,
   // from its name in the font or else from the encoding.
-  #isUnicodeVisual(charcode) {
-    const unicode = this.toUnicode.get(charcode);
+  #isUnicodeVisual(charcode, unicode) {
     if (!unicode || !getMirroredChar(unicode)) {
       return false;
     }
@@ -3962,10 +3972,19 @@ class Font {
       // The characters come from the glyph names or the CID ordering.
       return !(this.toUnicode instanceof IdentityToUnicodeMap);
     }
-    const shape =
+    return this.#getGlyphShape(charcode) === unicode;
+  }
+
+  // The character of the glyph shape, from its name in the font or else from
+  // the encoding.
+  #getGlyphShape(charcode) {
+    // The encoding map retains the base encoding entry for a .notdef override.
+    return (
       this.#glyphShapes?.get(charcode) ??
-      this.#encodingToUnicode?.get(charcode);
-    return shape === unicode;
+      (this.differences.get(charcode) === ".notdef"
+        ? undefined
+        : this.#encodingToUnicode?.get(charcode))
+    );
   }
 
   #hasVerticalVariant(charcode) {
