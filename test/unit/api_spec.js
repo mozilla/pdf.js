@@ -5572,6 +5572,51 @@ LMRoman10: STRASSE`
         expect(mergeText(items)).toContain("Young Lady, You're Scaring Me");
       });
 
+      it("extracts whitespace hidden by TJ or around the words of a line", async function () {
+        const spaces = [
+          ["U+0020 SPACE"],
+          ["U+00A0 NO-BREAK SPACE"],
+          ["U+0009 TAB"],
+          ["U+2002 EN SPACE"],
+          ["U+2003 EM SPACE"],
+          ["U+2007 FIGURE SPACE"],
+          ["U+2009 THIN SPACE"],
+          ["U+200A HAIR SPACE"],
+          ["U+202F NARROW NO-BREAK SPACE"],
+          ["U+205F MEDIUM MATH SPACE"],
+          ["U+3000 IDEOGRAPHIC SPACE"],
+          // Dropped when hidden, inferred from the visible gap otherwise.
+          ["U+200B ZERO WIDTH SPACE", ""],
+        ];
+        const hiddenText = spaces
+          .map(([label, space = " "]) => `${label} Hello${space}World`)
+          .join("\n");
+        const pdfPage = await loadPage(
+          buildGetDocumentParams("hidden_whitespace.pdf")
+        );
+        await checkText(pdfPage, hiddenText);
+
+        const doc = await loadingTask.promise;
+        await checkText(
+          await doc.getPage(2),
+          [
+            "4 leading, 3 inner, 2 trailing whitespace chars",
+            ...spaces.flatMap(([label, space]) => [
+              label,
+              space
+                ? "    Hello   World  ".replaceAll(" ", space)
+                : "Hello World",
+            ]),
+          ].join("\n")
+        );
+
+        // "World" is moved back over the end of the "o", after its origin.
+        await checkText(
+          await doc.getPage(3),
+          `TJ moves World back by 500 units\n${hiddenText}`
+        );
+      });
+
       it("doesn't add a space in tracked text at marked content without structure", async function () {
         await expectText(
           `BT /F1 20 Tf 10 150 Td
@@ -6467,6 +6512,29 @@ Each glyph shifted up and right
           enableMarkedContent: false,
         });
         expect(mergeText(items)).toBe("Aitem");
+      });
+
+      it("doesn't break words at whitespace replaced by a soft hyphen", async function () {
+        // The TJ leaves a 50-unit gap, too narrow to infer a word space.
+        const softHyphen = "\u00ad";
+        const text = y =>
+          `BT /F1 20 Tf 10 ${y} Td [(Hello ) 228 (World)] TJ ET`;
+        const pdfPage = await loadTextPage(
+          `${showActualText(softHyphen, text(150))} /Item Do ${text(90)}`,
+          {
+            catalogEntries: "/StructTreeRoot 6 0 R",
+            resources: "/XObject << /Item 8 0 R >>",
+            objects: [
+              "<< /Type /StructTreeRoot /K 7 0 R " +
+                "/ParentTree << /Nums [0 7 0 R] >> >>",
+              `<< /S /Span /P 6 0 R /Pg 3 0 R ${actualTextEntry(softHyphen)} ` +
+                "/K << /Type /OBJR /Obj 8 0 R >> >>",
+              streamObject(text(120), `${formEntries} /StructParent 0`),
+            ],
+          }
+        );
+
+        await checkText(pdfPage, "HelloWorldHelloWorld\nHello World");
       });
 
       it("replaces the LaTeX logo with the ActualText of its structure element", async function () {

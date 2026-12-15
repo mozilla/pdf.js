@@ -1,0 +1,259 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R 8 0 R 10 0 R] /Count 3 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 450 792] /Resources << /Font << /F1 4 0 R /F2 7 0 R >> >> /Contents 5 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [9 /space 128 /space /space /space /space /space /space /space /space /space 160 /space] >> /ToUnicode 6 0 R >>
+endobj
+5 0 obj
+<< /Length 1281 >>
+stream
+BT /F2 10 Tf 40 740 Td (U+0020 SPACE) Tj ET
+BT /F1 24 Tf 240 740 Td [(Hello\040) 278 (World)] TJ ET
+BT /F2 10 Tf 40 700 Td (U+00A0 NO-BREAK SPACE) Tj ET
+BT /F1 24 Tf 240 700 Td [(Hello\240) 278 (World)] TJ ET
+BT /F2 10 Tf 40 660 Td (U+0009 TAB) Tj ET
+BT /F1 24 Tf 240 660 Td [(Hello\011) 278 (World)] TJ ET
+BT /F2 10 Tf 40 620 Td (U+2002 EN SPACE) Tj ET
+BT /F1 24 Tf 240 620 Td [(Hello\200) 278 (World)] TJ ET
+BT /F2 10 Tf 40 580 Td (U+2003 EM SPACE) Tj ET
+BT /F1 24 Tf 240 580 Td [(Hello\201) 278 (World)] TJ ET
+BT /F2 10 Tf 40 540 Td (U+2007 FIGURE SPACE) Tj ET
+BT /F1 24 Tf 240 540 Td [(Hello\202) 278 (World)] TJ ET
+BT /F2 10 Tf 40 500 Td (U+2009 THIN SPACE) Tj ET
+BT /F1 24 Tf 240 500 Td [(Hello\203) 278 (World)] TJ ET
+BT /F2 10 Tf 40 460 Td (U+200A HAIR SPACE) Tj ET
+BT /F1 24 Tf 240 460 Td [(Hello\204) 278 (World)] TJ ET
+BT /F2 10 Tf 40 420 Td (U+202F NARROW NO-BREAK SPACE) Tj ET
+BT /F1 24 Tf 240 420 Td [(Hello\205) 278 (World)] TJ ET
+BT /F2 10 Tf 40 380 Td (U+205F MEDIUM MATH SPACE) Tj ET
+BT /F1 24 Tf 240 380 Td [(Hello\206) 278 (World)] TJ ET
+BT /F2 10 Tf 40 340 Td (U+3000 IDEOGRAPHIC SPACE) Tj ET
+BT /F1 24 Tf 240 340 Td [(Hello\207) 278 (World)] TJ ET
+BT /F2 10 Tf 40 300 Td (U+200B ZERO WIDTH SPACE) Tj ET
+BT /F1 24 Tf 240 300 Td [(Hello\210) 278 (World)] TJ ET
+endstream
+endobj
+6 0 obj
+<< /Length 1618 >>
+stream
+/CIDInit /ProcSet findresource begin
+12 dict begin
+begincmap
+/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
+/CMapName /Adobe-Identity-UCS def
+/CMapType 2 def
+1 begincodespacerange
+<00> <FF>
+endcodespacerange
+100 beginbfchar
+<09> <0009>
+<20> <0020>
+<21> <0021>
+<22> <0022>
+<23> <0023>
+<24> <0024>
+<25> <0025>
+<26> <0026>
+<27> <0027>
+<28> <0028>
+<29> <0029>
+<2A> <002A>
+<2B> <002B>
+<2C> <002C>
+<2D> <002D>
+<2E> <002E>
+<2F> <002F>
+<30> <0030>
+<31> <0031>
+<32> <0032>
+<33> <0033>
+<34> <0034>
+<35> <0035>
+<36> <0036>
+<37> <0037>
+<38> <0038>
+<39> <0039>
+<3A> <003A>
+<3B> <003B>
+<3C> <003C>
+<3D> <003D>
+<3E> <003E>
+<3F> <003F>
+<40> <0040>
+<41> <0041>
+<42> <0042>
+<43> <0043>
+<44> <0044>
+<45> <0045>
+<46> <0046>
+<47> <0047>
+<48> <0048>
+<49> <0049>
+<4A> <004A>
+<4B> <004B>
+<4C> <004C>
+<4D> <004D>
+<4E> <004E>
+<4F> <004F>
+<50> <0050>
+<51> <0051>
+<52> <0052>
+<53> <0053>
+<54> <0054>
+<55> <0055>
+<56> <0056>
+<57> <0057>
+<58> <0058>
+<59> <0059>
+<5A> <005A>
+<5B> <005B>
+<5C> <005C>
+<5D> <005D>
+<5E> <005E>
+<5F> <005F>
+<60> <0060>
+<61> <0061>
+<62> <0062>
+<63> <0063>
+<64> <0064>
+<65> <0065>
+<66> <0066>
+<67> <0067>
+<68> <0068>
+<69> <0069>
+<6A> <006A>
+<6B> <006B>
+<6C> <006C>
+<6D> <006D>
+<6E> <006E>
+<6F> <006F>
+<70> <0070>
+<71> <0071>
+<72> <0072>
+<73> <0073>
+<74> <0074>
+<75> <0075>
+<76> <0076>
+<77> <0077>
+<78> <0078>
+<79> <0079>
+<7A> <007A>
+<7B> <007B>
+<7C> <007C>
+<7D> <007D>
+<7E> <007E>
+<80> <2002>
+<81> <2003>
+<82> <2007>
+<83> <2009>
+endbfchar
+6 beginbfchar
+<84> <200A>
+<85> <202F>
+<86> <205F>
+<87> <3000>
+<88> <200B>
+<A0> <00A0>
+endbfchar
+endcmap
+CMapName currentdict /CMap defineresource pop
+end
+end
+endstream
+endobj
+7 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 450 792] /Resources << /Font << /F1 4 0 R /F2 7 0 R >> >> /Contents 9 0 R >>
+endobj
+9 0 obj
+<< /Length 1612 >>
+stream
+BT /F2 10 Tf 40 770 Td (4 leading, 3 inner, 2 trailing whitespace chars) Tj ET
+BT /F2 9 Tf 40 744 Td (U+0020 SPACE) Tj ET
+BT /F1 24 Tf 40 720 Td (\040\040\040\040Hello\040\040\040World\040\040) Tj ET
+BT /F2 9 Tf 40 692 Td (U+00A0 NO-BREAK SPACE) Tj ET
+BT /F1 24 Tf 40 668 Td (\240\240\240\240Hello\240\240\240World\240\240) Tj ET
+BT /F2 9 Tf 40 640 Td (U+0009 TAB) Tj ET
+BT /F1 24 Tf 40 616 Td (\011\011\011\011Hello\011\011\011World\011\011) Tj ET
+BT /F2 9 Tf 40 588 Td (U+2002 EN SPACE) Tj ET
+BT /F1 24 Tf 40 564 Td (\200\200\200\200Hello\200\200\200World\200\200) Tj ET
+BT /F2 9 Tf 40 536 Td (U+2003 EM SPACE) Tj ET
+BT /F1 24 Tf 40 512 Td (\201\201\201\201Hello\201\201\201World\201\201) Tj ET
+BT /F2 9 Tf 40 484 Td (U+2007 FIGURE SPACE) Tj ET
+BT /F1 24 Tf 40 460 Td (\202\202\202\202Hello\202\202\202World\202\202) Tj ET
+BT /F2 9 Tf 40 432 Td (U+2009 THIN SPACE) Tj ET
+BT /F1 24 Tf 40 408 Td (\203\203\203\203Hello\203\203\203World\203\203) Tj ET
+BT /F2 9 Tf 40 380 Td (U+200A HAIR SPACE) Tj ET
+BT /F1 24 Tf 40 356 Td (\204\204\204\204Hello\204\204\204World\204\204) Tj ET
+BT /F2 9 Tf 40 328 Td (U+202F NARROW NO-BREAK SPACE) Tj ET
+BT /F1 24 Tf 40 304 Td (\205\205\205\205Hello\205\205\205World\205\205) Tj ET
+BT /F2 9 Tf 40 276 Td (U+205F MEDIUM MATH SPACE) Tj ET
+BT /F1 24 Tf 40 252 Td (\206\206\206\206Hello\206\206\206World\206\206) Tj ET
+BT /F2 9 Tf 40 224 Td (U+3000 IDEOGRAPHIC SPACE) Tj ET
+BT /F1 24 Tf 40 200 Td (\207\207\207\207Hello\207\207\207World\207\207) Tj ET
+BT /F2 9 Tf 40 172 Td (U+200B ZERO WIDTH SPACE) Tj ET
+BT /F1 24 Tf 40 148 Td (\210\210\210\210Hello\210\210\210World\210\210) Tj ET
+endstream
+endobj
+10 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 450 792] /Resources << /Font << /F1 4 0 R /F2 7 0 R >> >> /Contents 11 0 R >>
+endobj
+11 0 obj
+<< /Length 1345 >>
+stream
+BT /F2 10 Tf 40 770 Td (TJ moves World back by 500 units) Tj ET
+BT /F2 10 Tf 40 740 Td (U+0020 SPACE) Tj ET
+BT /F1 24 Tf 240 740 Td [(Hello\040) 500 (World)] TJ ET
+BT /F2 10 Tf 40 700 Td (U+00A0 NO-BREAK SPACE) Tj ET
+BT /F1 24 Tf 240 700 Td [(Hello\240) 500 (World)] TJ ET
+BT /F2 10 Tf 40 660 Td (U+0009 TAB) Tj ET
+BT /F1 24 Tf 240 660 Td [(Hello\011) 500 (World)] TJ ET
+BT /F2 10 Tf 40 620 Td (U+2002 EN SPACE) Tj ET
+BT /F1 24 Tf 240 620 Td [(Hello\200) 500 (World)] TJ ET
+BT /F2 10 Tf 40 580 Td (U+2003 EM SPACE) Tj ET
+BT /F1 24 Tf 240 580 Td [(Hello\201) 500 (World)] TJ ET
+BT /F2 10 Tf 40 540 Td (U+2007 FIGURE SPACE) Tj ET
+BT /F1 24 Tf 240 540 Td [(Hello\202) 500 (World)] TJ ET
+BT /F2 10 Tf 40 500 Td (U+2009 THIN SPACE) Tj ET
+BT /F1 24 Tf 240 500 Td [(Hello\203) 500 (World)] TJ ET
+BT /F2 10 Tf 40 460 Td (U+200A HAIR SPACE) Tj ET
+BT /F1 24 Tf 240 460 Td [(Hello\204) 500 (World)] TJ ET
+BT /F2 10 Tf 40 420 Td (U+202F NARROW NO-BREAK SPACE) Tj ET
+BT /F1 24 Tf 240 420 Td [(Hello\205) 500 (World)] TJ ET
+BT /F2 10 Tf 40 380 Td (U+205F MEDIUM MATH SPACE) Tj ET
+BT /F1 24 Tf 240 380 Td [(Hello\206) 500 (World)] TJ ET
+BT /F2 10 Tf 40 340 Td (U+3000 IDEOGRAPHIC SPACE) Tj ET
+BT /F1 24 Tf 240 340 Td [(Hello\207) 500 (World)] TJ ET
+BT /F2 10 Tf 40 300 Td (U+200B ZERO WIDTH SPACE) Tj ET
+BT /F1 24 Tf 240 300 Td [(Hello\210) 500 (World)] TJ ET
+endstream
+endobj
+xref
+0 12
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000134 00000 n 
+0000000270 00000 n 
+0000000522 00000 n 
+0000001854 00000 n 
+0000003523 00000 n 
+0000003620 00000 n 
+0000003756 00000 n 
+0000005419 00000 n 
+0000005557 00000 n 
+trailer
+<< /Size 12 /Root 1 0 R >>
+startxref
+6954
+%%EOF
