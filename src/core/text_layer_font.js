@@ -400,21 +400,48 @@ function addKerningSample(samples, key, advance) {
   }
 }
 
+function isKerningCandidate(value, count, minCount) {
+  const magnitude = Math.abs(value);
+  return (
+    // Values below half a step belong to the zero bin.
+    magnitude >= GAP_STEP / 2 &&
+    magnitude <= 1000 &&
+    (count >= 2 || (value < 0 && value >= -MAX_SINGLE_KERNING)) &&
+    count >= minCount
+  );
+}
+
+function getKerningCandidate(counts) {
+  const minCount = MIN_KERNING_SHARE * Math.sumPrecise(counts.values());
+  const mode = getMostFrequent(counts);
+  const modeCount = counts.get(mode);
+  // Averaging would shift the value of a pair kerned consistently enough.
+  if (isKerningCandidate(mode, modeCount, minCount)) {
+    return { value: mode, count: modeCount };
+  }
+
+  // Noise in the glyph positions can split one kerning value between two
+  // neighboring bins, so count each bin with the next one.
+  let value = NaN,
+    count = 0;
+  for (const [bin, binCount] of counts) {
+    const nextBin = bin + GAP_STEP;
+    const nextCount = counts.get(nextBin) ?? 0;
+    const total = binCount + nextCount;
+    if (total > count) {
+      value = (bin * binCount + nextBin * nextCount) / total;
+      count = total;
+    }
+  }
+  return isKerningCandidate(value, count, minCount) ? { value, count } : null;
+}
+
 function selectKerningPairs(samples) {
   const candidates = [];
   for (const [key, counts] of samples) {
-    if (!counts) {
-      continue;
-    }
-    const value = getMostFrequent(counts);
-    const count = counts.get(value);
-    if (
-      value &&
-      Math.abs(value) <= 1000 &&
-      (count >= 2 || (value < 0 && value >= -MAX_SINGLE_KERNING)) &&
-      count >= MIN_KERNING_SHARE * Math.sumPrecise(counts.values())
-    ) {
-      candidates.push({ key, value, count });
+    const candidate = counts && getKerningCandidate(counts);
+    if (candidate) {
+      candidates.push({ key, ...candidate });
     }
   }
   if (candidates.length > MAX_KERNING_PAIRS) {
