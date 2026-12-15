@@ -419,6 +419,7 @@ export {
   assemblePdf,
   BoundedXRefMock,
   buildGetDocumentParams,
+  buildPdfWithFont,
   buildSinglePagePdf,
   buildTextPdf,
   buildToUnicodeTextPdf,
