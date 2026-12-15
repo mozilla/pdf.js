@@ -3240,7 +3240,7 @@ describe("annotation", function () {
         [1, 0, 0, 1, 0, 0],
         false,
       ]);
-      expect(opList.argsArray[3][0][0].unicode).toEqual("4");
+      expect(opList.argsArray[3][0][0].unicode).toEqual("✔");
     });
 
     it("should synthesize a checked appearance for checkboxes without an /AP", async function () {
@@ -3345,7 +3345,7 @@ describe("annotation", function () {
       it("should use the /MK /CA mark for checkboxes without an /AP", async function () {
         mkDict.set("CA", "8");
         const annotation = await createButton(annotationGlobalsMock);
-        expect(getMarks(await getOpList(annotation))).toEqual(["8"]);
+        expect(getMarks(await getOpList(annotation))).toEqual(["✘"]);
       });
 
       it("should construct the appearances when NeedAppearances is set (bug 2084610)", async function () {
@@ -3364,7 +3364,7 @@ describe("annotation", function () {
           // /MK /BG supplies the background; /DA supplies the mark color.
           expect(opList.argsArray).toContain(["#ffff00"]);
           expect(opList.argsArray).toContain(["#ff0000"]);
-          expect(getMarks(opList)).toEqual(["H"]);
+          expect(getMarks(opList)).toEqual(["★"]);
 
           const uncheckedOpList = await getOpList(annotation, false);
           expect(uncheckedOpList.argsArray).not.toContain(["#4c331a"]);
@@ -3461,7 +3461,7 @@ describe("annotation", function () {
           annotationGlobals,
           savedXref
         );
-        expect(getMarks(await getOpList(savedAnnotation))).toEqual(["H"]);
+        expect(getMarks(await getOpList(savedAnnotation))).toEqual(["★"]);
       });
     });
 
