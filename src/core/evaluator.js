@@ -42,6 +42,7 @@ import {
 } from "./fonts_utils.js";
 import { decodeBrotli, WasmLoader } from "./wasm_loader.js";
 import { ErrorFont, Font } from "./fonts.js";
+import { FORMAT_ONLY_ACTUAL_TEXT, TextRuns } from "./text_extraction.js";
 import {
   FunctionBasedShading,
   getTilingPatternIR,
@@ -99,7 +100,6 @@ import { MurmurHash3_64 } from "../shared/murmurhash3.js";
 import { PDFImage } from "./image.js";
 import { Stream } from "./stream.js";
 import { stringToPDFString } from "./string_utils.js";
-import { TextRuns } from "./text_extraction.js";
 
 const DefaultPartialEvaluatorOptions = Object.freeze({
   disableFontFace: false,
@@ -2423,14 +2423,13 @@ class PartialEvaluator {
     let textMarkedContentLevel = null;
     // The level of the outermost ReversedChars sequence, if any.
     let reversedCharsLevel = 0;
+    let actualText = null;
+    // The level of the outermost format-only ActualText, if any: zero when it
+    // replaces the whole form.
+    let formatOnlyLevel = null;
     // Forms inside an ActualText sequence keep their own text, unless the form
     // itself is a structure content item.
-    let actualText = textExtraction.createActualText(
-      itemActualText?.text,
-      0,
-      enableNormalization,
-      itemActualText
-    );
+    beginActualText(itemActualText?.text, 0, itemActualText);
 
     const textContent = {
       items: [],
@@ -2616,7 +2615,9 @@ class PartialEvaluator {
           (i + 1 === ii ? extraSpacing : 0);
         if (isWhitespace && !keepGlyphWhitespace) {
           textLayerFonts?.addGlyph(font, " ", extent);
-          textRuns.addSpace();
+          if (formatOnlyLevel === null) {
+            textRuns.addSpace();
+          }
         } else if (actualText ? replacement : !isInvisibleFormatMark) {
           let unicode =
             drawnRuns &&
@@ -2686,15 +2687,34 @@ class PartialEvaluator {
       }
     }
 
+    function beginActualText(replacement, level, entry) {
+      const result = textExtraction.createActualText(
+        replacement,
+        level,
+        enableNormalization,
+        entry
+      );
+      if (result === FORMAT_ONLY_ACTUAL_TEXT) {
+        // Whitespace replaced by a format mark is not a word separator.
+        formatOnlyLevel ??= level;
+      } else {
+        actualText = result;
+      }
+    }
+
     function closeMarkedContent(level = 0) {
       while (markedContentStack.length > level) {
-        if (actualText?.level === markedContentStack.length) {
+        const depth = markedContentStack.length;
+        if (actualText?.level === depth) {
           actualText.emit(textRuns);
           actualText = null;
         }
-        if (reversedCharsLevel === markedContentStack.length) {
+        if (reversedCharsLevel === depth) {
           reversedCharsLevel = 0;
           textRuns.rtlOverride = false;
+        }
+        if (formatOnlyLevel === depth) {
+          formatOnlyLevel = null;
         }
         const marker = markedContentStack.pop();
         if (marker) {
@@ -3063,10 +3083,9 @@ class PartialEvaluator {
             const level = markedContentStack.length + 1;
             if (!actualText) {
               const entry = structActualTexts?.get(mcid);
-              actualText = textExtraction.createActualText(
+              beginActualText(
                 entry?.text ?? props?.get("ActualText"),
                 level,
-                enableNormalization,
                 entry
               );
             }

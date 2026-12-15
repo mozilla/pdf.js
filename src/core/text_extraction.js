@@ -56,7 +56,7 @@ const SIMPLE_RTL_TEXT =
 // The Arabic letters joined by the browser, unlike the presentation forms.
 const CURSIVE_REGEXP =
   /[[\p{sc=Arabic}&&\p{L}]--[\ufb50-\ufdff\ufe70-\ufefc]]/v;
-const MIN_SPACE_GAP = 30;
+const FORMAT_ONLY_ACTUAL_TEXT = Symbol("format-only ActualText");
 // Firefox rounds spacing below this size to zero at 100% zoom.
 const MIN_CSS_SPACING = 1 / 160;
 const MAX_GLYPH_OVERLAP = 200;
@@ -140,16 +140,28 @@ function getSpaceThreshold(spaceWidth, leftAdvance, rightAdvance) {
   );
 }
 
-// A TJ can cancel a negative Tc, so the glyphs still touch.
-function isVisibleSpace(gap, charSpacing) {
-  return charSpacing >= 0 || gap > MIN_SPACE_THRESHOLD;
-}
-
-function isSpaceGap(gap, spacing, explicit, spaceWidth, left, right) {
+function isSpaceGap(
+  gap,
+  charSpacing,
+  explicit,
+  spaceWidth,
+  leftAdvance,
+  rightAdvance,
+  tracking = 0
+) {
+  // A whitespace glyph separates words even when the next glyph is moved
+  // back over it (ISO 32000-2, 14.8.2.6.2).
+  if (explicit) {
+    return true;
+  }
+  // Tracking can occupy part of a word gap already encoded by the author.
+  const threshold =
+    (tracking > 0 ? 0.8 : 1) *
+    getSpaceThreshold(spaceWidth, leftAdvance, rightAdvance);
+  // A TJ can cancel a negative Tc, so the glyphs still touch.
   return (
-    (explicit && gap > MIN_SPACE_GAP) ||
-    (gap - spacing > getSpaceThreshold(spaceWidth, left, right) &&
-      isVisibleSpace(gap, spacing))
+    gap - charSpacing - tracking > threshold &&
+    (charSpacing >= 0 || gap > MIN_SPACE_THRESHOLD)
   );
 }
 
@@ -937,8 +949,10 @@ class TextRuns {
         }
         // A gap to a mirrored glyph isn't measured from its edge. Far on the
         // left, RTL text can be a word drawn before the one on its left.
+        // A whitespace glyph still separates the words when the next one
+        // overlaps the previous glyph but starts after its origin.
         if (
-          !backwards &&
+          (!backwards || (this.#space && !rtl && !movesBack)) &&
           !farRTL &&
           a * pa + b * pb > 0 &&
           isSpaceGap(
@@ -1400,21 +1414,19 @@ function inferSpaces({ glyphs, spaceWidth }, fonts, font, unmirrored) {
       // A line-positioning operator starts a new tracking measurement. There
       // is no inferred tracking across the boundary between measurements.
       const pairTracking = i === start ? 0 : tracking;
-      const adjustedGap = gap - left.charSpacing - pairTracking;
-      const threshold = getSpaceThreshold(
+      right.space = isSpaceGap(
+        gap,
+        left.charSpacing,
+        right.space,
         spaceWidth,
         left.advance,
-        right.advance
+        right.advance,
+        pairTracking
       );
-      // Tracking also increases word spacing, but can occupy part of a word
-      // gap already encoded by the author.
-      right.space = right.space
-        ? gap > MIN_SPACE_GAP
-        : adjustedGap > (pairTracking > 0 ? 0.8 : 1) * threshold &&
-          isVisibleSpace(gap, left.charSpacing);
       if (!fonts) {
         continue;
       }
+      const adjustedGap = gap - left.charSpacing - pairTracking;
       if (right.space) {
         if (adjustedGap > 0) {
           fonts.addSpaceGap(font, adjustedGap);
@@ -2950,7 +2962,7 @@ class TextExtraction {
     // Preserve the drawn text for format-only replacements, e.g. a
     // discretionary hyphen needed by Find.
     if (/^\p{Cf}+$/u.test(text)) {
-      return null;
+      return FORMAT_ONLY_ACTUAL_TEXT;
     }
     return new ActualText(
       enableNormalization ? normalizeUnicode(text) : text,
@@ -3090,4 +3102,4 @@ class TextExtraction {
   }
 }
 
-export { TextExtraction, TextRuns };
+export { FORMAT_ONLY_ACTUAL_TEXT, TextExtraction, TextRuns };
