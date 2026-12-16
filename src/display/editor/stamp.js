@@ -744,6 +744,7 @@ class StampEditor extends AnnotationEditor {
           richText,
           contentsObj,
           creationDate,
+          titleObj,
           modificationDate,
         },
         container,
@@ -793,6 +794,7 @@ class StampEditor extends AnnotationEditor {
         richText,
         comment: contentsObj?.str || null,
         creationDate,
+        titleObj,
         modificationDate,
       };
     }

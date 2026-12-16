@@ -1245,4 +1245,57 @@ describe("Comment", () => {
       );
     });
   });
+
+  describe("Comment data must contain the author (issue 22211)", () => {
+    let pages;
+
+    beforeEach(async () => {
+      pages = await loadAndWait(
+        "annotation-highlight.pdf",
+        ".annotationEditorLayer",
+        "page-fit",
+        null,
+        { enableComment: true }
+      );
+    });
+
+    afterEach(async () => {
+      await closePages(pages);
+    });
+
+    it("must check that the author of an existing annotation is in the comment data", async () => {
+      await Promise.all(
+        pages.map(async ([browserName, page]) => {
+          const expected = { str: "Tim van der Meij", dir: "ltr" };
+
+          // In reading mode, the data come from the popup.
+          const popupTitleObj = await page.evaluate(() => {
+            const { annotationLayer } =
+              window.PDFViewerApplication.pdfViewer.getPageView(
+                0
+              ).annotationLayer;
+            const [element] = annotationLayer.getEditableAnnotations();
+            return element.popup.getData().titleObj;
+          });
+          expect(popupTitleObj)
+            .withContext(`In ${browserName}`)
+            .toEqual(expected);
+
+          // In editing mode, the data come from the editor.
+          await switchToHighlight(page);
+          await page.waitForSelector(getEditorSelector(0));
+          const editorTitleObj = await page.evaluate(() => {
+            const [editor] =
+              window.PDFViewerApplication.pdfViewer._layerProperties.annotationEditorUIManager.getEditors(
+                0
+              );
+            return editor.getData().titleObj;
+          });
+          expect(editorTitleObj)
+            .withContext(`In ${browserName}`)
+            .toEqual(expected);
+        })
+      );
+    });
+  });
 });

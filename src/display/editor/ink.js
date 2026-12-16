@@ -160,6 +160,7 @@ class InkEditor extends DrawingEditor {
           richText,
           contentsObj,
           creationDate,
+          titleObj,
           modificationDate,
         },
         parent: {
@@ -183,6 +184,7 @@ class InkEditor extends DrawingEditor {
         richText,
         comment: contentsObj?.str || null,
         creationDate,
+        titleObj,
         modificationDate,
       };
     }

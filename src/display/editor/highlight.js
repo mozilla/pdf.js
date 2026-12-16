@@ -533,6 +533,7 @@ class HighlightEditor extends DrawingEditor {
           richText,
           contentsObj,
           creationDate,
+          titleObj,
           modificationDate,
         },
         parent: {
@@ -554,6 +555,7 @@ class HighlightEditor extends DrawingEditor {
         richText,
         comment: contentsObj?.str || null,
         creationDate,
+        titleObj,
         modificationDate,
       };
     } else if (data instanceof InkAnnotationElement) {
@@ -569,6 +571,7 @@ class HighlightEditor extends DrawingEditor {
           richText,
           contentsObj,
           creationDate,
+          titleObj,
           modificationDate,
         },
         parent: {
@@ -590,6 +593,7 @@ class HighlightEditor extends DrawingEditor {
         richText,
         comment: contentsObj?.str || null,
         creationDate,
+        titleObj,
         modificationDate,
       };
     }

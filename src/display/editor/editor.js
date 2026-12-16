@@ -183,6 +183,7 @@ class AnnotationEditor {
     this.annotationElementId = parameters.annotationElementId || null;
     this.creationDate = parameters.creationDate || new Date();
     this.modificationDate = parameters.modificationDate || null;
+    this.titleObj = parameters.titleObj || null;
     this.canAddComment = true;
 
     const {
@@ -1868,6 +1869,7 @@ class AnnotationEditor {
       pageIndex,
       creationDate,
       modificationDate,
+      titleObj,
     } = this;
     return {
       id,
@@ -1875,6 +1877,7 @@ class AnnotationEditor {
       rect: this.getPDFRect(),
       richText,
       contentsObj: { str },
+      titleObj,
       creationDate,
       modificationDate: date || modificationDate,
       popupRef: !deleted,
@@ -2057,6 +2060,7 @@ class AnnotationEditor {
       annotationElementId: data.annotationElementId,
       creationDate: data.creationDate,
       modificationDate: data.modificationDate,
+      titleObj: data.titleObj,
     });
     editor.rotation = data.rotation;
     editor.#accessibilityData = data.accessibilityData;

@@ -2871,6 +2871,7 @@ class PopupElement {
       this.#firstElement.commentData;
     return {
       contentsObj: { str: this.comment },
+      titleObj: this.#titleObj,
       richText,
       color,
       opacity,

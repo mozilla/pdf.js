@@ -790,6 +790,7 @@ class FreeTextEditor extends AnnotationEditor {
           richText,
           contentsObj,
           creationDate,
+          titleObj,
           modificationDate,
         },
         textContent,
@@ -820,6 +821,7 @@ class FreeTextEditor extends AnnotationEditor {
         comment: contentsObj?.str || null,
         richText,
         creationDate,
+        titleObj,
         modificationDate,
       };
     }
