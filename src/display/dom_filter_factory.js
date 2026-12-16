@@ -263,25 +263,20 @@ class DOMFilterFactory extends BaseFilterFactory {
    * @param {object} [pageColors]
    * @param {string} [pageColors.background]
    * @param {string} [pageColors.foreground]
-   * @returns {Record<string, string> | null}
+   * @returns {string}
    */
-  createSelectionStyle(pageColors = null) {
-    const filter = pageColors
-      ? this.addSelectionHCMFilter(pageColors.foreground, pageColors.background)
-      : this.addSelectionFilter();
-
-    // Safari does not supported SVG filters in `backdrop-filter`:
-    // <https://bugs.webkit.org/show_bug.cgi?id=245510>.
+  getSelectionFilter(pageColors = null) {
     // Chrome *and* Safari do not use the user’s preferred text selection color.
     // So this is Firefox-specific for now.
-    if (filter === "none" || !FeatureTest.platform.isFirefox) {
-      return null;
+    if (
+      !FeatureTest.platform.isFirefox ||
+      !FeatureTest.isCanvasFilterSupported
+    ) {
+      return "none";
     }
-
-    return {
-      "backdrop-filter": filter,
-      "background-color": "transparent",
-    };
+    return pageColors
+      ? this.addSelectionHCMFilter(pageColors.foreground, pageColors.background)
+      : this.addSelectionFilter();
   }
 
   addAlphaFilter(map) {

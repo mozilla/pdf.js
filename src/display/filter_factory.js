@@ -71,10 +71,10 @@ class BaseFilterFactory {
    * @param {object} [pageColors]
    * @param {string} [pageColors.background]
    * @param {string} [pageColors.foreground]
-   * @returns {Record<string, string> | null}
+   * @returns {string}
    */
-  createSelectionStyle(pageColors = null) {
-    return null;
+  getSelectionFilter(pageColors = null) {
+    return "none";
   }
 
   destroy(keepHCM = false) {}

@@ -551,6 +551,7 @@ class PDFPageView extends BasePDFPageView {
   _resetCanvas() {
     super._resetCanvas();
     this.#originalViewport = null;
+    this.drawLayer?.refreshSelection();
   }
 
   reset({
@@ -1109,6 +1110,7 @@ class PDFPageView extends BasePDFPageView {
         // for documents that contain interactive form elements.
         this.#useThumbnailCanvas.regularAnnotations =
           !renderTask.separateAnnots;
+        this.drawLayer?.refreshSelection(this.canvas);
 
         this.dispatchPageRendered(
           /* cssTransform */ false,

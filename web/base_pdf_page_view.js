@@ -13,8 +13,8 @@
  * limitations under the License.
  */
 
-import { FeatureTest, RenderingCancelledException, shadow } from "pdfjs-lib";
 import { RenderableView, RenderingStates } from "./renderable_view.js";
+import { RenderingCancelledException, shadow } from "pdfjs-lib";
 
 class BasePDFPageView extends RenderableView {
   #loadingId = null;
@@ -60,9 +60,7 @@ class BasePDFPageView extends RenderableView {
     this.renderingQueue = options.renderingQueue;
     this.enableOptimizedPartialRendering =
       options.enableOptimizedPartialRendering ?? false;
-    this.enableSelectionRendering =
-      options.enableSelectionRendering !== false &&
-      FeatureTest.isBackdropFilterSupported;
+    this.enableSelectionRendering = options.enableSelectionRendering !== false;
     this.imagesRightClickMinSize = options.imagesRightClickMinSize ?? -1;
   }
 

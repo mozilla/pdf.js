@@ -35,6 +35,7 @@ import {
   loadAndWait,
   scrollIntoView,
   waitForEvent,
+  waitForNoElement,
 } from "./test_utils.mjs";
 import { MathClamp } from "../../src/shared/math_clamp.js";
 
@@ -140,6 +141,9 @@ describe("Text layer", () => {
   });
 
   describe("Text selection", () => {
+    const firstPageSelector = '.page[data-page-number="1"]';
+    const selectionSelector = ".canvasWrapper .selection svg path[d]";
+
     // page.mouse.move(x, y, { steps: ... }) doesn't work in Firefox, because
     // puppeteer will send fractional intermediate positions and Firefox doesn't
     // support them. Use this function to round each intermediate position to an
@@ -244,17 +248,28 @@ describe("Text layer", () => {
      * @returns {Promise<boolean>}
      */
     async function hasDrawnSelection(page) {
-      return page.evaluate(() => {
-        // If there is no selection, the `div.selection` is removed.
-        for (const path of document.querySelectorAll(
-          ".canvasWrapper .selection svg path"
-        )) {
-          if (path.getAttribute("d")?.trim()) {
-            return true;
-          }
-        }
-        return false;
-      });
+      return page.$$eval(selectionSelector, paths =>
+        paths.some(path => path.getAttribute("d").trim())
+      );
+    }
+
+    async function selectSomeText(page) {
+      const [start, end] = await Promise.all([
+        getSpanRectFromText(
+          page,
+          1,
+          "(frequently executed) bytecode sequences, records"
+        ).then(middlePosition),
+        getSpanRectFromText(
+          page,
+          1,
+          "them, and compiles them to fast native code. We call such a se-"
+        ).then(belowEndPosition),
+      ]);
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await moveInSteps(page, start, end, 20);
+      await page.mouse.up();
     }
 
     /**
@@ -1100,7 +1115,7 @@ describe("Text layer", () => {
         beforeEach(async () => {
           pages = await loadAndWait(
             "tracemonkey.pdf",
-            `.page[data-page-number = "1"] .endOfContent`,
+            `${firstPageSelector} .endOfContent`,
             undefined,
             undefined,
             (_page, browserName) => ({
@@ -1117,23 +1132,7 @@ describe("Text layer", () => {
         it("does not render a selection overlay in the draw layer", async () => {
           await Promise.all(
             pages.map(async ([browserName, page]) => {
-              const [positionStart, positionEnd] = await Promise.all([
-                getSpanRectFromText(
-                  page,
-                  1,
-                  "(frequently executed) bytecode sequences, records"
-                ).then(middlePosition),
-                getSpanRectFromText(
-                  page,
-                  1,
-                  "them, and compiles them to fast native code. We call such a se-"
-                ).then(belowEndPosition),
-              ]);
-
-              await page.mouse.move(positionStart.x, positionStart.y);
-              await page.mouse.down();
-              await moveInSteps(page, positionStart, positionEnd, 20);
-              await page.mouse.up();
+              await selectSomeText(page);
 
               // Text should still be selectable.
               const selectedText = await getSelectionText(page);
@@ -1152,27 +1151,21 @@ describe("Text layer", () => {
         });
       });
 
-      describe("when `backdrop-filter` is unsupported", () => {
+      describe("when canvas filters are unsupported", () => {
         let pages;
 
         beforeEach(async () => {
           pages = await loadAndWait(
             "tracemonkey.pdf",
-            `.page[data-page-number = "1"] .endOfContent`,
+            `${firstPageSelector} .endOfContent`,
             undefined,
             {
               prePageSetup: page =>
                 page.evaluateOnNewDocument(() => {
-                  const { supports } = CSS;
-                  CSS.supports = (property, value) =>
-                    property === "backdrop-filter"
-                      ? false
-                      : supports.call(CSS, property, value);
+                  delete CanvasRenderingContext2D.prototype.filter;
+                  delete OffscreenCanvasRenderingContext2D.prototype.filter;
                 }),
-            },
-            (_page, browserName) => ({
-              imagesRightClickMinSize: browserName === "firefox" ? 16 : -1,
-            })
+            }
           );
         });
 
@@ -1180,46 +1173,31 @@ describe("Text layer", () => {
           await closePages(pages);
         });
 
-        it("does not render a selection overlay in the draw layer", async () => {
+        it("renders a translucent selection overlay", async () => {
           await Promise.all(
             pages.map(async ([browserName, page]) => {
-              const [positionStart, positionEnd] = await Promise.all([
-                getSpanRectFromText(
-                  page,
-                  1,
-                  "(frequently executed) bytecode sequences, records"
-                ).then(middlePosition),
-                getSpanRectFromText(
-                  page,
-                  1,
-                  "them, and compiles them to fast native code. We call such a se-"
-                ).then(belowEndPosition),
-              ]);
+              await selectSomeText(page);
+              await page.waitForSelector(selectionSelector);
 
-              await page.mouse.move(positionStart.x, positionStart.y);
-              await page.mouse.down();
-              await moveInSteps(page, positionStart, positionEnd, 20);
-              await page.mouse.up();
-
-              // Text should still be selectable.
-              const selectedText = await getSelectionText(page);
-              expect(selectedText.length)
-                .withContext(`In ${browserName}, text is still selectable`)
-                .toBeGreaterThan(0);
-
-              // But no selection overlay should appear in the draw layer.
-              expect(await hasDrawnSelection(page))
-                .withContext(
-                  `In ${browserName}, no selection drawn without backdrop-filter`
-                )
-                .toBeFalse();
+              const { copies, backgroundColor } = await page.$eval(
+                `${firstPageSelector} .canvasWrapper > .selection`,
+                div => ({
+                  copies: div.querySelectorAll("canvas").length,
+                  backgroundColor: getComputedStyle(div).backgroundColor,
+                })
+              );
+              expect(copies)
+                .withContext(`In ${browserName}, no filtered copies`)
+                .toEqual(0);
+              expect(backgroundColor)
+                .withContext(`In ${browserName}, translucent background`)
+                .not.toEqual("rgba(0, 0, 0, 0)");
             })
           );
         });
       });
 
       describe("when the page has been destroyed and rendered again", () => {
-        const selectionSelector = ".canvasWrapper .selection svg path[d]";
         const timeout = 5000;
 
         let pages;
@@ -1227,7 +1205,7 @@ describe("Text layer", () => {
         beforeEach(async () => {
           pages = await loadAndWait(
             "tracemonkey.pdf",
-            `.page[data-page-number = "1"] .endOfContent`,
+            `${firstPageSelector} .endOfContent`,
             undefined,
             undefined,
             { annotationEditorMode: -1 }
@@ -1237,26 +1215,6 @@ describe("Text layer", () => {
         afterEach(async () => {
           await closePages(pages);
         });
-
-        async function selectSomeText(page) {
-          const [positionStart, positionEnd] = await Promise.all([
-            getSpanRectFromText(
-              page,
-              1,
-              "(frequently executed) bytecode sequences, records"
-            ).then(middlePosition),
-            getSpanRectFromText(
-              page,
-              1,
-              "them, and compiles them to fast native code. We call such a se-"
-            ).then(belowEndPosition),
-          ]);
-
-          await page.mouse.move(positionStart.x, positionStart.y);
-          await page.mouse.down();
-          await moveInSteps(page, positionStart, positionEnd, 20);
-          await page.mouse.up();
-        }
 
         it("must draw the selection", async () => {
           await Promise.all(
@@ -1286,7 +1244,7 @@ describe("Text layer", () => {
                   { timeout: 0 }
                 );
                 isDestroyed = !(await page.$(
-                  `.page[data-page-number = "1"] .canvasWrapper`
+                  `${firstPageSelector} .canvasWrapper`
                 ));
               }
 
@@ -1296,7 +1254,7 @@ describe("Text layer", () => {
 
               await firstPageOnTop(page);
               await page.waitForSelector(
-                `.page[data-page-number = "1"] .canvasWrapper canvas`,
+                `${firstPageSelector} .canvasWrapper > canvas`,
                 { timeout: 0 }
               );
               await selectSomeText(page);
@@ -1304,6 +1262,204 @@ describe("Text layer", () => {
             })
           );
         });
+      });
+    });
+
+    describeFirefoxOnly("with a filtered selection overlay", () => {
+      const wrapper = `${firstPageSelector} .canvasWrapper`;
+      const sources = `${wrapper} > canvas`;
+      const copies = `${wrapper} > .selection > canvas`;
+
+      let pages, page;
+
+      beforeEach(async () => {
+        // Zoom beyond the canvas pixels limit, to get a detail canvas.
+        pages = await loadAndWait(
+          "tracemonkey.pdf",
+          `${firstPageSelector} .endOfContent`,
+          "300%",
+          {
+            earlySetup: () => {
+              window.devicePixelRatio = 1;
+            },
+          },
+          { maxCanvasPixels: 1e6 }
+        );
+        [, page] = pages.find(([browserName]) => browserName === "firefox");
+      });
+
+      afterEach(async () => {
+        await closePages(pages);
+      });
+
+      /**
+       * Select the text closest to the viewport center, in the detail canvas.
+       * @returns {Promise<Rect>}
+       *   The selection rectangle.
+       */
+      async function selectCenteredText() {
+        await page.waitForSelector(`${sources} + canvas`);
+        return page.$$eval(
+          `${firstPageSelector} .textLayer span:not(:has(> span))`,
+          spans => {
+            const distance = span => {
+              const { x, y, width, height } = span.getBoundingClientRect();
+              return Math.hypot(
+                x + width / 2 - window.innerWidth / 2,
+                y + height / 2 - window.innerHeight / 2
+              );
+            };
+            const [span] = spans.sort((a, b) => distance(a) - distance(b));
+            const selection = document.getSelection();
+            selection.selectAllChildren(span);
+            const { x, y, width, height } = selection
+              .getRangeAt(0)
+              .getBoundingClientRect();
+            return { x, y, width, height };
+          }
+        );
+      }
+
+      /**
+       * @param {string} selector
+       * @param {Rect} rect
+       *   Rectangle in the viewport.
+       * @returns {Promise<Array<Array<number>>>}
+       *   The RGBA pixels of each canvas under the rectangle.
+       */
+      function getPixels(selector, rect) {
+        return page.$$eval(
+          selector,
+          (canvases, { x, y, width, height }) =>
+            canvases.map(canvas => {
+              const box = canvas.getBoundingClientRect();
+              const scale = canvas.width / box.width;
+              const { data } = canvas
+                .getContext("2d")
+                .getImageData(
+                  Math.floor((x - box.x) * scale),
+                  Math.floor((y - box.y) * scale),
+                  Math.ceil(width * scale),
+                  Math.ceil(height * scale)
+                );
+              return Array.from(data);
+            }),
+          rect
+        );
+      }
+
+      function getHighlightColor() {
+        return page.evaluate(() => {
+          const canvas = document.createElement("canvas");
+          canvas.width = canvas.height = 1;
+          canvas.style.colorScheme = "only light";
+          document.body.append(canvas);
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "Canvas";
+          ctx.fillRect(0, 0, 1, 1);
+          ctx.fillStyle = "Highlight";
+          ctx.fillRect(0, 0, 1, 1);
+          canvas.remove();
+          return Array.from(ctx.getImageData(0, 0, 1, 1).data);
+        });
+      }
+
+      // Wait for the copies to mirror the page canvases.
+      function waitForCopies() {
+        return page.waitForFunction(
+          (sourceSelector, copySelector) => {
+            const layout = selector =>
+              Array.from(
+                document.querySelectorAll(selector),
+                ({ width, height, style }) =>
+                  `${width}x${height} ${style.cssText}`
+              ).join();
+            const copiesLayout = layout(copySelector);
+            return !!copiesLayout && copiesLayout === layout(sourceSelector);
+          },
+          {},
+          sources,
+          copies
+        );
+      }
+
+      it("updates the filtered copies as page canvases change", async () => {
+        const { x, y, width, height } = await selectCenteredText();
+        await waitForCopies();
+
+        // The white background of the detail canvas must become Highlight,
+        // away from the antialiased edges of the selection.
+        const inside = {
+          x: x + 2,
+          y: y + 2,
+          width: width - 4,
+          height: height - 4,
+        };
+        const [[, detail], [, detailCopy], highlight] = await Promise.all([
+          getPixels(sources, inside),
+          getPixels(copies, inside),
+          getHighlightColor(),
+        ]);
+        let backgroundPixels = 0,
+          colorDifference = 0;
+        for (let i = 0, ii = detail.length; i < ii; i += 4) {
+          if (detail[i] + detail[i + 1] + detail[i + 2] === 3 * 255) {
+            backgroundPixels++;
+            for (let j = 0; j < 4; j++) {
+              colorDifference = Math.max(
+                colorDifference,
+                Math.abs(detailCopy[i + j] - highlight[j])
+              );
+            }
+          }
+        }
+        expect(backgroundPixels).toBeGreaterThan(0);
+        expect(colorDifference).toBeLessThanOrEqual(1);
+
+        // The copies are released while the page is hidden.
+        await scrollIntoView(page, '.page[data-page-number="2"]');
+        await waitForNoElement(page, copies);
+        await firstPageOnTop(page);
+        await waitForCopies();
+      });
+
+      it("only copies the canvases of the visible pages", async () => {
+        const secondPageSelector = '.page[data-page-number="2"]';
+        await page.waitForSelector(`${secondPageSelector} .endOfContent`);
+        await page.evaluate(() =>
+          document.getSelection().selectAllChildren(document.body)
+        );
+        await page.waitForSelector(copies);
+        await page.waitForSelector(
+          `${secondPageSelector} ${selectionSelector}`
+        );
+
+        expect(
+          await page.$$(`${secondPageSelector} .selection > canvas`)
+        ).toEqual([]);
+      });
+
+      it("only filters the tiles under the selection", async () => {
+        const { x, y, width, height } = await selectCenteredText();
+        await waitForCopies();
+
+        const detailCopy = `${copies} + canvas`;
+        const getAlpha = async point =>
+          (
+            await getPixels(detailCopy, { ...point, width: 1, height: 1 })
+          )[0][3];
+        const center = { x: x + width / 2, y: y + height / 2 };
+        expect(await getAlpha(center)).toEqual(255);
+
+        // The corner of the detail canvas the farthest from the selection.
+        const box = await getRect(page, detailCopy);
+        const farthest = (value, start, size) =>
+          value < start + size / 2 ? start + size - 1 : start;
+        const corner = {
+          x: farthest(center.x, box.x, box.width),
+          y: farthest(center.y, box.y, box.height),
+        };
+        expect(await getAlpha(corner)).toEqual(0);
       });
     });
 

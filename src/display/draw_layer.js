@@ -16,6 +16,9 @@
 import { DOMSVGFactory } from "./svg_factory.js";
 import { shadow } from "../shared/util.js";
 
+// The selection copies are filtered by tiles, only under the selection.
+const SELECTION_TILE_SIZE = 256;
+
 /**
  * @typedef DrawLayerOptions
  *   Configuration for {@linkcode DrawLayer}.
@@ -68,14 +71,27 @@ import { shadow } from "../shared/util.js";
  */
 
 /**
- * @typedef TextLayerSelectionData
- *   Data related to the selection for a text layer.
- * @property {DrawLayer} drawLayer
- *   Draw layer associated with the text layer.
- * @property {SVGPathElement | null} [path]
- *   Node (SVG path element) used to draw the selection.
- * @property {HTMLDivElement | null} [selectionDiv]
- *   Node (div element) used to display the selection.
+ * @typedef SelectionCopy
+ *   Copy of a page canvas, filtered by tiles.
+ * @property {HTMLCanvasElement} canvas
+ * @property {SelectionRotatorResult | null} area
+ *   Canvas area relative to the page, `null` if it's transformed.
+ * @property {Uint8Array | null} drawn
+ *   Filter state of each tile in row-major order (1 if filtered, 0 otherwise),
+ *   `null` if the tiles haven't been filtered yet.
+ */
+
+/**
+ * @typedef SelectionOverlay
+ * @property {HTMLDivElement} div
+ * @property {SVGPathElement} path
+ * @property {Array<SelectionRotatorResult>} boxes
+ *   Selected rectangles relative to the page.
+ * @property {string} filter
+ * @property {Map<HTMLCanvasElement, SelectionCopy> | null} copies
+ *   Filtered copies keyed by their source canvas, in stacking order.
+ * @property {boolean} visible
+ *   Whether the page is visible, only then it has copies.
  */
 
 /**
@@ -202,6 +218,9 @@ class DrawLayer {
   /** @type {MutationObserver | null} */
   #textLayerObserver = null;
 
+  /** @type {SelectionOverlay | null} */
+  #selection = null;
+
   #toUpdate = new Map();
 
   static #id = 0;
@@ -211,17 +230,17 @@ class DrawLayer {
   /** @type {AbortController | null} */
   static #selectionChangeAC = null;
 
-  /** @type {Set<HTMLDivElement>} */
+  /** @type {Set<DrawLayer>} */
   static #selections = new Set();
+
+  /** @type {IntersectionObserver | null} */
+  static #selectionObserver = null;
 
   /** @type {boolean} */
   static #isSelecting = false;
 
-  /** @type {Set<Element>} */
-  static #textLayerSet = new Set();
-
-  /** @type {WeakMap<Element, TextLayerSelectionData>} */
-  static #textLayers = new WeakMap();
+  /** @type {Map<Element, DrawLayer>} */
+  static #textLayers = new Map();
 
   /**
    * @param {DrawLayerOptions} options
@@ -237,13 +256,8 @@ class DrawLayer {
     this.#filterFactory = filterFactory;
     this.#pageColors = pageColors;
     if (textLayer) {
-      const previousData = DrawLayer.#textLayers.get(textLayer);
-      if (previousData?.selectionDiv) {
-        previousData.selectionDiv.remove();
-        DrawLayer.#selections.delete(previousData.selectionDiv);
-      }
-      DrawLayer.#textLayers.set(textLayer, { drawLayer: this });
-      DrawLayer.#textLayerSet.add(textLayer);
+      DrawLayer.#textLayers.get(textLayer)?.#clearSelection();
+      DrawLayer.#textLayers.set(textLayer, this);
       this.#textLayer = textLayer;
       this.#textLayerObserver = new MutationObserver(records => {
         if (
@@ -305,44 +319,63 @@ class DrawLayer {
   }
 
   setParent(parent) {
-    if (!this.#parent) {
-      this.#parent = parent;
-      // A new text layer just became live (e.g. its page was scrolled into
-      // view). If a selection already exists, redraw overlays so that the
-      // selection extends into this newly-rendered text layer.
-      if (this.#textLayer?.isConnected && DrawLayer.#hasSelection()) {
-        DrawLayer.#selectionChange();
-      }
+    const previousParent = this.#parent;
+    if (previousParent === parent) {
       return;
     }
+    this.#parent = parent;
+    for (const root of this.#mapping.values()) {
+      parent.append(root);
+    }
 
-    if (this.#parent !== parent) {
-      if (this.#mapping.size > 0) {
-        for (const root of this.#mapping.values()) {
-          root.remove();
-          parent.append(root);
-        }
-      }
-      this.#parent = parent;
+    if (previousParent) {
+      this.refreshSelection();
+    } else if (this.#textLayer?.isConnected && DrawLayer.#hasSelection()) {
+      // Extend the current selection onto the newly rendered text layer.
+      DrawLayer.#selectionChange();
+    }
+  }
+
+  #clearSelection() {
+    if (!this.#selection) {
+      return;
+    }
+    const { div, copies } = this.#selection;
+    div.remove();
+    DrawLayer.#selectionObserver?.unobserve(div);
+    DrawLayer.#releaseCopies(copies);
+    this.#selection = null;
+    DrawLayer.#selections.delete(this);
+  }
+
+  /**
+   * @param {Map<HTMLCanvasElement, SelectionCopy> | null} copies
+   */
+  static #releaseCopies(copies) {
+    for (const { canvas } of copies?.values() ?? []) {
+      canvas.remove();
+      canvas.width = canvas.height = 0;
     }
   }
 
   /**
-   * Clean up the selection for a text layer.
-   * @param {Element} textLayer
-   *   Text layer.
-   * @returns {undefined}
-   *   Nothing.
+   * Make copies for the visible pages only, so that selecting a whole document
+   * doesn't copy every rendered page.
+   * @param {Array<IntersectionObserverEntry>} entries
+   *   Visibility changes.
    */
-  static #cleanupTextLayerSelection(textLayer) {
-    const textLayerData = this.#textLayers.get(textLayer);
-    if (!textLayerData?.selectionDiv) {
-      return;
+  static #onSelectionVisibility(entries) {
+    const visibility = new Map(
+      entries.map(({ target, isIntersecting }) => [target, isIntersecting])
+    );
+    for (const drawLayer of this.#selections) {
+      const selection = drawLayer.#selection;
+      const visible = visibility.get(selection.div) ?? selection.visible;
+      if (visible !== selection.visible) {
+        selection.visible = visible;
+        drawLayer.refreshSelection();
+      }
     }
-    textLayerData.selectionDiv.remove();
-    this.#selections.delete(textLayerData.selectionDiv);
-    textLayerData.selectionDiv = null;
-    textLayerData.path = null;
   }
 
   /**
@@ -359,7 +392,7 @@ class DrawLayer {
    *   Connected text layers sorted in document order.
    */
   static #getOrderedTextLayers() {
-    return this.#textLayerSet
+    return this.#textLayers
       .keys()
       .filter(textLayer => textLayer.isConnected)
       .toArray()
@@ -377,10 +410,9 @@ class DrawLayer {
   static #selectionChange() {
     const selection = document.getSelection();
     if (!selection || selection.isCollapsed) {
-      for (const root of this.#selections) {
-        root.remove();
+      for (const drawLayer of this.#selections) {
+        drawLayer.#clearSelection();
       }
-      this.#selections.clear();
       return;
     }
     /** @type {WeakMap<Node, SelectionRotator>} */
@@ -551,15 +583,15 @@ class DrawLayer {
     /** @type {Set<Element>} */
     const selectedTextLayers = new Set(ranges.map(range => range[1]));
 
-    for (const textLayer of this.#textLayerSet) {
-      if (!selectedTextLayers.has(textLayer)) {
-        this.#cleanupTextLayerSelection(textLayer);
+    for (const drawLayer of this.#selections) {
+      if (!selectedTextLayers.has(drawLayer.#textLayer)) {
+        drawLayer.#clearSelection();
       }
     }
 
     for (const [range, textLayer] of ranges) {
-      const textLayerData = DrawLayer.#textLayers.get(textLayer);
-      if (!textLayerData) {
+      const drawLayer = this.#textLayers.get(textLayer);
+      if (!drawLayer?.#parent) {
         continue;
       }
 
@@ -575,7 +607,7 @@ class DrawLayer {
         });
         rotators.set(textLayer, rotator);
       }
-      /** @type {Array<string>} */
+      /** @type {Array<SelectionRotatorResult>} */
       const boxes = [];
       for (let { x, y, width, height } of range.getClientRects()) {
         if (width === 0 || height === 0) {
@@ -586,36 +618,25 @@ class DrawLayer {
           // The entire page is selected.
           continue;
         }
-        boxes.push(`M${x} ${y} h${width} v${height} h-${width} Z`);
+        boxes.push({ x, y, width, height });
       }
       if (boxes.length === 0) {
         continue;
       }
-      const drawLayer = textLayerData.drawLayer;
-      let div = textLayerData.selectionDiv;
-      let path = textLayerData.path;
-      if (!div) {
+      let overlay = drawLayer.#selection;
+      if (!overlay) {
         const clipPathId = `clip_selection_${DrawLayer.#selectionId++}`;
 
-        div = document.createElement("div");
+        const div = document.createElement("div");
         div.className = "selection";
         div.style.clipPath = `url(#${clipPathId})`;
-
-        const selectionStyle = drawLayer.#filterFactory?.createSelectionStyle(
-          drawLayer.#pageColors
-        );
-        if (selectionStyle) {
-          for (const [name, value] of Object.entries(selectionStyle)) {
-            div.style.setProperty(name, value);
-          }
-        }
+        div.ariaHidden = true;
 
         const svg = DrawLayer._svgFactory.create(
           1,
           1,
           /* skipDimensions = */ true
         );
-        svg.setAttribute("aria-hidden", "true");
         svg.setAttribute("width", "100%");
         svg.setAttribute("height", "100%");
 
@@ -623,24 +644,181 @@ class DrawLayer {
         clipPath.setAttribute("id", clipPathId);
         clipPath.setAttribute("clipPathUnits", "objectBoundingBox");
 
-        path = DrawLayer._svgFactory.createElement("path");
+        const path = DrawLayer._svgFactory.createElement("path");
 
         clipPath.append(path);
         svg.append(clipPath);
         div.append(svg);
 
-        textLayerData.path = path;
-        textLayerData.selectionDiv = div;
+        // Filtered copies of the page canvases, so that changing the clip path
+        // only repaints the selection (bug 2051662).
+        const filter =
+          drawLayer.#filterFactory?.getSelectionFilter(drawLayer.#pageColors) ??
+          "none";
+        const copies = filter === "none" ? null : new Map();
+        // Until the observer reports it, guess the visibility from the window.
+        const { top, right, bottom, left } = textLayer.getBoundingClientRect();
+        const visible =
+          bottom > 0 &&
+          right > 0 &&
+          top < window.innerHeight &&
+          left < window.innerWidth;
+
+        overlay = drawLayer.#selection = {
+          div,
+          path,
+          boxes,
+          filter,
+          copies,
+          visible,
+        };
+        this.#selections.add(drawLayer);
+        if (copies) {
+          this.#selectionObserver ||= new IntersectionObserver(
+            this.#onSelectionVisibility.bind(this)
+          );
+          this.#selectionObserver.observe(div);
+        }
+        drawLayer.refreshSelection();
+      } else {
+        overlay.boxes = boxes;
+        drawLayer.#filterSelectedTiles();
       }
 
-      if (drawLayer.#parent && div.parentNode !== drawLayer.#parent) {
-        // The div can still be in a canvas wrapper which has been removed.
-        drawLayer.#parent.append(div);
-        this.#selections.add(div);
-      }
-
-      path.setAttribute("d", boxes.join(" "));
+      overlay.path.setAttribute(
+        "d",
+        boxes
+          .map(
+            ({ x, y, width, height }) =>
+              `M${x} ${y} h${width} v${height} h-${width} Z`
+          )
+          .join(" ")
+      );
     }
+  }
+
+  /**
+   * Sync the selection overlay with the page canvases.
+   * @param {HTMLCanvasElement | null} [updatedCanvas]
+   *   Canvas whose pixels have changed.
+   */
+  refreshSelection(updatedCanvas = null) {
+    const selection = this.#selection;
+    if (!selection) {
+      return;
+    }
+    const parent = this.#parent;
+    const { div, copies: oldCopies } = selection;
+    if (div.parentNode !== parent) {
+      // Keep the selection above the page canvases and below the drawings.
+      parent.insertBefore(div, parent.querySelector(":scope > :not(canvas)"));
+    }
+    if (!oldCopies) {
+      return;
+    }
+
+    const copies = (selection.copies = new Map());
+    if (selection.visible) {
+      const parentRect = parent.getBoundingClientRect();
+      for (const source of parent.querySelectorAll(":scope > canvas")) {
+        const { width, height } = source;
+        let copy = oldCopies.get(source);
+        if (copy?.canvas.width === width && copy.canvas.height === height) {
+          oldCopies.delete(source);
+          if (source === updatedCanvas) {
+            copy.drawn = null;
+          }
+        } else {
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          copy = { canvas, drawn: null };
+        }
+        copy.area = DrawLayer.#getCanvasArea(source, parentRect);
+        copies.set(source, copy);
+
+        const { canvas } = copy;
+        canvas.className = source.className;
+        canvas.style.cssText = source.style.cssText;
+        div.append(canvas);
+      }
+    }
+    DrawLayer.#releaseCopies(oldCopies);
+    div.style.backgroundColor = copies.size ? "transparent" : "";
+    this.#filterSelectedTiles();
+  }
+
+  /**
+   * Filter the tiles under the selection, so that the cost depends on the
+   * selected area rather than on the canvas size.
+   */
+  #filterSelectedTiles() {
+    const { boxes, copies, filter } = this.#selection;
+    for (const [source, copy] of copies ?? []) {
+      const { canvas, area } = copy;
+      const { width, height } = canvas;
+      const columns = Math.ceil(width / SELECTION_TILE_SIZE);
+      const rows = Math.ceil(height / SELECTION_TILE_SIZE);
+      const drawn = (copy.drawn ??= new Uint8Array(columns * rows));
+      // Add a pixel for the antialiased edges of the clip path, and filter the
+      // whole canvas when its area is unknown.
+      const rects = area
+        ? boxes.map(({ x, y, width: w, height: h }) => [
+            ((x - area.x) * width) / area.width - 1,
+            ((y - area.y) * height) / area.height - 1,
+            ((x + w - area.x) * width) / area.width + 1,
+            ((y + h - area.y) * height) / area.height + 1,
+          ])
+        : [[0, 0, width, height]];
+
+      let ctx = null;
+      for (const [x0, y0, x1, y1] of rects) {
+        const tx0 = Math.max(0, Math.floor(x0 / SELECTION_TILE_SIZE));
+        const ty0 = Math.max(0, Math.floor(y0 / SELECTION_TILE_SIZE));
+        const tx1 = Math.min(columns - 1, Math.floor(x1 / SELECTION_TILE_SIZE));
+        const ty1 = Math.min(rows - 1, Math.floor(y1 / SELECTION_TILE_SIZE));
+        for (let ty = ty0; ty <= ty1; ty++) {
+          for (let tx = tx0; tx <= tx1; tx++) {
+            const index = ty * columns + tx;
+            if (drawn[index]) {
+              continue;
+            }
+            drawn[index] = 1;
+            if (!ctx) {
+              ctx = canvas.getContext("2d");
+              ctx.filter = filter;
+            }
+            const x = tx * SELECTION_TILE_SIZE;
+            const y = ty * SELECTION_TILE_SIZE;
+            const w = Math.min(SELECTION_TILE_SIZE, width - x);
+            const h = Math.min(SELECTION_TILE_SIZE, height - y);
+            ctx.clearRect(x, y, w, h);
+            ctx.drawImage(source, x, y, w, h, x, y, w, h);
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * @param {HTMLCanvasElement} canvas
+   *   Page canvas.
+   * @param {DOMRect} parentRect
+   *   Bounding rectangle of its parent.
+   * @returns {SelectionRotatorResult | null}
+   *   Canvas area relative to its parent, `null` if it's transformed.
+   */
+  static #getCanvasArea(canvas, parentRect) {
+    if (getComputedStyle(canvas).transform !== "none") {
+      return null;
+    }
+    const { x, y, width, height } = canvas.getBoundingClientRect();
+    return {
+      x: (x - parentRect.x) / parentRect.width,
+      y: (y - parentRect.y) / parentRect.height,
+      width: width / parentRect.width,
+      height: height / parentRect.height,
+    };
   }
 
   static get _svgFactory() {
@@ -838,14 +1016,14 @@ class DrawLayer {
     this.#textLayerObserver?.disconnect();
     this.#textLayerObserver = null;
     if (this.#textLayer) {
-      const data = DrawLayer.#textLayers.get(this.#textLayer);
-      if (data?.drawLayer === this) {
-        DrawLayer.#cleanupTextLayerSelection(this.#textLayer);
+      if (DrawLayer.#textLayers.get(this.#textLayer) === this) {
+        this.#clearSelection();
         DrawLayer.#textLayers.delete(this.#textLayer);
-        DrawLayer.#textLayerSet.delete(this.#textLayer);
-        if (DrawLayer.#textLayerSet.size === 0) {
+        if (DrawLayer.#textLayers.size === 0) {
           DrawLayer.#selectionChangeAC?.abort();
           DrawLayer.#selectionChangeAC = null;
+          DrawLayer.#selectionObserver?.disconnect();
+          DrawLayer.#selectionObserver = null;
           DrawLayer.#isSelecting = false;
         }
       }
