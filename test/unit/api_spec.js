@@ -9720,6 +9720,39 @@ have written that much by now. So, here’s to squashing bugs.`);
       await loadingTask.destroy();
     });
 
+    it("does not apply a clipped even-odd fill rule to the next path", async function () {
+      const data = buildSinglePagePdf(
+        "/MediaBox [0 0 100 100] /Contents 4 0 R",
+        [streamObject("0 0 10 10 re f*\n40 20 40 60 re 50 30 20 40 re f\n")]
+      );
+      const loadingTask = getDocument({ data, disableWorkerRendering: true });
+      try {
+        const pdfDoc = await loadingTask.promise;
+        const pdfPage = await pdfDoc.getPage(1);
+        const viewport = pdfPage.getViewport({ scale: 1 });
+        const { canvasFactory } = pdfDoc;
+        const canvasAndCtx = canvasFactory.create(80, 100);
+        try {
+          await pdfPage.render({
+            canvas: canvasAndCtx.canvas,
+            viewport,
+            // Exclude the first path, but keep the second path in view.
+            transform: [1, 0, 0, 1, -20, 0],
+          }).promise;
+
+          const { context } = canvasAndCtx;
+          // The same-winding rectangles must have a solid center.
+          expect(Array.from(context.getImageData(40, 50, 1, 1).data)).toEqual([
+            0, 0, 0, 255,
+          ]);
+        } finally {
+          canvasFactory.destroy(canvasAndCtx);
+        }
+      } finally {
+        await loadingTask.destroy();
+      }
+    });
+
     it("renders into a zero-width canvas", async function () {
       if (isNodeJS) {
         pending("Worker rendering is not supported in Node.js.");
