@@ -2762,4 +2762,58 @@ describe("PDF viewer", () => {
       });
     });
   });
+
+  describe("Zoom level after a page change and a reload (issue 14798)", () => {
+    let pages;
+
+    beforeEach(async () => {
+      pages = await loadAndWait("tracemonkey.pdf", ".textLayer .endOfContent");
+    });
+
+    afterEach(async () => {
+      await closePages(pages);
+    });
+
+    it("must check that the zoom level is kept after reloading", async () => {
+      await Promise.all(
+        pages.map(async ([browserName, page]) => {
+          await page.select("#scaleSelect", "2");
+          await page.waitForFunction(
+            () =>
+              window.PDFViewerApplication.pdfViewer.currentScaleValue === "2"
+          );
+
+          const handle = await waitForPageChanging(page);
+          await page.click("#pageNumber", { count: 3 });
+          await page.type("#pageNumber", "4");
+          await page.keyboard.press("Enter");
+          await awaitPromise(handle);
+
+          // Wait for the view history to be updated.
+          await page.waitForFunction(() => {
+            const app = window.PDFViewerApplication;
+            const fingerprint = app.pdfDocument.fingerprints[0];
+            const { files } = JSON.parse(
+              localStorage.getItem("pdfjs.history") || '{"files":[]}'
+            );
+            const file = files.find(f => f.fingerprint === fingerprint);
+            return file?.page === 4 && file?.zoom === 200;
+          });
+
+          await page.reload();
+          await page.waitForSelector(".textLayer .endOfContent");
+
+          const { scale, pageNumber } = await page.evaluate(() => {
+            const { pdfViewer } = window.PDFViewerApplication;
+            return {
+              scale: pdfViewer.currentScaleValue,
+              pageNumber: pdfViewer.currentPageNumber,
+            };
+          });
+          expect(pageNumber).withContext(`In ${browserName}`).toEqual(4);
+          expect(scale).withContext(`In ${browserName}`).toEqual("2");
+        })
+      );
+    });
+  });
 });

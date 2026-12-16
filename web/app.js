@@ -2338,6 +2338,12 @@ const PDFViewerApplication = {
       setRotation(this.initialRotation);
       delete this.initialRotation;
 
+      if (storedHash) {
+        // The bookmark doesn't necessarily contain a zoom value, e.g. when it
+        // comes from a page number change, hence apply the stored view first
+        // to avoid losing its zoom level (issue 14798).
+        this.pdfLinkService.setHash(storedHash);
+      }
       this.pdfLinkService.setHash(this.initialBookmark);
       this.initialBookmark = null;
     } else if (storedHash) {
