@@ -1176,9 +1176,6 @@ class Lexer {
         strBuf.push(String.fromCharCode(ch));
       }
     }
-    if (strBuf.length > 127) {
-      warn(`Name token is longer than allowed by the spec: ${strBuf.length}`);
-    }
     return Name.get(strBuf.join(""));
   }
 
