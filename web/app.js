@@ -2281,7 +2281,7 @@ const PDFViewerApplication = {
 
   _hasChanges() {
     return (
-      this.pdfDocument?.annotationStorage.size > 0 ||
+      this.pdfDocument?.annotationStorage.hasChanges ||
       this.pdfThumbnailViewer?.hasStructuralChanges() ||
       this._mergedDocumentNeedsSaving === true
     );
@@ -2578,6 +2578,10 @@ const PDFViewerApplication = {
       onUpdateFindControlState.bind(this),
       opts
     );
+
+    // Editing an existing annotation doesn't add anything to the annotation
+    // storage, hence the changes indicator in the title must be updated here.
+    eventBus.on("editingstateschanged", () => this.setTitle(), opts);
 
     if (typeof PDFJSDev === "undefined" || PDFJSDev.test("GENERIC")) {
       eventBus.on("fileinputchange", onFileInputChange.bind(this), opts);

@@ -23,9 +23,11 @@ import {
   getRect,
   getSpanRectFromText,
   highlightSpan,
+  kbDelete,
   kbModifierDown,
   kbModifierUp,
   kbRedo,
+  kbSelectAll,
   kbUndo,
   loadAndWait,
   scrollIntoView,
@@ -665,6 +667,49 @@ describe("Comment", () => {
           // Click again to unselect the comment.
           await waitAndClick(page, firstElementSelector);
           await page.waitForSelector(popupSelector, { visible: false });
+        })
+      );
+    });
+
+    it("must check that opening the comment sidebar doesn't mark the document as modified (issue 20647)", async () => {
+      await Promise.all(
+        pages.map(async ([browserName, page]) => {
+          const hasChangesIndicator = () =>
+            page.evaluate(() => document.title.startsWith("* "));
+
+          await switchToComment(page);
+          // Wait for the editors of the existing annotations to be created.
+          await page.waitForFunction(
+            () =>
+              window.PDFViewerApplication.pdfDocument.annotationStorage.size > 0
+          );
+          expect(await hasChangesIndicator())
+            .withContext(`In ${browserName}`)
+            .toBeFalse();
+
+          // Close the comment sidebar.
+          const handle = await createPromise(page, resolve => {
+            window.PDFViewerApplication.eventBus.on(
+              "annotationeditormodechanged",
+              resolve,
+              { once: true }
+            );
+          });
+          await page.click("#editorCommentButton");
+          await awaitPromise(handle);
+          expect(await hasChangesIndicator())
+            .withContext(`In ${browserName}`)
+            .toBeFalse();
+
+          // Deleting the existing annotations must mark the document as
+          // modified, and undoing it must revert that.
+          await switchToHighlight(page);
+          await kbSelectAll(page);
+          await kbDelete(page);
+          await page.waitForFunction(() => document.title.startsWith("* "));
+
+          await kbUndo(page);
+          await page.waitForFunction(() => !document.title.startsWith("* "));
         })
       );
     });

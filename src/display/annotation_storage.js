@@ -146,6 +146,24 @@ class AnnotationStorage {
     return this.#storage.size;
   }
 
+  /**
+   * Check if the storage contains something which must be saved, i.e. ignore
+   * the editors created for existing annotations which haven't been modified.
+   * @returns {boolean}
+   */
+  get hasChanges() {
+    for (const value of this.#storage.values()) {
+      if (
+        !(value instanceof AnnotationEditor) ||
+        !value.annotationElementId ||
+        value.hasBeenModified
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   #setModified() {
     if (!this.#modified) {
       this.#modified = true;
