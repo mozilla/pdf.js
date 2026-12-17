@@ -2329,7 +2329,7 @@ class WidgetAnnotation extends Annotation {
     );
   }
 
-  setValue(dict, value, xref, changes) {
+  setValue(dict, value, xref, changes, overwrite = false) {
     const { dict: parentDict, ref: parentRef } = getParentToUpdate(
       dict,
       this.ref,
@@ -2342,6 +2342,10 @@ class WidgetAnnotation extends Annotation {
       newParentDict.set("V", value);
       changes.put(parentRef, { data: newParentDict });
       return newParentDict;
+    } else if (overwrite) {
+      // Another widget of the same field has already been saved: update the
+      // value it wrote.
+      changes.get(parentRef).data.set("V", value);
     }
 
     return null;
@@ -3603,7 +3607,9 @@ class ButtonWidgetAnnotation extends WidgetAnnotation {
     };
 
     const name = Name.get(value ? this._onStateName : "Off");
-    this.setValue(dict, name, evaluator.xref, changes);
+    // When several widgets share a field, the checked one must set the value,
+    // whichever order the widgets are saved in.
+    this.setValue(dict, name, evaluator.xref, changes, /* overwrite = */ value);
 
     dict.set("AS", name);
     dict.set("M", `D:${getModificationDate()}`);

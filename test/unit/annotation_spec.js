@@ -3724,6 +3724,78 @@ describe("annotation", function () {
       expect(changes.size).toEqual(0);
     });
 
+    it("should save the checked value of a checkbox group, whichever widget is saved first", async function () {
+      const newRef = Ref.get(123, 0);
+      const usedRef = Ref.get(124, 0);
+      const parentRef = Ref.get(125, 0);
+
+      const parentDict = new Dict();
+      parentDict.set("FT", Name.get("Btn"));
+      parentDict.set("T", "condition");
+      parentDict.set("V", Name.get("New"));
+      parentDict.set("Kids", [newRef, usedRef]);
+
+      const makeWidget = (name, checked) => {
+        const normalAppearanceDict = new Dict();
+        normalAppearanceDict.set(name, Ref.get(314, 0));
+        normalAppearanceDict.set("Off", Ref.get(271, 0));
+        const appearanceStatesDict = new Dict();
+        appearanceStatesDict.set("N", normalAppearanceDict);
+
+        const widgetDict = new Dict();
+        widgetDict.set("Type", Name.get("Annot"));
+        widgetDict.set("Subtype", Name.get("Widget"));
+        widgetDict.set("FT", Name.get("Btn"));
+        widgetDict.set("Parent", parentRef);
+        widgetDict.set("AP", appearanceStatesDict);
+        widgetDict.set("AS", Name.get(checked ? name : "Off"));
+        return widgetDict;
+      };
+
+      const xref = new XRefMock([
+        { ref: newRef, data: makeWidget("New", true) },
+        { ref: usedRef, data: makeWidget("Used", false) },
+        { ref: parentRef, data: parentDict },
+      ]);
+      partialEvaluator.xref = xref;
+      const task = new WorkerTask("test save");
+
+      const newAnnotation = await AnnotationFactory.create(
+        xref,
+        newRef,
+        annotationGlobalsMock,
+        idFactoryMock
+      );
+      const usedAnnotation = await AnnotationFactory.create(
+        xref,
+        usedRef,
+        annotationGlobalsMock,
+        idFactoryMock
+      );
+      // The user checks "Used", which unchecks "New".
+      const annotationStorage = new Map();
+      annotationStorage.set(newAnnotation.data.id, { value: false });
+      annotationStorage.set(usedAnnotation.data.id, { value: true });
+
+      for (const order of [
+        [newAnnotation, usedAnnotation],
+        [usedAnnotation, newAnnotation],
+      ]) {
+        const changes = new RefMap();
+        for (const annotation of order) {
+          await annotation.save(
+            partialEvaluator,
+            task,
+            annotationStorage,
+            changes
+          );
+        }
+        const data = await writeChanges(changes, xref);
+        const parentData = data.find(({ ref }) => ref === parentRef);
+        expect(parentData.data).toContain("/V /Used");
+      }
+    });
+
     it("should save rotated checkboxes", async function () {
       const appearanceStatesDict = new Dict();
       const normalAppearanceDict = new Dict();
