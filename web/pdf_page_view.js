@@ -371,6 +371,9 @@ class PDFPageView extends BasePDFPageView {
   }
 
   async #renderAnnotationLayer(textLayerPromise = null) {
+    if (this.renderingState !== RenderingStates.FINISHED) {
+      return; // The rendering has been cancelled.
+    }
     const { annotationLayer, textLayer } = this;
 
     let error = null;
@@ -411,6 +414,9 @@ class PDFPageView extends BasePDFPageView {
   }
 
   async #renderAnnotationEditorLayer() {
+    if (this.renderingState !== RenderingStates.FINISHED) {
+      return; // The rendering has been cancelled.
+    }
     let error = null;
     try {
       await this.annotationEditorLayer.render({
@@ -426,6 +432,9 @@ class PDFPageView extends BasePDFPageView {
   }
 
   async #renderDrawLayer() {
+    if (this.renderingState !== RenderingStates.FINISHED) {
+      return; // The rendering has been cancelled.
+    }
     try {
       await this.drawLayer.render({
         intent: "display",
@@ -467,6 +476,9 @@ class PDFPageView extends BasePDFPageView {
    * @returns {Promise<boolean>} Indicating if textLayer rendering was aborted.
    */
   async #renderTextLayer() {
+    if (this.renderingState !== RenderingStates.FINISHED) {
+      return false; // The rendering has been cancelled.
+    }
     let error = null;
     try {
       await this.textLayer.render({
