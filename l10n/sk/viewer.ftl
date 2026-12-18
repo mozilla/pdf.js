@@ -173,7 +173,6 @@ pdfjs-digital-signature-properties-sub-signatures =
     { $count ->
         [one] Podpodpis ({ $count })
         [few] Podpodpisy ({ $count })
-        [many] Podpodpisy ({ $count })
        *[other] Podpodpisy ({ $count })
     }
 
@@ -237,7 +236,6 @@ pdfjs-find-match-count =
     { $total ->
         [one] Výskyt { $current } z { $total }
         [few] Výskyt { $current } z { $total }
-        [many] Výskyt { $current } z { $total }
        *[other] Výskyt { $current } z { $total }
     }
 # Variables:
@@ -246,7 +244,6 @@ pdfjs-find-match-count-limit =
     { $limit ->
         [one] Viac ako { $limit } výskyt
         [few] Viac ako { $limit } výskyty
-        [many] Viac ako { $limit } výskytov
        *[other] Viac ako { $limit } výskytov
     }
 pdfjs-find-not-found = Výraz nebol nájdený
@@ -402,7 +399,6 @@ pdfjs-editor-comments-sidebar-title =
     { $count ->
         [one] Komentár
         [few] Komentáre
-        [many] Komentárov
        *[other] Komentárov
     }
 pdfjs-editor-comments-sidebar-close-button =
@@ -557,7 +553,6 @@ pdfjs-editor-undo-bar-message-multiple =
     { $count ->
         [one] { $count } anotácia odstránená
         [few] { $count } anotácie odstránené
-        [many] { $count } anotácií odstránených
        *[other] { $count } anotácií odstránených
     }
 pdfjs-editor-undo-bar-undo-button =
@@ -688,7 +683,6 @@ pdfjs-views-manager-pages-status-action-label =
     { $count ->
         [one] { $count } označená
         [few] { $count } označené
-        [many] { $count } označených
        *[other] { $count } označených
     }
 pdfjs-views-manager-pages-status-none-action-label = Vybrať strany
@@ -703,7 +697,6 @@ pdfjs-views-manager-status-undo-cut-label =
     { $count ->
         [one] Vystrihnutá 1 strana
         [few] Vystrihnuté { $count } strany
-        [many] Vystrihnutých { $count } strán
        *[other] Vystrihnutých { $count } strán
     }
 # Variables:
@@ -712,7 +705,6 @@ pdfjs-views-manager-pages-status-undo-copy-label =
     { $count ->
         [one] Skopírovaná 1 strana
         [few] Skopírované { $count } strany
-        [many] Skopírovaných { $count } strán
        *[other] Skopírovaných { $count } strán
     }
 # Variables:
@@ -721,7 +713,6 @@ pdfjs-views-manager-pages-status-undo-delete-label =
     { $count ->
         [one] Odstránená 1 strana
         [few] Odstránené { $count } strany
-        [many] Odstránených { $count } strán
        *[other] Odstránených { $count } strán
     }
 pdfjs-views-manager-pages-status-waiting-ready-label = Váš súbor sa pripravuje…
@@ -769,35 +760,30 @@ pdfjs-digital-signature-properties-banner-unknown =
     { $count ->
         [one] Dokument bol podpísaný, ale { $count } digitálny podpis sa nepodarilo overiť
         [few] Dokument bol podpísaný, ale { $count } digitálne podpisy sa nepodarilo overiť
-        [many] Dokument bol podpísaný, ale { $count } digitálnych podpisov sa nepodarilo overiť
        *[other] Dokument bol podpísaný, ale { $count } digitálnych podpisov sa nepodarilo overiť
     }
 pdfjs-digital-signature-properties-banner-untrusted =
     { $count ->
         [one] Dokument bol podpísaný { $count } certifikátom, ktorý nie je dôveryhodný
         [few] Dokument bol podpísaný { $count } certifikátmi, ktoré nie sú dôveryhodné
-        [many] Dokument bol podpísaný { $count } certifikátmi, ktoré nie sú dôveryhodné
        *[other] Dokument bol podpísaný { $count } certifikátmi, ktoré nie sú dôveryhodné
     }
 pdfjs-digital-signature-properties-banner-expired =
     { $count ->
         [one] Dokument bol podpísaný { $count } certifikátom, ktorému vypršala platnosť
         [few] Dokument bol podpísaný { $count } certifikátmi, ktorých platnosť vypršala
-        [many] Dokument bol podpísaný { $count } certifikátmi, ktorých platnosť vypršala
        *[other] Dokument bol podpísaný { $count } certifikátmi, ktorých platnosť vypršala
     }
 pdfjs-digital-signature-properties-banner-invalid =
     { $count ->
         [one] Dokument má { $count } neplatný digitálny podpis
         [few] Dokument má { $count } neplatné digitálne podpisy
-        [many] Dokument má { $count } neplatných digitálnych podpisov
        *[other] Dokument má { $count } neplatných digitálnych podpisov
     }
 pdfjs-digital-signature-properties-banner-revoked =
     { $count ->
         [one] Dokument bol podpísaný { $count } zrušeným certifikátom
         [few] Dokument bol podpísaný { $count } zrušenými certifikátmi
-        [many] Dokument bol podpísaný { $count } zrušenými certifikátmi
        *[other] Dokument bol podpísaný { $count } zrušenými certifikátmi
     }
 
