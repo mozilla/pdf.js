@@ -21,6 +21,7 @@ import {
   AnnotationEditorParamsType,
   AnnotationEditorPrefix,
   AnnotationEditorType,
+  AnnotationType,
   createPromiseCapability,
   FeatureTest,
   getUuid,
@@ -1240,7 +1241,14 @@ class AnnotationEditorUIManager {
   selectComment(pageIndex, uid) {
     const layer = this.#allLayers.get(pageIndex);
     const editor = layer?.getEditorByUID(uid);
-    editor?.toggleComment(/* isSelected */ true, /* visibility */ true);
+    if (editor) {
+      editor.toggleComment(/* isSelected */ true, /* visibility */ true);
+      return;
+    }
+    // The comment belongs to an annotation which isn't an editor (e.g. an
+    // underline or a sticky note), hence show its popup in the annotation
+    // layer.
+    layer?.showAnnotationComment(uid);
   }
 
   updateComment(editor) {
@@ -2191,7 +2199,21 @@ class AnnotationEditorUIManager {
     if (mode === AnnotationEditorType.POPUP) {
       this.#allEditableAnnotations ||=
         await this.#pdfDocument.getAnnotationsByType(
-          new Set(this.#editorTypes.map(editorClass => editorClass._editorType))
+          new Set([
+            ...this.#editorTypes.map(editorClass => editorClass._editorType),
+            // Markup annotations which can't be edited but can have a comment.
+            AnnotationType.TEXT,
+            AnnotationType.LINE,
+            AnnotationType.SQUARE,
+            AnnotationType.CIRCLE,
+            AnnotationType.POLYGON,
+            AnnotationType.POLYLINE,
+            AnnotationType.UNDERLINE,
+            AnnotationType.SQUIGGLY,
+            AnnotationType.STRIKEOUT,
+            AnnotationType.CARET,
+            AnnotationType.FILEATTACHMENT,
+          ])
         );
       const elementIds = new Set();
       const allComments = [];

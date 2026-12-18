@@ -670,6 +670,54 @@ describe("Comment", () => {
     });
   });
 
+  describe("Comment sidebar with non-editable annotations", () => {
+    let pages;
+
+    beforeEach(async () => {
+      pages = await loadAndWait(
+        "annotation-underline.pdf",
+        ".annotationEditorLayer",
+        "page-fit",
+        null,
+        { enableComment: true }
+      );
+    });
+
+    afterEach(async () => {
+      await closePages(pages);
+    });
+
+    it("must check that a comment on an underline is listed and can be selected", async () => {
+      await Promise.all(
+        pages.map(async ([browserName, page]) => {
+          await switchToComment(page);
+
+          const itemSelector = "#editorCommentsSidebarList li";
+          await page.waitForSelector(itemSelector, { visible: true });
+          const items = await page.$$eval(itemSelector, els =>
+            els.map(el => el.textContent)
+          );
+          expect(items.length).withContext(`In ${browserName}`).toEqual(1);
+          expect(items[0])
+            .withContext(`In ${browserName}`)
+            .toContain("Underline content");
+
+          await waitAndClick(page, `${itemSelector}:first-child`);
+          const popupSelector = "#commentPopup";
+          await page.waitForSelector(popupSelector, { visible: true });
+          await waitForTextToBe(
+            page,
+            `${popupSelector} .commentPopupText`,
+            "Underline content"
+          );
+          await page.waitForSelector(`${itemSelector}.selected`, {
+            visible: true,
+          });
+        })
+      );
+    });
+  });
+
   describe("Comment popup", () => {
     let pages;
 
