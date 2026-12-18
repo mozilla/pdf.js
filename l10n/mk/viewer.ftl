@@ -153,6 +153,27 @@ pdfjs-document-properties-linearized = Брз мрежен преглед:
 pdfjs-document-properties-linearized-yes = Да
 pdfjs-document-properties-linearized-no = Не
 pdfjs-document-properties-close-button = Затвори
+pdfjs-digital-signature-properties-view-certificate = Прикажи сертификат
+# Shown beneath an invalid signature card to explain why verification
+# failed. The text comes from NSS (e.g. "Signature integrity has been
+# compromised", "PKCS#7 signature could not be parsed") and is not
+# itself localized — it is the underlying error message produced by
+# the verification backend.
+# Variables:
+#   $reason (String) - error message describing why the signature
+#                      could not be verified.
+pdfjs-digital-signature-properties-reason = Причина: { $reason }
+# Variables:
+#   $dateObj (Date) - the signing time from the /Sig dict's /M entry.
+pdfjs-digital-signature-properties-timestamp = Временска ознака: { DATETIME($dateObj, dateStyle: "short", timeStyle: "medium") }
+# Variables:
+#   $count (Number) - number of nested sub-signatures (one per earlier
+#                     incremental revision of the document).
+pdfjs-digital-signature-properties-sub-signatures =
+    { $count ->
+        [one] Подреден потпис ({ $count })
+       *[other] Подредени потписи ({ $count })
+    }
 
 ## Print
 
@@ -312,6 +333,12 @@ pdfjs-editor-highlight-editor =
 # “Drawing” is a noun, the string is used on the editor for drawings.
 pdfjs-editor-ink-editor =
     .aria-label = Уредувач за цртање
+# Used when a signature editor is selected/hovered.
+# Variables:
+#   $description (String) - a string describing/labeling the signature.
+pdfjs-editor-signature-editor2 =
+    .aria-description = Уредувач на потпис: { $description }
+    .aria-label = Уредувач на потпис
 # Used when a signature editor is selected/hovered.
 # Variables:
 #   $description (String) - a string describing/labeling the signature.
@@ -703,6 +730,74 @@ pdfjs-new-badge-content = НОВО
 pdfjs-views-manager-waiting-for-file = Датотеката се прикачува…
 pdfjs-toggle-views-manager-button1 =
     .title = Управување со страниците
+
+## Digital signature properties (signature verification panel)
+
+pdfjs-digital-signature-properties-button =
+    .aria-label = Својства на дигитален потпис
+    .title = Својства на дигитален потпис
+pdfjs-digital-signature-properties-button-label = Својства на дигитален потпис
+
+## Banner shown above the signature list summarising the overall
+## verification state of the document. Each variant is selected by the
+## viewer based on the worst per-signature status; one signature is
+## enough to lower the banner.
+##
+## Variables:
+##   $count (Number) - number of signatures at the worst level.
+
+pdfjs-digital-signature-properties-banner-verified = Документот е потпишан со важечки дигитален потпис
+pdfjs-digital-signature-properties-banner-unknown =
+    { $count ->
+        [one] Документот е потпишан, но { $count } дигитален потпис не може да се потврди
+       *[other] Документот е потпишан, но { $count } дигитални потписи не можеа да се потврдат
+    }
+pdfjs-digital-signature-properties-banner-untrusted =
+    { $count ->
+        [one] Документ потпишан со { $count } сертификат на кој не може да му се верува
+       *[other] Документ потпишан со { $count } сертификати кои не може да им се верува
+    }
+pdfjs-digital-signature-properties-banner-expired =
+    { $count ->
+        [one] Документ потпишан со { $count } истечен сертификат
+       *[other] Документ потпишан со { $count } истечени сертификати
+    }
+pdfjs-digital-signature-properties-banner-invalid =
+    { $count ->
+        [one] Документот има { $count } неважечки дигитален потпис
+       *[other] Документот има { $count } неважечки дигитални потписи
+    }
+pdfjs-digital-signature-properties-banner-revoked =
+    { $count ->
+        [one] Документ потпишан со { $count } отповикан сертификат
+       *[other] Документ потпишан со { $count } отповикани сертификати
+    }
+
+## Per-signature status row. Only three distinct strings are needed:
+## the signature crypto either verified (the cert chain may still be
+## untrusted/expired/revoked, but that's surfaced on the cert row
+## below), or it failed, or its sub-format isn't supported.
+
+pdfjs-digital-signature-properties-status-verified = Статус: Потписот е потврден
+pdfjs-digital-signature-properties-status-invalid = Статус: Неважечки потпис
+pdfjs-digital-signature-properties-status-unknown = Статус: Не може да се потврди (неподдржано)
+
+## Per-signature certificate row. The variants with an issuer / date in
+## parentheses embed fully-localized context — no English fall-through.
+##
+## Variables:
+##   $issuer (String) - issuer or subject common name from the cert.
+##   $dateObj (Date)  - notAfter date for the expired-with-date form.
+
+pdfjs-digital-signature-properties-certificate-trusted = Сертификат: Доверлив ({ $issuer })
+pdfjs-digital-signature-properties-certificate-unknown = Сертификат: Недостапен
+pdfjs-digital-signature-properties-certificate-untrusted = Сертификат: Недоверлив
+pdfjs-digital-signature-properties-certificate-untrusted-unknown-issuer = Сертификат: Непознат издавач ({ $issuer })
+pdfjs-digital-signature-properties-certificate-untrusted-self-signed = Сертификат: Самопотпишан ({ $issuer })
+pdfjs-digital-signature-properties-certificate-untrusted-untrusted-issuer = Сертификат: Недоверлив издавач ({ $issuer })
+pdfjs-digital-signature-properties-certificate-expired = Сертификат: Истечен
+pdfjs-digital-signature-properties-certificate-expired-with-date = Сертификат: Истечен ({ DATETIME($dateObj, dateStyle: "medium") })
+pdfjs-digital-signature-properties-certificate-revoked = Сертификат: Отповикан
 
 ## Main menu for adding/removing signatures
 
