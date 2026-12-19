@@ -17,6 +17,7 @@ import {
   getCharUnicodeCategory,
   getGlyphsUnicodeForText,
   getUnicodeForGlyph,
+  getUnicodeForGlyphSequence,
   getUnicodeRangeFor,
   mapSpecialUnicodeValues,
 } from "../../src/core/unicode.js";
@@ -156,6 +157,18 @@ describe("unicode", function () {
       };
       for (const [character, expectation] of Object.entries(tests)) {
         expect(getCharUnicodeCategory(character)).toEqual(expectation);
+      }
+    });
+  });
+
+  describe("getUnicodeForGlyphSequence", function () {
+    it("decodes complete sequences of BMP characters", function () {
+      expect(getUnicodeForGlyphSequence("uni0041")).toBe("A");
+      expect(getUnicodeForGlyphSequence("uni006600660069")).toBe("ffi");
+      for (const name of ["uni", "uni0041004", "uni0041004g", "uni0041D800"]) {
+        expect(getUnicodeForGlyphSequence(name))
+          .withContext(name)
+          .toBeUndefined();
       }
     });
   });
