@@ -5800,6 +5800,17 @@ LMRoman10: STRASSE`
         );
       });
 
+      it("uses the base encoding when a uniXXXX name repeats the character code", async function () {
+        await expectText(
+          "BT /F1 20 Tf 10 150 Td <8081> Tj ET",
+          "€A",
+          fontOptions([
+            ["uni0080", 500],
+            ["uni0041", 500],
+          ])
+        );
+      });
+
       it("extracts standard Unicode for legacy private-use glyph names", async function () {
         await expectText(
           `BT /F1 20 Tf 10 150 Td <808182> Tj
@@ -7380,6 +7391,19 @@ Each glyph shifted up and right
           "אב 12 גד",
           hebrewFont
         );
+      });
+
+      it("maps the ligatures named after their characters (issue 919)", async function () {
+        const pdfPage = await loadPage(
+          buildGetDocumentParams("issue919.pdf"),
+          5
+        );
+        // The font names its lam-alef ligatures but omits them from ToUnicode.
+        await checkTextItems(pdfPage, items => {
+          const text = mergeText(items);
+          expect(text).toContain("على الأخص باستلام");
+          expect(text).toContain("بالإشارة ھنا أن شركة");
+        });
       });
 
       it("measures the gap of an RTL word drawn on the left of the previous one from both runs", async function () {
