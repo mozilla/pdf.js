@@ -105,7 +105,7 @@ const BABEL_TARGETS = ENV_TARGETS.join(", ");
 
 const BABEL_COREJS_OPTS = Object.freeze({
   method: "usage-global",
-  version: "3.51.0",
+  version: "3.52.0",
   exclude: ["web.structured-clone"],
   shippedProposals: true,
 });
