@@ -1482,8 +1482,19 @@ class AnnotationEditorUIManager {
     if (!boxes) {
       return;
     }
+    const parent = textLayer.parentElement;
+    if (!parent) {
+      return;
+    }
+    const rotation =
+      parseInt(textLayer.getAttribute("data-main-rotation"), 10) || 0;
     this.#floatingToolbar ||= new FloatingToolbar(this);
-    this.#floatingToolbar.show(textLayer, boxes, this.direction === "ltr");
+    this.#floatingToolbar.show(
+      parent,
+      boxes,
+      this.direction === "ltr",
+      rotation
+    );
   }
 
   /**

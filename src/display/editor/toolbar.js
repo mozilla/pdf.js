@@ -280,9 +280,8 @@ class FloatingToolbar {
     const editToolbar = (this.#toolbar = document.createElement("div"));
     editToolbar.className = "editToolbar";
     editToolbar.setAttribute("role", "toolbar");
-    // The toolbar is inserted in the text layer which is always LTR (see
-    // `.pdfViewer .page`), hence the direction must be set here in order to
-    // have `inset-inline-end` (see `show`) resolved against the UI direction.
+    // The direction must be set here in order to have `inset-inline-end`
+    // (see `show`) resolved against the UI direction.
     editToolbar.dir = this.#uiManager.direction;
 
     const signal = this.#uiManager._signal;
@@ -341,15 +340,32 @@ class FloatingToolbar {
         lastX = x;
       }
     }
-    return [isLTR ? 1 - lastX : lastX, lastY];
+    return [lastX, lastY];
   }
 
-  show(parent, boxes, isLTR) {
-    const [x, y] = this.#getLastPoint(boxes, isLTR);
+  show(parent, boxes, isLTR, rotation = 0) {
+    let [x, y] = this.#getLastPoint(boxes, isLTR);
+    // The boxes are in non-rotated page coordinates, but the toolbar is
+    // inserted in the page element which, unlike the text layer, is sized
+    // with the rotated dimensions and isn't rotated itself. Hence the anchor
+    // point must be mapped to the displayed (rotated) page coordinates.
+    switch (rotation) {
+      case 90:
+        [x, y] = [1 - y, x];
+        break;
+      case 180:
+        [x, y] = [1 - x, 1 - y];
+        break;
+      case 270:
+        [x, y] = [y, 1 - x];
+        break;
+    }
     const { style } = (this.#toolbar ||= this.#render());
     parent.append(this.#toolbar);
-    style.insetInlineEnd = `${100 * x}%`;
-    style.top = `calc(${100 * y}% + var(--editor-toolbar-vert-offset))`;
+    style.insetInlineEnd = `${100 * (isLTR ? 1 - x : x)}%`;
+    style.top = `${100 * y}%`;
+    style.transformOrigin = isLTR ? "100% 0" : "0 0";
+    style.transform = `rotate(${rotation}deg) translateY(var(--editor-toolbar-vert-offset))`;
   }
 
   hide() {

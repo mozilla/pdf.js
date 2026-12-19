@@ -594,6 +594,10 @@ class PDFPageView extends BasePDFPageView {
       if (keepPdfBugGroups && node.classList.contains("pdfBugGroupsLayer")) {
         continue;
       }
+
+      if (node.classList?.contains("editToolbar")) {
+        continue;
+      }
       node.remove();
       const layerIndex = this.#layers.indexOf(node);
       if (layerIndex >= 0) {
