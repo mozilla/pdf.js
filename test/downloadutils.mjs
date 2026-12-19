@@ -15,6 +15,7 @@
 
 import crypto from "crypto";
 import fs from "fs";
+import { STATUS_CODES } from "http";
 
 function rewriteWebArchiveUrl(url) {
   // Web Archive URLs need to be transformed to add `if_` after the ID.
@@ -31,7 +32,7 @@ async function downloadFile(file, url) {
 
   const response = await fetch(url);
   if (!response.ok) {
-    throw new Error(response.statusText);
+    throw new Error(`${response.status} ${STATUS_CODES[response.status]}`);
   }
   return fs.promises.writeFile(file, response.body);
 }
@@ -62,7 +63,7 @@ async function downloadManifestFiles(manifest) {
     try {
       await downloadFile(file, url);
     } catch (ex) {
-      console.error(`Error during downloading of ${url}:`, ex);
+      console.error(`Error during downloading of ${url}: ${ex.message}`);
     }
   }
 }
