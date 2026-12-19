@@ -248,6 +248,23 @@ function glyphUnicodeToString(unicode) {
   return typeof unicode === "string" ? unicode : String.fromCodePoint(unicode);
 }
 
+// A glyph can be named after one or more BMP characters, e.g. uni06440627
+// for lam-alef. Only text extraction can use a sequence of several ones.
+function getUnicodeForGlyphSequence(name) {
+  if (!/^uni(?:[0-9A-F]{4})+$/.test(name)) {
+    return undefined;
+  }
+  let text = "";
+  for (let i = 3, ii = name.length; i < ii; i += 4) {
+    const code = parseInt(name.slice(i, i + 4), 16);
+    if (code >= 0xd800 && code <= 0xdfff) {
+      return undefined;
+    }
+    text += String.fromCharCode(code);
+  }
+  return text;
+}
+
 const getSpecialPUASymbols = getLookupTableFactory(t => {
   const glyphsUnicode = getGlyphsUnicode();
   for (const [name, unicode] of Object.entries(StandardGlyphsUnicode)) {
@@ -484,6 +501,7 @@ export {
   getCharUnicodeCategory,
   getGlyphsUnicodeForText,
   getUnicodeForGlyph,
+  getUnicodeForGlyphSequence,
   getUnicodeRangeFor,
   glyphUnicodeToString,
   mapSpecialUnicodeValues,
