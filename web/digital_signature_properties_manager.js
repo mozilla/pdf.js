@@ -30,6 +30,9 @@ const STATUS_ROW_VERIFIED =
 const STATUS_ROW_INVALID = "pdfjs-digital-signature-properties-status-invalid";
 const STATUS_ROW_UNKNOWN = "pdfjs-digital-signature-properties-status-unknown";
 
+const UNSIGNED_MODIFICATIONS_L10N_ID =
+  "pdfjs-digital-signature-properties-unsigned-modifications";
+
 const STATUS_INFO = {
   verified: {
     priority: 0,
@@ -66,6 +69,12 @@ const STATUS_INFO = {
     severity: "error",
     bannerId: "pdfjs-digital-signature-properties-banner-invalid",
     statusId: STATUS_ROW_INVALID,
+  },
+  // Never returned by the verifier, see `#worst`: every signature is verified
+  // but the document was changed after the last one.
+  modified: {
+    severity: "warn",
+    bannerId: UNSIGNED_MODIFICATIONS_L10N_ID,
   },
 };
 
@@ -352,7 +361,21 @@ class SignaturePropertiesManager {
         worst = r.status;
       }
     }
+    if (
+      worst === "verified" &&
+      this.#signatures.some(sig => this.#hasUnsignedModifications(sig))
+    ) {
+      return "modified";
+    }
     return worst;
+  }
+
+  // The changes made after a sub-signature are covered by its parent, hence
+  // only the ones made after a top-level signature are unsigned.
+  #hasUnsignedModifications(sig) {
+    return (
+      !sig.parentId && !!this.#results.get(sig.id)?.documentModifiedAfterSigning
+    );
   }
 
   get #bannerState() {
@@ -466,6 +489,18 @@ class SignaturePropertiesManager {
         JSON.stringify({ reason: result.message })
       );
       li.append(reason);
+    }
+
+    if (this.#hasUnsignedModifications(sig)) {
+      const modifiedRow = document.createElement("div");
+      modifiedRow.classList.add("row", "modified");
+      const modifiedLabel = document.createElement("span");
+      modifiedLabel.setAttribute(
+        "data-l10n-id",
+        UNSIGNED_MODIFICATIONS_L10N_ID
+      );
+      modifiedRow.append(modifiedLabel);
+      li.append(modifiedRow);
     }
 
     // Certificate row — skipped when the signature itself is invalid:
@@ -690,6 +725,7 @@ class SignaturePropertiesManager {
         break;
       case "expired":
       case "untrusted":
+      case "modified":
         button.classList.add("state-warn");
         break;
       default:

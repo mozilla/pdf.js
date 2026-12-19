@@ -831,6 +831,11 @@ pdfjs-digital-signature-properties-status-verified = Status: Signature verified
 pdfjs-digital-signature-properties-status-invalid = Status: Signature invalid
 pdfjs-digital-signature-properties-status-unknown = Status: Unable to verify (unsupported)
 
+# Shown in the banner and below the status row when the document was changed
+# after the last signature was added, hence these changes aren't covered by any
+# signature.
+pdfjs-digital-signature-properties-unsigned-modifications = Document contains unsigned modifications
+
 ## Per-signature certificate row. The variants with an issuer / date in
 ## parentheses embed fully-localized context — no English fall-through.
 ##

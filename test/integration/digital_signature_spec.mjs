@@ -103,4 +103,94 @@ describe("Digital signatures", () => {
       );
     });
   });
+
+  describe("Document with a verified signature", () => {
+    // The default test verifier never reports a signature as verified.
+    const setups = {
+      appSetup: app => {
+        app.externalServices.createSignatureVerifier = () => ({
+          verify: async signature => ({
+            status: "verified",
+            errorCode: null,
+            message: null,
+            certificate: null,
+            documentModifiedAfterSigning: !signature.coversWholeDocument,
+            modificationsAfterSignature: signature.modificationsAfterSignature,
+          }),
+        });
+      },
+    };
+
+    async function openPanel(page, buttonState) {
+      await page.waitForSelector(`#signaturePropertiesButton.${buttonState}`);
+      await page.click("#signaturePropertiesButton");
+      await page.waitForSelector("#signaturePropertiesPanel:not(.hidden)");
+    }
+
+    describe("without later modifications", () => {
+      let pages;
+
+      beforeEach(async () => {
+        pages = await loadAndWait(
+          "signed_verified.pdf",
+          ".textLayer .endOfContent",
+          null,
+          setups
+        );
+      });
+
+      afterEach(async () => {
+        await closePages(pages);
+      });
+
+      it("must not warn about modifications", async () => {
+        await Promise.all(
+          pages.map(async ([browserName, page]) => {
+            await openPanel(page, "state-verified");
+            await waitForTextToBe(
+              page,
+              "#signaturePropertiesBanner.verified",
+              "Document was signed with a valid digital signature"
+            );
+
+            const rows = await page.$$(".sigCard .modified");
+            expect(rows.length).withContext(`In ${browserName}`).toEqual(0);
+          })
+        );
+      });
+    });
+
+    describe("with unsigned modifications (issue 21698)", () => {
+      let pages;
+
+      beforeEach(async () => {
+        pages = await loadAndWait(
+          "signed_modified.pdf",
+          ".textLayer .endOfContent",
+          null,
+          setups
+        );
+      });
+
+      afterEach(async () => {
+        await closePages(pages);
+      });
+
+      it("must warn about the modifications", async () => {
+        const text = "Document contains unsigned modifications";
+
+        await Promise.all(
+          pages.map(async ([browserName, page]) => {
+            await openPanel(page, "state-warn");
+            await waitForTextToBe(
+              page,
+              "#signaturePropertiesBanner.warn",
+              text
+            );
+            await waitForTextToBe(page, ".sigCard .modified", text);
+          })
+        );
+      });
+    });
+  });
 });

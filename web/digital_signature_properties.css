@@ -354,6 +354,7 @@
       mask-image: var(--signatureProperties-rowCheck-icon);
       background-color: var(--sig-icon-default);
     }
+    &.modified::before,
     &.cert--untrusted::before,
     &.cert--expired::before {
       mask-image: var(--toolbarButton-signaturePropertiesError-icon);
