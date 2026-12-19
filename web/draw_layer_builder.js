@@ -74,6 +74,14 @@ class DrawLayerBuilder {
     this.#drawLayer?.setParent(parent);
   }
 
+  /**
+   * @param {HTMLCanvasElement | null} [updatedCanvas]
+   *   Canvas whose pixels have changed.
+   */
+  refreshSelection(updatedCanvas) {
+    this.#drawLayer?.refreshSelection(updatedCanvas);
+  }
+
   getDrawLayer() {
     return this.#drawLayer;
   }

@@ -54,6 +54,11 @@ class PDFPageDetailView extends BasePDFPageView {
     super.renderingState = state;
   }
 
+  _resetCanvas() {
+    super._resetCanvas();
+    this.pageView.drawLayer?.refreshSelection();
+  }
+
   reset({ keepCanvas = false } = {}) {
     const renderingCancelled =
       this.renderingCancelled ||
@@ -297,6 +302,7 @@ class PDFPageDetailView extends BasePDFPageView {
         this.canvas = prevCanvas;
       },
       () => {
+        this.pageView.drawLayer?.refreshSelection(this.canvas);
         this.pageView._refreshAnnotationLayer();
         this.dispatchPageRendered(
           /* cssTransform */ false,

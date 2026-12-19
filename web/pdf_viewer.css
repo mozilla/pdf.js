@@ -172,6 +172,11 @@
       pointer-events: none;
       background: rgb(0 90 255 / 0.22);
 
+      @media screen and (forced-colors: active) {
+        forced-color-adjust: none;
+        background: color-mix(in srgb, Highlight 50%, transparent);
+      }
+
       /* Avoid baseline space stretching Firefox's selection clip. */
       svg {
         display: block;
