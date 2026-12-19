@@ -7406,6 +7406,70 @@ Each glyph shifted up and right
         });
       });
 
+      async function expectRtlLines(expected, ...lines) {
+        const content = lines
+          .map((line, i) => `1 0 0 1 160 ${150 - 30 * i} Tm ${line}`)
+          .join(" ");
+        const pdfPage = await loadTextPage(
+          `BT /F1 20 Tf ${content} ET`,
+          hebrewFont
+        );
+        await expectTextWithAndWithoutMarkedContent(
+          pdfPage,
+          Array(lines.length).fill(expected).join("\n")
+        );
+      }
+
+      it("keeps a split RTL word and parentheses in reading order across runs", async function () {
+        // Keep the glyph origins fixed while splitting "Tools)" between runs.
+        const line = tools =>
+          `<8180> Tj -30 0 Td <208382> Tj ${tools} -10 0 Td <28> Tj`;
+        const whole = line("-70 0 Td [(Tools) <29>] TJ");
+        const split = line(
+          "-40 0 Td [(ls) <29>] TJ -10 0 Td (o) Tj -20 0 Td (To) Tj"
+        );
+        await expectRtlLines(
+          "אבגד (Tools)",
+          `/P <</MCID 0>> BDC ${whole} EMC`,
+          `/Artifact BMC ${split} EMC`,
+          line("-20 0 Td <29> Tj -30 0 Td (ols) Tj -20 0 Td (To) Tj")
+        );
+      });
+
+      // The Latin letters at both ends would otherwise suggest an LTR base.
+      const mixedRtl = "(B) Tj -20 0 Td <8180> Tj -10 0 Td (A) Tj";
+
+      it("uses the order of directional sequences on a rotated baseline", async function () {
+        // Drawing both Latin letters first gives no consistent direction.
+        await expectText(
+          `BT /F1 20 Tf 0 1 -1 0 100 100 Tm ${mixedRtl} ` +
+            "0 1 -1 0 130 100 Tm (B) Tj -30 0 Td (A) Tj /F1 10 Tf 200 Tz <8180> Tj ET",
+          "BאבA\nAאבB",
+          hebrewFont
+        );
+      });
+
+      it("uses the order of directional sequences inside marked content", async function () {
+        // The line and the span must each get their own RTL base.
+        await expectRtlLines(
+          "גד BאבA",
+          `<8382> Tj /Span <</MCID 0>> BDC -30 0 Td ${mixedRtl} EMC`
+        );
+      });
+
+      it("keeps an explicit space on the left of a split RTL word", async function () {
+        // The two halves of אבגד touch. Vary only the space to their left.
+        const line = (before, adjustment, after = 20) =>
+          `<8180> Tj -${before} 0 Td [( ) ${adjustment} <8382>] TJ -${after} 0 Td <8180> Tj`;
+        await expectRtlLines(
+          "אבגד אב",
+          line(21, 450), // 1 pt gap
+          line(20, 500), // cancelled advance
+          line(41, -550), // wider than one em
+          line(10, 1000, 30) // space at the midpoint of the run
+        );
+      });
+
       it("measures the gap of an RTL word drawn on the left of the previous one from both runs", async function () {
         // Each word is drawn from left to right, the second one on the left.
         const pdfPage = await loadTextPage(

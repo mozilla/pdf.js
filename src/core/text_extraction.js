@@ -250,6 +250,21 @@ function isNearZeroAdvance(zero, fontName, transform, advance) {
   return along <= maxAlong && along + advance * em >= -POSITION_TOLERANCE;
 }
 
+// A TJ can move the text over a preceding space. Measure from the center
+// of the completed run to find the nearer edge. NaN, i.e. no space or not
+// on the baseline, fails both the `> 0` and `<= 0` checks.
+function getSpaceOffsetFromCenter(run) {
+  const { pendingSpace, transform, height, scale, glyphs } = run;
+  if (!pendingSpace) {
+    return NaN;
+  }
+  const { offset, advance } = glyphs.at(-1);
+  return (
+    getBaselineDistance(transform, pendingSpace, height / 2, 1000 * scale) -
+    ((offset + advance) * scale) / 2
+  );
+}
+
 // The space between a run and the nearest run on its right on its line, drawn
 // before it. With RTL text, e.g. a number following an Arabic word, they're
 // read in that order.
@@ -288,7 +303,7 @@ function getSpaceOnRight(run, lineRuns) {
     isSpaceGap(
       length / right.scale,
       last.charSpacing * ratio,
-      run.spaceOnRight,
+      getSpaceOffsetFromCenter(run) > 0 || getSpaceOffsetFromCenter(right) <= 0,
       right.spaceWidth,
       last.advance * ratio,
       right.glyphs[0].advance
@@ -450,7 +465,7 @@ class ActualText {
     }
     // A whitespace replacement separates words like a whitespace glyph.
     if (/^\s+$/.test(this.text)) {
-      textRuns.addSpace();
+      textRuns.addSpace(this.#first.transform);
     } else {
       textRuns.addActualText(
         this.#first,
@@ -487,7 +502,11 @@ class TextRuns {
 
   #prevTextRise = null;
 
-  #space = false;
+  // Most spaces are consumed by the next glyph. Only held glyphs and
+  // new runs need to keep a copy of the position.
+  #spaceTransform = new Float32Array(6);
+
+  #space = null;
 
   #trackingStart = false;
 
@@ -517,8 +536,14 @@ class TextRuns {
     this.#textExtraction = textExtraction;
   }
 
-  addSpace() {
-    this.#space = true;
+  addSpace(transform) {
+    this.#spaceTransform.set(transform);
+    this.#space = this.#spaceTransform;
+  }
+
+  #clearSpacing() {
+    this.#space = null;
+    this.#trackingStart = false;
   }
 
   resetTracking() {
@@ -557,7 +582,8 @@ class TextRuns {
     if (run && !singleGlyph) {
       run.isActualText = true;
       if (joined) {
-        run.leadingSpace = run.spaceOnRight = null;
+        run.leadingSpace = null;
+        run.checkRightGap = false;
       }
       if (positions) {
         run.actualTextPositions = positions;
@@ -660,10 +686,10 @@ class TextRuns {
       isActualText,
       charSpacing,
       spaceWidth,
-      space: this.#space,
+      space: this.#space?.slice(),
       trackingStart: this.#trackingStart,
     });
-    this.#space = this.#trackingStart = false;
+    this.#clearSpacing();
     return false;
   }
 
@@ -802,7 +828,7 @@ class TextRuns {
     }
 
     let leadingSpace = null,
-      spaceOnRight = null,
+      checkRightGap = false,
       pendingTolerance = 0;
     if (prevRun && prevRun.vertical !== vertical) {
       this.reset();
@@ -835,7 +861,7 @@ class TextRuns {
           : null;
       if (this.#overprinted) {
         // Keep the first drawn glyph, and the cursor after it.
-        this.#space = this.#trackingStart = false;
+        this.#clearSpacing();
         return;
       }
       const lineShift = getLineShift(
@@ -973,7 +999,7 @@ class TextRuns {
           );
         } else if ((backwards || farRTL) && !vertical) {
           // The gap is known once the new run ends.
-          spaceOnRight = this.#space;
+          checkRightGap = true;
         }
       } else if (rtl) {
         run.logicalRTL = true;
@@ -990,7 +1016,8 @@ class TextRuns {
       rtlOverride: this.rtlOverride && !vertical,
       isArtifact: this.artifactDepth > 0,
       leadingSpace,
-      spaceOnRight,
+      checkRightGap,
+      pendingSpace: leadingSpace ? null : this.#space?.slice(),
       glyphs: [],
       hasLigatures: false,
       isActualText: false,
@@ -1010,9 +1037,9 @@ class TextRuns {
     const { glyphs, transform: start } = run;
     const offset =
       ((x - start[4]) * a + (y - start[5]) * b) / (1000 * scale * scale);
-    let space = glyphs.length > 0 && this.#space,
+    let space = glyphs.length > 0 && !!this.#space,
       trackingStart = this.#trackingStart;
-    this.#space = this.#trackingStart = false;
+    this.#clearSpacing();
     const mark = held?.[0].isMark ? held[0] : null;
     if (held && !mark) {
       // Place held letters between the previous glyph and the new base.
@@ -1298,7 +1325,7 @@ class TextRuns {
           this.#overprinted.index = glyphs.length - 1 - this.#overprinted.index;
         }
       }
-      if (run.spaceOnRight !== null) {
+      if (run.checkRightGap) {
         run.leadingSpace = getSpaceOnRight(run, lineRuns);
       }
       run.hasEOL = hasEOL;
@@ -1332,7 +1359,7 @@ class TextRuns {
     this.flush();
     this.#prevRun = this.#prevGlyph = this.#overprinted = null;
     this.#lineRuns.length = 0;
-    this.#space = false;
+    this.#space = null;
   }
 }
 
@@ -2223,14 +2250,47 @@ function hasRtlRun(entry) {
   return entry.type === "R" || entry.hasRTL || entry.bidiContext?.hasRTL;
 }
 
+// Within a directional sequence the drawing order doesn't matter. On an
+// RTL line each run of a new sequence must start to the left of all the
+// runs of the previous ones. Ignore weak and neutral runs until bidi
+// resolves them.
+function hasRtlSequenceOrder(runs, position) {
+  let previousType,
+    leftmost = Infinity,
+    previousLeft = Infinity;
+  for (const run of runs) {
+    if (!isStrongBidiType(run.type)) {
+      continue;
+    }
+    if (run.type !== previousType) {
+      previousLeft = leftmost;
+      previousType = run.type;
+    }
+    const x = position(run);
+    if (x >= previousLeft) {
+      return false;
+    }
+    leftmost = Math.min(leftmost, x);
+  }
+  // We need at least one change of direction.
+  return previousLeft < Infinity;
+}
+
 function sortRunsOnBaseline(runs) {
-  // Resolve bidi levels from visual order, including on rotated lines.
   const [a, b] = runs[0].item.transform;
-  runs.sort(({ item: left }, { item: right }) => {
-    const t = left.transform,
-      r = right.transform;
-    return (t[4] - r[4]) * a + (t[5] - r[5]) * b;
-  });
+  function position({ item }) {
+    const t = item.transform;
+    return t[4] * a + t[5] * b;
+  }
+  // Infer the base from drawing order before sorting into visual order.
+  const rtlBase = hasRtlSequenceOrder(runs, position);
+  runs.sort(
+    (left, right) =>
+      // A space whose advance was cancelled precedes the run at its origin.
+      position(left) - position(right) ||
+      (right.type === "WS") - (left.type === "WS")
+  );
+  return rtlBase;
 }
 
 // Whether two runs meet on their baseline, possibly in different fonts.
@@ -2315,17 +2375,13 @@ function dropFilledSpaces(items) {
   return items;
 }
 
+// Keep the last drawn run at the end of the line. For backward runs the
+// baseline sort will put the gap on its right.
 function appendLineEntry(line, entry, space) {
-  if (!space) {
-    line.push(entry);
-    return;
+  if (space) {
+    line.push({ item: space, type: "WS" });
   }
-  const gap = { item: space, type: "WS" };
-  if (touchesEnd(entry.item, space)) {
-    line.push(entry, gap);
-  } else {
-    line.push(gap, entry);
-  }
+  line.push(entry);
 }
 
 function getLeadingSpace(entry, previous) {
@@ -2346,8 +2402,7 @@ function getLineGroup(entries, start, depth = 0) {
   const next = entries[i];
   const lineEnd = next?.str === "" && next.hasEOL ? entries[i++] : null;
   const group = [];
-  let previous,
-    outOfOrder = false;
+  let outOfOrder = false;
   for (const ii = entries.length; i < ii; i++) {
     let entry = entries[i];
     if (beginsMarkedContent(entry)) {
@@ -2358,6 +2413,7 @@ function getLineGroup(entries, start, depth = 0) {
       entry = nested.entry;
       i = nested.endIndex;
     }
+    const previous = group.at(-1);
     const { item } = entry;
     if (!item) {
       if (entry.type !== "endMarkedContent" || !previous) {
@@ -2388,7 +2444,6 @@ function getLineGroup(entries, start, depth = 0) {
     } else {
       group.push(entry);
     }
-    previous = entry;
   }
   return null;
 }
@@ -2397,15 +2452,10 @@ function makeLineGroup(begin, group, end, outOfOrder, hasEOL) {
   const first = group[0];
   // An LTR group can contain RTL runs that need visual ordering.
   const hasRTL = group.some(hasRtlRun);
-  let sortOnBaseline;
-  if (outOfOrder) {
-    if (hasRTL) {
-      sortRunsOnBaseline(group);
-    } else {
-      // Weak runs get their direction from the surrounding line.
-      sortOnBaseline = () => sortRunsOnBaseline(group);
-    }
-  }
+  const rtlBase = outOfOrder && hasRTL && sortRunsOnBaseline(group);
+  // Weak runs get their direction from the surrounding line.
+  const sortOnBaseline =
+    outOfOrder && !hasRTL ? () => sortRunsOnBaseline(group) : null;
   const bidiContext = getBidiRunContext(group);
   let { item, type } = first;
   if (group.length > 1) {
@@ -2419,6 +2469,7 @@ function makeLineGroup(begin, group, end, outOfOrder, hasEOL) {
     begin,
     group,
     end,
+    rtlBase,
     sortOnBaseline,
     bidiContext,
     hasRTL,
@@ -2695,10 +2746,9 @@ function layoutBidiLines(entries, getMetrics) {
   }
 
   function flushLine(hasEOL = false) {
-    if (outOfOrder && line.some(hasRtlRun)) {
-      sortRunsOnBaseline(line);
-    }
-    for (const entry of reorderBidiRuns(line, false, !!getMetrics)) {
+    const rtlBase =
+      outOfOrder && line.some(hasRtlRun) && sortRunsOnBaseline(line);
+    for (const entry of reorderBidiRuns(line, rtlBase, !!getMetrics)) {
       appendEntry(entry);
     }
     line.length = 0;

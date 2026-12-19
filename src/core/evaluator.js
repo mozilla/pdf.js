@@ -2617,7 +2617,7 @@ class PartialEvaluator {
         if (isWhitespace && !keepGlyphWhitespace) {
           textLayerFonts?.addGlyph(font, " ", extent);
           if (formatOnlyLevel === null) {
-            textRuns.addSpace();
+            textRuns.addSpace(getCurrentTextTransform(glyphTransform));
           }
         } else if (actualText ? replacement : !isInvisibleFormatMark) {
           let unicode =
@@ -2659,7 +2659,7 @@ class PartialEvaluator {
             if (unicode) {
               const space = actualText && isWhitespace;
               if (space) {
-                drawnRuns.addSpace();
+                drawnRuns.addSpace(transform);
               } else {
                 // Match the base letters used in the replacement.
                 if (
