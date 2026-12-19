@@ -733,9 +733,11 @@ function getLineBaseLevel({ firstStrong, lastStrong }) {
 // alone on its line is split by level only for fitting each part.
 function reorderBidiRuns(runs, rtlBase = false, splitAlone = false) {
   const context = getBidiRunContext(runs);
-  if ((!context.hasRTL || (runs.length === 1 && !splitAlone)) && !rtlBase) {
+  // A group alone on its line resolves its children in their own context.
+  const single = runs.length === 1 && (!splitAlone || runs[0].group);
+  if ((!context.hasRTL || single) && !rtlBase) {
     for (const run of runs) {
-      run.group &&= reorderBidiRuns(run.group);
+      run.group &&= reorderBidiRuns(run.group, run.rtlBase, splitAlone);
     }
     return runs;
   }
@@ -760,10 +762,9 @@ function reorderBidiRuns(runs, rtlBase = false, splitAlone = false) {
   for (const run of runs) {
     collectTypes(run);
   }
-  const startLevel = getLineBaseLevel(context);
   const levels = resolveLevels(
     charTypes,
-    startLevel,
+    rtlBase ? 1 : getLineBaseLevel(context),
     /* keepEuropeanNumbers = */ true
   );
   let pos = 0;
@@ -816,7 +817,10 @@ function reorderBidiRuns(runs, rtlBase = false, splitAlone = false) {
       } else {
         append(entry, level);
       }
-      entry.group &&= reorderBidiRuns(entry.group, isOdd(level));
+      entry.group &&= reorderBidiRuns(
+        entry.group,
+        entry.rtlBase || isOdd(level)
+      );
     }
     for (const entry of entries) {
       visit(entry);
