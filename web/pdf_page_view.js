@@ -28,6 +28,7 @@ import {
   AnnotationMode,
   OutputScale,
   PixelsPerInch,
+  RenderingCancelledException,
   setLayerDimensions,
   shadow,
   TextLayerImages,
@@ -370,6 +371,9 @@ class PDFPageView extends BasePDFPageView {
   }
 
   async #renderAnnotationLayer(textLayerPromise = null) {
+    if (this.renderingState !== RenderingStates.FINISHED) {
+      return; // The rendering has been cancelled.
+    }
     const { annotationLayer, textLayer } = this;
 
     let error = null;
@@ -410,6 +414,9 @@ class PDFPageView extends BasePDFPageView {
   }
 
   async #renderAnnotationEditorLayer() {
+    if (this.renderingState !== RenderingStates.FINISHED) {
+      return; // The rendering has been cancelled.
+    }
     let error = null;
     try {
       await this.annotationEditorLayer.render({
@@ -425,6 +432,9 @@ class PDFPageView extends BasePDFPageView {
   }
 
   async #renderDrawLayer() {
+    if (this.renderingState !== RenderingStates.FINISHED) {
+      return; // The rendering has been cancelled.
+    }
     try {
       await this.drawLayer.render({
         intent: "display",
@@ -466,6 +476,9 @@ class PDFPageView extends BasePDFPageView {
    * @returns {Promise<boolean>} Indicating if textLayer rendering was aborted.
    */
   async #renderTextLayer() {
+    if (this.renderingState !== RenderingStates.FINISHED) {
+      return false; // The rendering has been cancelled.
+    }
     let error = null;
     try {
       await this.textLayer.render({
@@ -1095,10 +1108,13 @@ class PDFPageView extends BasePDFPageView {
 
     const recordImages =
       this.imagesRightClickMinSize !== -1 && !this.imageCoordinates;
+    let isCancelled = false;
 
     const resultPromise = this._drawCanvas(
       this._getRenderingContext(canvas, transform, recordBBoxes, recordImages),
-      () => {
+      error => {
+        isCancelled = error instanceof RenderingCancelledException;
+
         if (prevCanvas) {
           prevCanvas.remove();
           prevCanvas.width = prevCanvas.height = 0;
@@ -1118,9 +1134,8 @@ class PDFPageView extends BasePDFPageView {
         );
       }
     ).then(async () => {
-      if (this.renderingState !== RenderingStates.FINISHED) {
-        // The rendering has been cancelled.
-        return;
+      if (this.renderingState !== RenderingStates.FINISHED || isCancelled) {
+        return; // The rendering has been cancelled.
       }
       this.structTreeLayer ||= new StructTreeLayerBuilder(
         pdfPage,
@@ -1130,7 +1145,15 @@ class PDFPageView extends BasePDFPageView {
       const textLayerPromise = this.textLayer ? this.#renderTextLayer() : null;
 
       if (this.annotationLayer) {
+        const { annotationLayer } = this;
         await this.#renderAnnotationLayer(textLayerPromise);
+
+        if (
+          this.renderingState !== RenderingStates.FINISHED ||
+          this.annotationLayer !== annotationLayer
+        ) {
+          return; // The rendering has been cancelled.
+        }
       }
 
       this.drawLayer ||= new DrawLayerBuilder({
@@ -1139,11 +1162,18 @@ class PDFPageView extends BasePDFPageView {
         filterFactory: this.pdfPage?.filterFactory,
         pageColors: this.pageColors,
       });
+      const { drawLayer } = this;
       await this.#renderDrawLayer();
+
+      if (
+        this.renderingState !== RenderingStates.FINISHED ||
+        this.drawLayer !== drawLayer
+      ) {
+        return; // The rendering has been cancelled.
+      }
       this.drawLayer.setParent(canvasWrapper);
 
       const { annotationEditorUIManager } = this.#layerProperties;
-
       if (!annotationEditorUIManager) {
         return;
       }
