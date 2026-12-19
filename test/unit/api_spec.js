@@ -5412,6 +5412,12 @@ page 1 / 3`);
         return loadPage({ data: buildTextPdf(content, options) });
       }
 
+      function loadToUnicodeTextPage(content, mappings, encoding) {
+        return loadPage({
+          data: buildToUnicodeTextPdf(content, mappings, encoding),
+        });
+      }
+
       async function checkTextItems(pdfPage, check, options) {
         for (const includeTextLayerFonts of [false, true]) {
           const { items } = await pdfPage.getTextContent({
@@ -5495,14 +5501,87 @@ LMRoman10: STRASSE`
       });
 
       it("preserves mapped whitespace and moves other mapped controls to private use", async function () {
-        const pdfPage = await loadPage({
-          data: buildToUnicodeTextPdf("BT /F1 20 Tf 10 150 Td (aXbYcZ) Tj ET", [
+        const pdfPage = await loadToUnicodeTextPage(
+          "BT /F1 20 Tf 10 150 Td (aXbYcZ) Tj ET",
+          [
             ["X", "\t"],
             ["Y", "\x01"],
             ["Z", "\u009f"],
-          ]),
-        });
+          ]
+        );
         await checkText(pdfPage, "a b\u{100001}c\u{10009f}");
+      });
+
+      it("ignores the glyphs mapped to U+0000 around kashida strokes", async function () {
+        // As in ar.pdf, blank glyphs surround the kashida stroke and TJ moves
+        // the cursor back over them. Code 1 is unassigned in WinAnsiEncoding.
+        // The letters are drawn from left to right: meem, seen, beh.
+        const pdfPage = await loadToUnicodeTextPage(
+          "BT /F1 20 Tf 10 150 Td [(a\\001) 556 (\\001b\\001)] TJ ET " +
+            "1 w 32.24 150 m 33.24 150 l S " +
+            "BT /F1 20 Tf 27.68 150 Td (\\001c) Tj ET",
+          [
+            ["\x01", "\0"],
+            ["a", "م"],
+            ["b", "س"],
+            ["c", "ب"],
+          ]
+        );
+        await checkTextItems(pdfPage, items => {
+          expect(items.map(({ str, dir }) => [str, dir])).toEqual([
+            ["بسم", "rtl"],
+          ]);
+        });
+      });
+
+      it("takes the characters of the glyphs mapped to U+0000 from the font", async function () {
+        // The ToUnicode map gives U+0000 for the mathematical italic letters,
+        // which are in the Unicode cmap of the embedded Cambria Math font.
+        const pdfPage = await loadPage(
+          buildGetDocumentParams("issue13193.pdf")
+        );
+        await checkText(pdfPage, "∘∠⊥𝐴𝐵𝐶𝐷𝐸𝐹𝐺𝐻𝑀𝑂𝑅𝑆𝑎𝑏𝑐𝑚−△");
+      });
+
+      it("recovers U+0000 mappings from the encoding and respects .notdef", async function () {
+        const pdfPage = await loadToUnicodeTextPage(
+          "BT /F1 20 Tf 10 150 Td (ABCXYZ) Tj ET",
+          [
+            ["B", "\0"],
+            ["Y", "\0"],
+          ],
+          "<< /BaseEncoding /WinAnsiEncoding /Differences [89 /.notdef] >>"
+        );
+        await checkText(pdfPage, "ABCX Z");
+      });
+
+      it("mirrors the characters of the glyphs mapped to U+0000 as drawn", async function () {
+        // The parenthesis is drawn on the left of the RTL letters.
+        const pdfPage = await loadToUnicodeTextPage(
+          "BT /F1 20 Tf 10 150 Td (\\)ba) Tj ET",
+          [
+            [")", "\0"],
+            ["a", "א"],
+            ["b", "ב"],
+          ]
+        );
+        await checkText(pdfPage, "אב(");
+      });
+
+      it("takes the characters of the glyphs mapped to U+0000 from their names", async function () {
+        // The ToUnicode map of the embedded CMSY8 font gives U+0000 for its
+        // circlecopyrt glyph.
+        const pdfPage = await loadPage(buildGetDocumentParams("issue7014.pdf"));
+        await checkTextItems(pdfPage, items => {
+          expect(mergeText(items)).toContain("Copyright c© 2009 ACM");
+        });
+      });
+
+      it("keeps a character for the char code 0 without a ToUnicode map", async function () {
+        const pdfPage = await loadPage(buildGetDocumentParams("issue5377.pdf"));
+        await checkTextItems(pdfPage, items => {
+          expect(mergeText(items)).toContain("\u{100000} \u{100001} ￾");
+        });
       });
 
       async function expectTextWithAndWithoutMarkedContent(

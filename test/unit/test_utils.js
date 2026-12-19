@@ -148,7 +148,11 @@ function buildTextPdf(
   );
 }
 
-function buildToUnicodeTextPdf(content, mappings) {
+function buildToUnicodeTextPdf(
+  content,
+  mappings,
+  encoding = "/WinAnsiEncoding"
+) {
   const entries = mappings.map(
     ([code, text]) =>
       `<${stringToBytes(code).toHex()}> <${stringToUTF16HexString(text)}>`
@@ -157,7 +161,7 @@ function buildToUnicodeTextPdf(content, mappings) {
     "1 begincodespacerange <00> <FF> endcodespacerange " +
     `${entries.length} beginbfchar ${entries.join(" ")} endbfchar`;
   return buildTextPdf(content, {
-    fontEntries: "/Encoding /WinAnsiEncoding /ToUnicode 6 0 R",
+    fontEntries: `/Encoding ${encoding} /ToUnicode 6 0 R`,
     objects: [streamObject(cmap)],
   });
 }
