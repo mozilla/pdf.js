@@ -930,6 +930,57 @@ describe("PostScript Type 4 lexer, parser, and Wasm compiler", function () {
       expect(fn("{ pop false 0 0 3 2 roll not 3 1 roll pop pop }")).toEqual(1);
     });
 
+    it("interprets copy and roll without looping on an out-of-range count", function () {
+      // `n` is read from the operand stack, hence from the function source,
+      // hence from the PDF.  A count larger than the stack (or a negative or
+      // non-finite one) must be ignored rather than used as a loop bound,
+      // otherwise the interpreter never returns.
+      const fn = src => {
+        const interpFn = buildPostScriptJsFunction(
+          src,
+          [0, 1],
+          [-8, 8],
+          /* forceInterpreter = */ true
+        );
+        const dest = new Float64Array(1);
+        interpFn(new Float64Array([0.5]), 0, dest, 0);
+        return dest[0];
+      };
+
+      // The count is a runtime value (1 add), so PSStackToTree cannot fold it
+      // and the direct interpreter handles it.  The count is rejected, so the
+      // stack is left holding 0.5 + 1 and that is what comes out.
+      expect(fn("{ 1 add 100000000000 copy }")).toEqual(1.5);
+      expect(fn("{ 1 add 100000000000 1 roll }")).toEqual(1.5);
+      expect(fn("{ 1 add -5 copy }")).toEqual(1.5);
+      expect(fn("{ 1 add -5 1 roll }")).toEqual(1.5);
+      // Rejected count leaves an empty stack, so the output is padded with 0.
+      expect(fn("{ 1 add 1e300 mul copy }")).toEqual(0);
+
+      // Valid counts still behave as before.
+      expect(fn("{ 1 copy add }")).toEqual(1);
+      expect(fn("{ 2 1 roll }")).toEqual(0.5);
+    });
+
+    it("interprets index with an out-of-range offset without reading the array", function () {
+      const fn = src => {
+        const interpFn = buildPostScriptJsFunction(
+          src,
+          [0, 1],
+          [-8, 8],
+          /* forceInterpreter = */ true
+        );
+        const dest = new Float64Array(1);
+        interpFn(new Float64Array([0.5]), 0, dest, 0);
+        return dest[0];
+      };
+      // Negative and too-large offsets are ignored, leaving the stack as-is.
+      expect(fn("{ 1 add 1000 index }")).toEqual(1.5);
+      expect(fn("{ 1 add -1 index }")).toEqual(1.5);
+      // A valid offset still duplicates the expected entry.
+      expect(fn("{ 0 index }")).toEqual(0.5);
+    });
+
     it("interprets not when its operand type is unknown at compile time", function () {
       const src = "{ dup 0.6 gt { true } { 0 } ifelse not exch pop }";
       expect(buildPostScriptWasmFunction(src, [0, 1], [-1, 1])).toBeNull();

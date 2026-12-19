@@ -723,10 +723,19 @@ class PSStackBasedInterpreter {
         return;
       }
       case TOKEN.pop:
+        if (this.#sp < 1) {
+          return;
+        }
         this.#sp--;
         return;
       case TOKEN.copy: {
         const n = Math.trunc(stack[--this.#sp]);
+        // `n` comes from the function source, hence from the PDF.  Reject a
+        // value that is out of range instead of using it as a loop bound,
+        // since e.g. `{ 1e300 copy }` would otherwise never terminate.
+        if (n < 1 || n > this.#sp) {
+          return;
+        }
         const base = this.#sp - n;
         for (let k = 0; k < n; k++) {
           this.#push(stack[base + k], isBool[base + k]);
@@ -735,6 +744,9 @@ class PSStackBasedInterpreter {
       }
       case TOKEN.index: {
         const i = Math.trunc(stack[--this.#sp]);
+        if (i < 0 || i >= this.#sp) {
+          return;
+        }
         this.#push(stack[this.#sp - 1 - i], isBool[this.#sp - 1 - i]);
         return;
       }
@@ -742,6 +754,11 @@ class PSStackBasedInterpreter {
         // Rotate top n elements by j positions toward the top.
         const j = Math.trunc(stack[--this.#sp]);
         const n = Math.trunc(stack[--this.#sp]);
+        // Same as `copy`, `n` must be a valid count before it is used to
+        // slice the stack.
+        if (n < 1 || n > this.#sp) {
+          return;
+        }
         if (n > 1 && j !== 0) {
           const mod = ((j % n) + n) % n;
           if (mod !== 0) {
