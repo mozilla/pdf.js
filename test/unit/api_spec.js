@@ -5739,6 +5739,148 @@ LMRoman10: STRASSE`
       const fixedWidthFont = fontOptions([], 500);
       const combiningAcuteFont = fontOptions([["acutecomb", 0]], 500);
 
+      it("reads the words drawn in the gaps of justified lines (issue 18297)", async function () {
+        // The bold and italic words are drawn separately from the rest.
+        const pdfPage = await loadPage(
+          buildGetDocumentParams("issue18297.pdf")
+        );
+        await checkText(
+          pdfPage,
+          `Ainda, tendo em vista o disposto no § 1º ao art. 840 da CLT, o
+qual estabelece a necessidade de "pedido certo, determinado e com a indicação de seu
+valor", bem como a previsão contida no art. 492 do CPC ("é vedado ao juiz proferir
+decisão de natureza diversa da pedida, bem como condenar a parte em quantidade
+superior ou em objeto diverso do que lhe foi demandado)", deverão ser observados
+para efeito de limitação de eventual condenação os valores referentes aos pedidos
+indicados pela parte autora na exordial, com exceção dos juros e da correção
+monetária.`
+        );
+      });
+
+      it("orders LTR runs across font changes before inferring spaces", async function () {
+        // Each glyph is 10 pt wide. Only B and C have a gap in reading order.
+        const pdfPage = await loadTwoFontsPage(
+          `1 0 0 1 35 150 Tm (C) Tj
+           /F2 20 Tf 1 0 0 1 55 150 Tm (2) Tj
+           /F1 20 Tf 1 0 0 1 20 150 Tm (B) Tj
+           /F2 20 Tf 1 0 0 1 45 150 Tm (1) Tj
+           /F1 20 Tf 1 0 0 1 10 150 Tm (A) Tj
+           0 -30 Td (End) Tj`,
+          fixedWidthFont
+        );
+        await checkText(pdfPage, "AB C12\nEnd");
+      });
+
+      it("interleaves TJ arrays on horizontal and rotated baselines", async function () {
+        const odd = "[(A) -500 (C) -500 (E)] TJ";
+        const even = "[(B) -500 (D) -500 (F)] TJ";
+        await expectText(
+          `BT /F1 20 Tf
+            10 150 Td ${odd} 10 0 Td ${even}
+            0 1 -1 0 100 10 Tm ${even} -10 0 Td ${odd}
+          ET`,
+          "ABCDEF\nABCDEF",
+          fixedWidthFont
+        );
+      });
+
+      it("keeps explicit spaces at their position on a reordered LTR line", async function () {
+        // The space follows C before a jump to the left. On the other
+        // lines it precedes C, whether Tm or TJ moves the cursor past C.
+        await expectText(
+          `BT /F1 20 Tf
+            30 150 Td (C ) Tj -20 0 Td (AB) Tj 30 0 Td (D) Tj
+            1 0 0 1 30 120 Tm (C) Tj -20 0 Td (AB ) Tj 1 0 0.2 1 40 120 Tm (D) Tj
+            1 0 0 1 30 90 Tm (C) Tj -20 0 Td [(AB ) -50 (D)] TJ
+          ET`,
+          "ABC D\nAB CD\nAB CD",
+          fixedWidthFont
+        );
+      });
+
+      it("gets the text under highlights on reordered LTR lines", async function () {
+        // The font in G1 flushes AB before the accent is drawn, but the line
+        // stays buffered since no boundary or line break ends it. A highlight
+        // covering only B should still include the accent.
+        const pdfPage = await loadTextPage(
+          `BT /F1 20 Tf
+            30 150 Td (C ) Tj -20 0 Td (AB) Tj /G1 gs <80> Tj 30 0 Td (D) Tj
+            -30 -30 Td [(A) -500 (C) -500 (E)] TJ 10 0 Td [(B) -500 (D) -500 (F)] TJ
+          ET`,
+          {
+            ...combiningAcuteFont,
+            resources: "/ExtGState << /G1 << /Font [5 0 R 20] >> >>",
+            pageEntries: "/Annots [6 0 R 7 0 R 8 0 R]",
+            objects: [
+              buildHighlightAnnotation([5, 145, 55, 170]),
+              buildHighlightAnnotation([5, 115, 75, 140]),
+              buildHighlightAnnotation([20, 145, 29, 170]),
+            ],
+          }
+        );
+        const annotations = await pdfPage.getAnnotations();
+        expect(annotations.map(({ overlaidText }) => overlaidText)).toEqual([
+          "AB\u0301C D",
+          "ABCDEF",
+          "B\u0301",
+        ]);
+      });
+
+      it("keeps the drawing order for overlapping or distant LTR runs", async function () {
+        await expectText(
+          `BT /F1 20 Tf
+            25 150 Td (CD) Tj -15 0 Td (AB) Tj
+            80 -30 Td (CD) Tj -80 0 Td (AB) Tj
+            /F1 1 Tf 1 -30 Td (CD) Tj -1 0 Td (ABX) Tj
+          ET`,
+          "CDAB\nCDAB\nCDABX",
+          fixedWidthFont
+        );
+      });
+
+      // Loading a new graphics state makes the evaluator yield after EMC.
+      const graphicsStates = "/ExtGState << /G1 << >> /G2 << >> >>";
+      const drawABC = "30 150 Td (C) Tj -20 0 Td (AB) Tj";
+
+      it("attaches a late mark to the last drawn glyph of a reordered line", async function () {
+        // The base is B on the first line and a split-off D on the second.
+        await expectText(
+          `BT /F1 20 Tf
+            /P <</MCID 0>> BDC ${drawABC} EMC
+            /G1 gs <80> Tj
+            /P <</MCID 1>> BDC 0 -30 Td [(A) -500 (C)] TJ 10 0 Td [(B) -500 (D)] TJ EMC
+            /G2 gs <80> Tj
+          ET`,
+          "AB\u0301C\nABCD\u0301",
+          { ...combiningAcuteFont, resources: graphicsStates }
+        );
+      });
+
+      it("settles a pending break at the end of a reordered line", async function () {
+        // The page settles the break after AB. The line ends at C, or at D
+        // when a Form XObject adds text before the evaluator yields.
+        const line = (id, form = "") =>
+          `/P <</MCID ${id}>> BDC
+             BT /F1 20 Tf ${drawABC} ET ${form}
+           EMC /G${id} gs
+           BT /F1 5 Tf 50 140 Td (x) Tj /F1 20 Tf -40 -40 Td (End) Tj ET`;
+        await expectText(
+          `${line(1)} 1 0 0 1 0 -80 cm ${line(2, "/X1 Do")}`,
+          "ABC\nx\nEnd\nABCD\nx\nEnd",
+          {
+            ...fixedWidthFont,
+            resources: `/XObject << /X1 6 0 R >> ${graphicsStates}`,
+            objects: [
+              streamObject(
+                "BT /F1 20 Tf 40 150 Td (D) Tj ET",
+                "/Type /XObject /Subtype /Form /BBox [0 0 200 200] " +
+                  "/Resources << /Font << /F1 5 0 R >> >>"
+              ),
+            ],
+          }
+        );
+      });
+
       it("composes spacing accents overprinted by TeX", async function () {
         const pdfPage = await loadPage(tracemonkeyGetDocumentParams, 2);
         await checkTextItems(pdfPage, items => {
@@ -6241,8 +6383,8 @@ Each glyph shifted up and right
       });
 
       // F1 is Helvetica and F2 is Times-Roman.
-      async function getTwoFontsTextContent(content, { fontEntries } = {}) {
-        const pdfPage = await loadTextPage(`BT /F1 20 Tf ${content} ET`, {
+      function loadTwoFontsPage(content, { fontEntries } = {}) {
+        return loadTextPage(`BT /F1 20 Tf ${content} ET`, {
           fontEntries,
           fonts: "/F2 6 0 R",
           objects: [
@@ -6250,6 +6392,10 @@ Each glyph shifted up and right
               "/Encoding /WinAnsiEncoding >>",
           ],
         });
+      }
+
+      async function getTwoFontsTextContent(content, options) {
+        const pdfPage = await loadTwoFontsPage(content, options);
         return pdfPage.getTextContent(textLayerOptions);
       }
 

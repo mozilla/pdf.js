@@ -15596,5 +15596,13 @@
     "rounds": 1,
     "type": "text",
     "about": "Text layer for all the glyphs of the AMS symbol fonts, MSAM10 and MSBM10, and some Computer Modern and Latin Modern glyphs, without ToUnicode data."
+  },
+  {
+    "id": "issue18297",
+    "file": "pdfs/issue18297.pdf",
+    "md5": "813ec857abaf1643b24d10b8c1ac9c52",
+    "rounds": 1,
+    "type": "text",
+    "about": "Justified lines whose bold and italic words are drawn in the gaps after the rest of the line."
   }
 ]
