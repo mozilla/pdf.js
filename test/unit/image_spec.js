@@ -18,13 +18,14 @@ import {
   GlobalColorSpaceCache,
   LocalColorSpaceCache,
 } from "../../src/core/image_utils.js";
+import { isNodeJS } from "../../src/shared/util.js";
 import { PDFFunctionFactory } from "../../src/core/function.js";
 import { PDFImage } from "../../src/core/image.js";
 import { Stream } from "../../src/core/stream.js";
 import { XRefMock } from "./test_utils.js";
 
 describe("image", function () {
-  describe("PDFImage._fillDownscaledRgba", function () {
+  describe("PDFImage", function () {
     function createStream(data, entries) {
       const dict = new Dict();
       for (const [key, value] of Object.entries(entries)) {
@@ -81,6 +82,76 @@ describe("image", function () {
       }
       return createStream(data, entries);
     }
+
+    describe("createImageData", function () {
+      beforeEach(function () {
+        if (isNodeJS) {
+          pending("OffscreenCanvas is not supported in Node.js.");
+        }
+      });
+
+      async function getGrayPixels({ width, height, ...options }) {
+        const image = await createImage({
+          width,
+          height,
+          colorSpace: Name.get("DeviceGray"),
+          ...options,
+        });
+        const { bitmap } = await image.createImageData(
+          /* forceRGBA = */ false,
+          /* isOffscreenCanvasSupported = */ true
+        );
+        const ctx = new OffscreenCanvas(width, height).getContext("2d");
+        ctx.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        return ctx.getImageData(0, 0, width, height).data;
+      }
+
+      it("should expand all 8-bit DeviceGray samples to opaque RGBA", async function () {
+        const data = Uint8Array.from({ length: 256 }, (_, i) => i);
+        const pixels = await getGrayPixels({ width: 16, height: 16, data });
+        const expected = new Uint8ClampedArray(data.length * 4);
+        for (let i = 0; i < data.length; i++) {
+          expected.set([i, i, i, 255], 4 * i);
+        }
+        expect(pixels).toEqual(expected);
+      });
+
+      it("should preserve inverted DeviceGray samples", async function () {
+        const pixels = await getGrayPixels({
+          width: 2,
+          height: 1,
+          data: new Uint8Array([0, 255]),
+          decode: [1, 0],
+        });
+        expect(pixels).toEqual(
+          new Uint8ClampedArray([255, 255, 255, 255, 0, 0, 0, 255])
+        );
+      });
+
+      it("should preserve color-key transparency in DeviceGray images", async function () {
+        const pixels = await getGrayPixels({
+          width: 2,
+          height: 1,
+          data: new Uint8Array([42, 43]),
+          mask: [42, 42],
+        });
+        expect(pixels).toEqual(
+          new Uint8ClampedArray([0, 0, 0, 0, 43, 43, 43, 255])
+        );
+      });
+
+      it("should keep missing DeviceGray rows opaque black", async function () {
+        const pixels = await getGrayPixels({
+          width: 1,
+          height: 2,
+          data: new Uint8Array([77]),
+        });
+        expect(pixels).toEqual(
+          new Uint8ClampedArray([77, 77, 77, 255, 0, 0, 0, 255])
+        );
+      });
+    });
 
     it("should ignore the colors of the transparent pixels", async function () {
       // Transparent red (or matte white) alternates with opaque blue.

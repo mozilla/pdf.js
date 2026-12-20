@@ -23,6 +23,7 @@ import {
 import {
   convertBlackAndWhiteToRGBA,
   convertToRGBA,
+  grayToRGBA,
 } from "../shared/image_utils.js";
 import { BaseStream } from "./base_stream.js";
 import { ColorSpace } from "./colorspace.js";
@@ -948,6 +949,31 @@ class PDFImage {
     // imgArray can be incomplete (e.g. after CCITT fax encoding).
     const actualHeight =
       0 | (((imgArray.length / rowBytes) * drawHeight) / originalHeight);
+
+    // For complete, opaque 8-bit grayscale images, expand each sample
+    // directly to RGBA instead of initializing alpha and then filling RGB.
+    if (
+      isOffscreenCanvasSupported &&
+      !mustBeResized &&
+      !forceRGBA &&
+      !this.smask &&
+      !this.mask &&
+      bpc === 8 &&
+      this.colorSpace.name === "DeviceGray" &&
+      !this.needsDecode &&
+      originalWidth === drawWidth &&
+      originalHeight === drawHeight &&
+      imgArray.length === drawWidth * drawHeight
+    ) {
+      const rgba = new Uint8ClampedArray(imgArray.length * 4);
+      grayToRGBA(imgArray, new Uint32Array(rgba.buffer));
+      return this.createBitmap(
+        ImageKind.RGBA_32BPP,
+        drawWidth,
+        drawHeight,
+        rgba
+      );
+    }
 
     const comps = this.getComponents(imgArray);
 
