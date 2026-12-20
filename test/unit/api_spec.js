@@ -8520,6 +8520,41 @@ ABCD E`);
       await loadingTask.destroy();
     });
 
+    it("preserves Type3 word gaps encoded with character spacing (bug 1874852)", async function () {
+      // Tc sets word gaps except on the last line, where it sets tracking.
+      // On line four, 57 0 Td makes A overlap B to force a single-glyph run.
+      const font =
+        "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 20 20] " +
+        "/FontMatrix [1 0 0 1 0 0] /CharProcs << /A 6 0 R /B 6 0 R >> " +
+        "/Encoding << /Differences [65 /A /B] >> /FirstChar 65 /LastChar 66 " +
+        "/Widths [20 20] >>";
+      const content =
+        "BT /F1 1 Tf 10 150 Td " +
+        "19 Tc [(AB) 19000 (ABA)] TJ /F2 1 Tf (B) Tj /F1 1 Tf " +
+        "0 -30 Td 0 Tc [(A) -1000 (B) -18000 (A)] TJ " +
+        "78 0 Td 18 Tc (BA) Tj " +
+        "-78 -30 Td 0 Tc [(A) -18000 (B)] TJ 18 Tc (A) Tj /F2 1 Tf (B) Tj " +
+        "0 -30 Td /F1 1 Tf 0 Tc [(A) -18000 (B)] TJ " +
+        "57 0 Td 18 Tc (A) Tj /F2 1 Tf (B) Tj " +
+        "-57 -30 Td /F1 1 Tf (ABA) Tj ET";
+      const loadingTask = getDocument({
+        data: buildPdfWithFont(
+          content,
+          [font, streamObject("20 0 0 0 20 20 d1 0 0 20 20 re f"), font],
+          { fonts: "/F2 7 0 R" }
+        ),
+      });
+      const pdfDoc = await loadingTask.promise;
+      const pdfPage = await pdfDoc.getPage(1);
+      const { items } = await pdfPage.getTextContent();
+
+      expect(mergeText(items)).toEqual(
+        "A BA B A B\nAB AB A\nA BA B\nA BA B\nABA"
+      );
+
+      await loadingTask.destroy();
+    });
+
     it("gets text content, with the spaces and line breaks around a Type3 font", async function () {
       const content =
         "BT /F1 20 Tf 10 100 Td (A ) Tj /F2 20 Tf <01> Tj " +
