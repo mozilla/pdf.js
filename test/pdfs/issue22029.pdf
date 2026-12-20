@@ -1,0 +1,41 @@
+%PDF-1.7
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100]
+   /Resources << /Pattern << /P 5 0 R >> /ExtGState << /G << /BM /Multiply >> >> >>
+   /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 42 >>
+stream
+/G gs /Pattern cs /P scn 0 0 200 100 re f
+endstream
+endobj
+5 0 obj
+<< /Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1
+   /BBox [0 0 12000 100] /XStep 12000 /YStep 100 /Matrix [1 0 0 1 -20000 0]
+   /Resources << >> /Length 79 >>
+stream
+1 0 0 rg 0 0 8100 100 re f
+0 0 1 rg 8100 0 3900 100 re f
+0 g 8099 0 2 100 re f
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f
+0000000009 00000 n
+0000000058 00000 n
+0000000115 00000 n
+0000000289 00000 n
+0000000380 00000 n
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+661
+%%EOF

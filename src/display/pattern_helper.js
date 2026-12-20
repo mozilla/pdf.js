@@ -636,9 +636,22 @@ class TilingPattern {
 
   // Renders the tile operators onto a fresh canvas and returns it.
   _renderTileCanvas(owner, opIdx, dimx, dimy) {
-    const [x0, y0, x1, y1] = this.bbox;
+    const [x0, y0] = this.bbox;
     const tmpCanvas = owner.canvasFactory.create(dimx.size, dimy.size);
-    const tmpCtx = tmpCanvas.context;
+    tmpCanvas.context.translate(-dimx.scale * x0, -dimy.scale * y0);
+    this._paintTile(owner, opIdx, tmpCanvas.context, [
+      dimx.scale,
+      0,
+      0,
+      dimy.scale,
+      0,
+      0,
+    ]);
+    return tmpCanvas;
+  }
+
+  _paintTile(owner, opIdx, tmpCtx, transform) {
+    const [x0, y0, x1, y1] = this.bbox;
     const graphics = this.canvasGraphicsFactory.createCanvasGraphics(
       tmpCtx,
       opIdx
@@ -649,10 +662,9 @@ class TilingPattern {
 
     this.setFillAndStrokeStyleToContext(graphics, this.paintType, this.color);
 
-    tmpCtx.translate(-dimx.scale * x0, -dimy.scale * y0);
     // 0: sub-ops are indexed under the top-level opIdx from
     // createCanvasGraphics.
-    graphics.transform(0, dimx.scale, 0, 0, dimy.scale, 0, 0);
+    graphics.transform(0, ...transform);
 
     // Required to balance the save/restore in CanvasGraphics beginDrawing.
     tmpCtx.save();
@@ -665,8 +677,27 @@ class TilingPattern {
     graphics.endDrawing();
     graphics.dependencyTracker?.restore();
     tmpCtx.restore();
+  }
 
-    return tmpCanvas;
+  _drawClippedTile(owner, opIdx) {
+    const bounds = owner.current.getClippedPathBoundingBox();
+    if (!bounds) {
+      return;
+    }
+    // Render at device resolution, keeping the clip on the destination.
+    const x = Math.floor(bounds[0]);
+    const y = Math.floor(bounds[1]);
+    const tmpCanvas = owner.canvasFactory.create(
+      Math.max(1, Math.ceil(bounds[2]) - x),
+      Math.max(1, Math.ceil(bounds[3]) - y)
+    );
+    const transform = getCurrentTransform(owner.ctx);
+    transform[4] -= x;
+    transform[5] -= y;
+    this._paintTile(owner, opIdx, tmpCanvas.context, transform);
+    owner.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    owner.ctx.drawImage(tmpCanvas.canvas, x, y);
+    owner.canvasFactory.destroy(tmpCanvas);
   }
 
   _getCombinedScales() {
@@ -718,10 +749,17 @@ class TilingPattern {
           this.ctx.canvas.height,
           combinedScaleY
         );
-        // Composite the tile as a single image.
-        const tmpCanvas = this._renderTileCanvas(owner, opIdx, dimx, dimy);
-        owner.ctx.drawImage(tmpCanvas.canvas, x0, y0, bboxWidth, bboxHeight);
-        owner.canvasFactory.destroy(tmpCanvas);
+        if (
+          bboxWidth * combinedScaleX > dimx.size ||
+          bboxHeight * combinedScaleY > dimy.size
+        ) {
+          // Stretching a capped canvas over the whole cell would distort it.
+          this._drawClippedTile(owner, opIdx);
+        } else {
+          const tmpCanvas = this._renderTileCanvas(owner, opIdx, dimx, dimy);
+          owner.ctx.drawImage(tmpCanvas.canvas, x0, y0, bboxWidth, bboxHeight);
+          owner.canvasFactory.destroy(tmpCanvas);
+        }
       } else {
         // Render directly when isolation is unnecessary.
         owner.resetGraphicsState();
