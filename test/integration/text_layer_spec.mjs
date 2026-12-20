@@ -59,8 +59,7 @@ import { MathClamp } from "../../src/shared/math_clamp.js";
  * @property {string} text
  */
 
-// These suites require Firefox profile preferences and a dedicated browser, so
-// exclude them when Firefox is disabled.
+// Skip Firefox-specific suites when Firefox is disabled.
 const describeFirefoxOnly = global.integrationSessions.some(
   session => session.browserType === "firefox"
 )
@@ -1685,6 +1684,56 @@ describe("Text layer", () => {
               .toContain(targetPage);
           })
         );
+      });
+    });
+
+    // Only Firefox supports several ranges in a selection.
+    describeFirefoxOnly("with disjoint ranges", () => {
+      let pages, page;
+
+      beforeEach(async () => {
+        pages = await loadAndWait(
+          "tracemonkey.pdf",
+          `${firstPageSelector} .endOfContent`
+        );
+        [, page] = pages.find(([browserName]) => browserName === "firefox");
+      });
+
+      afterEach(async () => {
+        await closePages(pages);
+      });
+
+      it("renders all the ranges on the same page (issue 21670)", async () => {
+        const points = await page.$eval(
+          `${firstPageSelector} .textLayer`,
+          layer => {
+            const [first, gap, last] = layer.querySelectorAll(
+              "span:not(:has(> span))"
+            );
+            const selection = document.getSelection();
+            selection.selectAllChildren(first);
+            const range = new Range();
+            range.selectNodeContents(last);
+            selection.addRange(range);
+
+            const pageRect = layer.getBoundingClientRect();
+            return [first, gap, last].map(span => {
+              const { x, y, width, height } = span.getBoundingClientRect();
+              return {
+                x: (x + width / 2 - pageRect.x) / pageRect.width,
+                y: (y + height / 2 - pageRect.y) / pageRect.height,
+              };
+            });
+          }
+        );
+        const path = await page.waitForSelector(
+          `${firstPageSelector} ${selectionSelector}`
+        );
+        const highlighted = await path.evaluate(
+          (el, centers) => centers.map(point => el.isPointInFill(point)),
+          points
+        );
+        expect(highlighted).toEqual([true, false, true]);
       });
     });
   });
