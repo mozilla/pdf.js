@@ -112,6 +112,10 @@ class CommentManager {
     this.#popup.toggle(editor, isSelected, visibility, isEditable);
   }
 
+  get hasVisiblePopup() {
+    return this.#popup.isVisible;
+  }
+
   destroyPopup() {
     this.#popup.destroy();
   }
@@ -876,6 +880,8 @@ class CommentPopup {
 
   #text = null;
 
+  #title = null;
+
   #time = null;
 
   #prevDragX = 0;
@@ -936,8 +942,14 @@ class CommentPopup {
 
     const top = document.createElement("div");
     top.className = "commentPopupTop";
+    const header = document.createElement("div");
+    header.className = "commentPopupHeader";
+    const title = (this.#title = document.createElement("span"));
+    title.className = "commentPopupTitle";
+    title.hidden = true;
     const time = (this.#time = document.createElement("time"));
     time.className = "commentPopupTime";
+    header.append(title, time);
 
     const buttons = (this.#buttonsContainer = document.createElement("div"));
     buttons.className = "commentPopupButtons";
@@ -999,7 +1011,7 @@ class CommentPopup {
     del.addEventListener("contextmenu", noContextMenu);
     buttons.append(edit, del);
 
-    top.append(time, buttons);
+    top.append(header, buttons);
 
     const separator = document.createElement("hr");
 
@@ -1074,6 +1086,16 @@ class CommentPopup {
       (color && CommentManager._makeCommentColor(color, opacity)) || "";
   }
 
+  get isVisible() {
+    return this.#visible;
+  }
+
+  #clearTitle() {
+    this.#title.textContent = "";
+    this.#title.removeAttribute("dir");
+    this.#title.hidden = true;
+  }
+
   _hide(editor) {
     const container = this.#createPopup();
 
@@ -1086,6 +1108,7 @@ class CommentPopup {
     this.#editor = null;
     this.#selected = false;
     this.#visible = false;
+    this.#clearTitle();
     this.#text.replaceChildren();
     this.sidebar.selectComment(null);
   }
@@ -1132,6 +1155,7 @@ class CommentPopup {
     });
 
     const {
+      titleObj,
       contentsObj,
       richText,
       creationDate,
@@ -1141,6 +1165,17 @@ class CommentPopup {
     } = editor.getData();
     container.style.backgroundColor =
       (color && CommentManager._makeCommentColor(color, opacity)) || "";
+    if (titleObj?.str) {
+      if (titleObj.dir) {
+        this.#title.dir = titleObj.dir;
+      } else {
+        this.#title.removeAttribute("dir");
+      }
+      this.#title.textContent = titleObj.str;
+      this.#title.hidden = false;
+    } else {
+      this.#clearTitle();
+    }
     this.#text.replaceChildren();
     const html =
       richText?.str && (!contentsObj?.str || richText.str === contentsObj.str)
@@ -1211,7 +1246,7 @@ class CommentPopup {
   destroy() {
     this._hide();
     this.#container?.remove();
-    this.#container = this.#text = this.#time = null;
+    this.#container = this.#text = this.#title = this.#time = null;
     this.#prevDragX = this.#prevDragY = Infinity;
     this.#posX = this.#posY = 0;
     this.#previousFocusedElement = null;

@@ -2669,6 +2669,8 @@ class PopupElement {
 
   #commentText = null;
 
+  #open = false;
+
   constructor({
     container,
     color,
@@ -2694,6 +2696,7 @@ class PopupElement {
     this.#elements = elements;
     this.#commentManager = commentManager;
     this.#firstElement = elements[0];
+    this.#open = !!open;
 
     // The modification date is shown in the popup instead of the creation
     // date if it is available and can be parsed correctly, which is
@@ -2782,14 +2785,7 @@ class PopupElement {
         /* isEditable = */ !hasOwnButton
       );
     };
-    const showPopup = () => {
-      this.#commentManager.toggleCommentPopup(
-        this,
-        /* isSelected = */ false,
-        /* visibility = */ true,
-        /* isEditable = */ !hasOwnButton
-      );
-    };
+    const showPopup = () => this.#showCommentPopup();
     const hidePopup = () => {
       this.#commentManager.toggleCommentPopup(
         this,
@@ -2866,10 +2862,35 @@ class PopupElement {
     }, 0);
   }
 
+  #showCommentPopup() {
+    this.#commentManager.toggleCommentPopup(
+      this,
+      /* isSelected = */ false,
+      /* visibility = */ true,
+      /* isEditable = */ !this.#firstElement.hasOwnCommentButton
+    );
+  }
+
+  get shouldOpen() {
+    return this.#open && !!this.#commentButton;
+  }
+
+  openCommentPopup() {
+    if (
+      !this.#open ||
+      !this.#commentButton ||
+      this.#commentManager.hasVisiblePopup
+    ) {
+      return;
+    }
+    this.#showCommentPopup();
+  }
+
   getData() {
     const { richText, color, opacity, creationDate, modificationDate } =
       this.#firstElement.commentData;
     return {
+      titleObj: this.#titleObj,
       contentsObj: { str: this.comment },
       richText,
       color,
@@ -4339,17 +4360,23 @@ class AnnotationLayer {
     );
 
     const fragment = document.createDocumentFragment();
+    let popupToOpen = null;
     for (const element of this.#elements) {
       fragment.append(element.container);
       if (this._commentManager) {
-        (
-          element.extraPopupElement?.popup || element.popup
-        )?.renderCommentButton();
+        const popup = element.extraPopupElement?.popup || element.popup;
+        if (popup) {
+          popup.renderCommentButton();
+          if (!popupToOpen && popup.shouldOpen) {
+            popupToOpen = popup;
+          }
+        }
       } else if (element.extraPopupElement) {
         fragment.append(element.extraPopupElement.render());
       }
     }
     this.div.append(fragment);
+    popupToOpen?.openCommentPopup();
     await Promise.all(promises);
     if (this.#accessibilityManager) {
       const annotationIds = await this.#structTreeLayer?.getAnnotationIds();

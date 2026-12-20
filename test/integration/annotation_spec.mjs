@@ -915,6 +915,14 @@ a dynamic compiler for JavaScript based on our`
             );
             await promisePopup;
 
+            const title = await page.$eval(
+              "#commentPopup .commentPopupTitle",
+              el => ({ text: el.textContent, hidden: el.hidden })
+            );
+            expect(title)
+              .withContext(`In ${browserName}`)
+              .toEqual({ text: "Tim van der Meij", hidden: false });
+
             // Move the mouse away, the popup should be hidden.
             promisePopup = page.waitForSelector("#commentPopup", {
               visible: false,
@@ -924,6 +932,14 @@ a dynamic compiler for JavaScript based on our`
               rect.y - rect.height / 2
             );
             await promisePopup;
+
+            const clearedTitle = await page.$eval(
+              "#commentPopup .commentPopupTitle",
+              el => ({ text: el.textContent, hidden: el.hidden })
+            );
+            expect(clearedTitle)
+              .withContext(`In ${browserName}`)
+              .toEqual({ text: "", hidden: true });
 
             // Click the annotation, the popup should be visible.
             promisePopup = page.waitForSelector("#commentPopup", {
@@ -944,6 +960,50 @@ a dynamic compiler for JavaScript based on our`
               rect.y + rect.height / 2
             );
             await promisePopup;
+          })
+        );
+      });
+    });
+  });
+
+  describe("Annotation with open popup and enableComment set to true", () => {
+    describe("pr7352.pdf", () => {
+      let pages;
+
+      beforeEach(async () => {
+        pages = await loadAndWait(
+          "pr7352.pdf",
+          getAnnotationSelector("6R"),
+          "page-fit",
+          null,
+          { enableComment: true }
+        );
+      });
+
+      afterEach(async () => {
+        await closePages(pages);
+      });
+
+      it("must open the popup automatically and display its title", async () => {
+        await Promise.all(
+          pages.map(async ([browserName, page]) => {
+            await page.waitForSelector("#commentPopup", { visible: true });
+
+            const title = await page.$eval(
+              "#commentPopup .commentPopupTitle",
+              el => ({ text: el.textContent, hidden: el.hidden })
+            );
+            expect(title)
+              .withContext(`In ${browserName}`)
+              .toEqual({ text: "Popup annotation", hidden: false });
+
+            const text = await page.$eval(
+              "#commentPopup .commentPopupText",
+              el => el.textContent
+            );
+            expect(text)
+              .withContext(`In ${browserName}`)
+              .toContain("This Popup annotation");
           })
         );
       });

@@ -659,6 +659,21 @@
     cursor: move;
     user-select: none;
 
+    .commentPopupHeader {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      gap: 2px;
+
+      .commentPopupTitle {
+        font: menu;
+        font-weight: bold;
+        font-size: 13px;
+        color: var(--comment-fg-color);
+        overflow-wrap: break-word;
+      }
+    }
+
     .commentPopupTime {
       font: menu;
       font-style: normal;
