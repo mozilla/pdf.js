@@ -1292,6 +1292,7 @@ class DrawingEditor extends AnnotationEditor {
       data,
       uiManager
     );
+    /** @type {DrawingEditor} */
     const editor = await super.deserialize(data, parent, uiManager);
     editor.createDrawingOptions(data);
     editor.#createDrawOutlines({ drawOutlines });

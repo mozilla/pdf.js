@@ -823,6 +823,7 @@ class FreeTextEditor extends AnnotationEditor {
         modificationDate,
       };
     }
+    /** @type {FreeTextEditor} */
     const editor = await super.deserialize(data, parent, uiManager);
     editor.#fontSize = data.fontSize;
     editor.color = Util.makeHexColor(...data.color);
