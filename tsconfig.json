@@ -2,6 +2,7 @@
   "compilerOptions": {
     "rootDir": ".",
     "target": "ES2022",
+    "types": ["node"],
     "allowJs": true,
     "declaration": true,
     "strict": true,

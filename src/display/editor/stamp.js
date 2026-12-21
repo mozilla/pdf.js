@@ -796,6 +796,7 @@ class StampEditor extends AnnotationEditor {
         modificationDate,
       };
     }
+    /** @type {StampEditor} */
     const editor = await super.deserialize(data, parent, uiManager);
     const { bitmap, bitmapUrl, bitmapId, isSvg, accessibilityData } = data;
     if (missingCanvas) {
