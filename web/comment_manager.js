@@ -48,9 +48,6 @@ class CommentManager {
     hasForcedColors,
     globalAbortSignal
   ) {
-    const dateFormat = new Intl.DateTimeFormat(undefined, {
-      dateStyle: "long",
-    });
     this.dialogElement = commentDialog.dialog;
     this.#dialog = new CommentDialog(
       commentDialog,
@@ -58,18 +55,12 @@ class CommentManager {
       eventBus,
       ltr
     );
-    this.#popup = new CommentPopup(
-      eventBus,
-      dateFormat,
-      ltr,
-      this.dialogElement
-    );
+    this.#popup = new CommentPopup(eventBus, ltr, this.dialogElement);
     this.#sidebar = new CommentSidebar(
       sidebar,
       eventBus,
       linkService,
       this.#popup,
-      dateFormat,
       ltr,
       globalAbortSignal
     );
@@ -159,8 +150,6 @@ class CommentSidebar extends Sidebar {
 
   #commentCount;
 
-  #dateFormat;
-
   #sidebarTitle;
 
   #learnMoreUrl;
@@ -189,7 +178,6 @@ class CommentSidebar extends Sidebar {
     eventBus,
     linkService,
     popup,
-    dateFormat,
     ltr,
     globalAbortSignal
   ) {
@@ -206,7 +194,6 @@ class CommentSidebar extends Sidebar {
     this.#linkService = linkService;
     this.#closeButton = closeButton;
     this.#popup = popup;
-    this.#dateFormat = dateFormat;
     this.#eventBus = eventBus;
 
     closeButton.addEventListener("click", () => {
@@ -448,9 +435,15 @@ class CommentSidebar extends Sidebar {
   }
 
   #setDate(element, date) {
-    date = PDFDateString.toDateObject(date);
-    element.dateTime = date.toISOString();
-    element.textContent = this.#dateFormat.format(date);
+    const dateObj = PDFDateString.toDateObject(date);
+    if (dateObj) {
+      element.setAttribute("data-l10n-id", "pdfjs-annotation-date-time-string");
+      element.setAttribute(
+        "data-l10n-args",
+        JSON.stringify({ dateObj: dateObj.valueOf() })
+      );
+      element.dateTime = dateObj.toISOString();
+    }
   }
 
   #setText(element, richText, contentsObj) {
@@ -866,8 +859,6 @@ class CommentPopup {
 
   #commentDialog;
 
-  #dateFormat;
-
   #editor = null;
 
   #isLTR;
@@ -892,9 +883,8 @@ class CommentPopup {
 
   #visible = false;
 
-  constructor(eventBus, dateFormat, ltr, commentDialog) {
+  constructor(eventBus, ltr, commentDialog) {
     this.#eventBus = eventBus;
-    this.#dateFormat = dateFormat;
     this.#isLTR = ltr;
     this.#commentDialog = commentDialog;
     this.sidebar = null;
@@ -1156,9 +1146,19 @@ class CommentPopup {
         this.#text
       );
     }
-    this.#time.textContent = this.#dateFormat.format(
-      PDFDateString.toDateObject(modificationDate || creationDate)
-    );
+    const time = this.#time,
+      dateObj = PDFDateString.toDateObject(modificationDate || creationDate);
+    if (dateObj) {
+      time.setAttribute("data-l10n-id", "pdfjs-annotation-date-time-string");
+      time.setAttribute(
+        "data-l10n-args",
+        JSON.stringify({ dateObj: dateObj.valueOf() })
+      );
+    } else {
+      time.removeAttribute("data-l10n-id");
+      time.removeAttribute("data-l10n-args");
+      time.textContent = "";
+    }
     this.#setPosition(
       ...editor.commentPopupPosition,
       /* correctPosition = */ editor.hasDefaultPopupPosition()
