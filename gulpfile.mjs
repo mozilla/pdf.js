@@ -2305,7 +2305,12 @@ gulp.task("types", function (done) {
   console.log("### Generating TypeScript definitions using `tsc`");
   exec(
     `"node_modules/.bin/tsc" --outDir ${TYPES_DIR} --project .`,
-    function () {
+    function (err, stdout) {
+      if (err) {
+        console.log(stdout);
+        done(err);
+        return;
+      }
       exec(`"node_modules/.bin/tsc-alias" --outDir ${TYPES_DIR}`, done);
     }
   );
