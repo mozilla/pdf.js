@@ -605,6 +605,33 @@ describe("PostScript Type 4 lexer, parser, and Wasm compiler", function () {
       expect(dest[2]).toBeCloseTo(0.2, 9);
     });
 
+    it("interpreter ignores copy with a count larger than the stack", function () {
+      // Regression test for issue 22760: the count is read from the
+      // document, so a huge count used to hang the interpreter.
+      const fn = buildPostScriptJsFunction(
+        "{ 5 copy }",
+        [0, 1],
+        [0, 2],
+        /* forceInterpreter = */ true
+      );
+      const dest = new Float64Array(1);
+      fn(new Float64Array([0.3]), 0, dest, 0);
+      expect(dest[0]).toBeCloseTo(0.3, 9);
+    });
+
+    it("interpreter ignores roll with a count larger than the stack", function () {
+      const fn = buildPostScriptJsFunction(
+        "{ 100000000000 1 roll }",
+        [0, 1, 0, 1],
+        [0, 1, 0, 1],
+        /* forceInterpreter = */ true
+      );
+      const dest = new Float64Array(2);
+      fn(new Float64Array([0.3, 0.7]), 0, dest, 0);
+      expect(dest[0]).toBeCloseTo(0.3, 9);
+      expect(dest[1]).toBeCloseTo(0.7, 9);
+    });
+
     // Multiple inputs / outputs — exercises _makeWrapper specializations.
 
     it("compiles 3-output function", function () {

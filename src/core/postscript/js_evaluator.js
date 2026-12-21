@@ -727,9 +727,13 @@ class PSStackBasedInterpreter {
         return;
       case TOKEN.copy: {
         const n = Math.trunc(stack[--this.#sp]);
-        const base = this.#sp - n;
-        for (let k = 0; k < n; k++) {
-          this.#push(stack[base + k], isBool[base + k]);
+        // The count comes from the document; copying more values than are
+        // on the stack is invalid and must not loop on a huge count.
+        if (n > 0 && n <= this.#sp) {
+          const base = this.#sp - n;
+          for (let k = 0; k < n; k++) {
+            this.#push(stack[base + k], isBool[base + k]);
+          }
         }
         return;
       }
@@ -742,7 +746,8 @@ class PSStackBasedInterpreter {
         // Rotate top n elements by j positions toward the top.
         const j = Math.trunc(stack[--this.#sp]);
         const n = Math.trunc(stack[--this.#sp]);
-        if (n > 1 && j !== 0) {
+        // As with `copy`, reject a count larger than the stack depth.
+        if (n > 1 && n <= this.#sp && j !== 0) {
           const mod = ((j % n) + n) % n;
           if (mod !== 0) {
             const base = this.#sp - n;
