@@ -256,7 +256,10 @@ class DrawLayer {
     this.#filterFactory = filterFactory;
     this.#pageColors = pageColors;
     if (textLayer) {
-      DrawLayer.#textLayers.get(textLayer)?.#clearSelection();
+      const previous = DrawLayer.#textLayers.get(textLayer);
+      if (previous) {
+        previous.#clearSelection();
+      }
       DrawLayer.#textLayers.set(textLayer, this);
       this.#textLayer = textLayer;
       this.#textLayerObserver = new MutationObserver(records => {
@@ -591,7 +594,7 @@ class DrawLayer {
 
     for (const [range, textLayer] of ranges) {
       const drawLayer = this.#textLayers.get(textLayer);
-      if (!drawLayer?.#parent) {
+      if (!drawLayer || !drawLayer.#parent) {
         continue;
       }
 
