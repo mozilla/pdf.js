@@ -13,8 +13,8 @@
  * limitations under the License.
  */
 
+import { makeArr, shadow } from "../shared/util.js";
 import { DOMSVGFactory } from "./svg_factory.js";
-import { shadow } from "../shared/util.js";
 
 // The selection copies are filtered by tiles, only under the selection.
 const SELECTION_TILE_SIZE = 256;
@@ -42,39 +42,15 @@ const SELECTION_TILE_SIZE = 256;
  */
 
 /**
- * @typedef SelectionRotatorResult
- *   Result of {@linkcode SelectionRotator}.
- * @property {number} x
- *   Rotated X coordinate.
- * @property {number} y
- *   Rotated Y coordinate.
- * @property {number} width
- *   Rotated width.
- * @property {number} height
- *   Rotated height.
- */
-
-/**
- * @callback SelectionRotator
- *   Rotate the coordinates of a rectangle according to the position of the
- *   text layer in the viewport.
- * @param {number} x
- *   X coordinate.
- * @param {number} y
- *   Y coordinate.
- * @param {number} width
- *   Width.
- * @param {number} height
- *   Height.
- * @returns {SelectionRotatorResult}
- *   Rotated coordinates.
+ * @typedef {{x: number, y: number, width: number, height: number}} SelectionBox
+ *   Rectangle relative to the page.
  */
 
 /**
  * @typedef SelectionCopy
  *   Copy of a page canvas, filtered by tiles.
  * @property {HTMLCanvasElement} canvas
- * @property {SelectionRotatorResult | null} area
+ * @property {SelectionBox | null} area
  *   Canvas area relative to the page, `null` if it's transformed.
  * @property {Uint8Array | null} drawn
  *   Filter state of each tile in row-major order (1 if filtered, 0 otherwise),
@@ -85,7 +61,7 @@ const SELECTION_TILE_SIZE = 256;
  * @typedef SelectionOverlay
  * @property {HTMLDivElement} div
  * @property {SVGPathElement} path
- * @property {Array<SelectionRotatorResult>} boxes
+ * @property {Array<SelectionBox>} boxes
  *   Selected rectangles relative to the page.
  * @property {string} filter
  * @property {Map<HTMLCanvasElement, SelectionCopy> | null} copies
@@ -93,6 +69,20 @@ const SELECTION_TILE_SIZE = 256;
  * @property {boolean} visible
  *   Whether the page is visible, only then it has copies.
  */
+
+/**
+ * @param {DOMRect} rect
+ * @param {DOMRect} page
+ * @returns {SelectionBox}
+ */
+function getRelativeRect(rect, page) {
+  return {
+    x: (rect.x - page.x) / page.width,
+    y: (rect.y - page.y) / page.height,
+    width: rect.width / page.width,
+    height: rect.height / page.height,
+  };
+}
 
 /**
  * Compare the document position of two text layers.
@@ -415,11 +405,9 @@ class DrawLayer {
       }
       return;
     }
-    /** @type {WeakMap<Node, SelectionRotator>} */
-    const rotators = new WeakMap();
-    const orderedTextLayers = this.#getOrderedTextLayers();
-    /** @type {Array<[Range, Element]>} */
-    const ranges = [];
+    let orderedTextLayers;
+    // Firefox can have multiple disjoint ranges sharing one page overlay.
+    const rangesByLayer = new Map();
     for (let i = 0, ii = selection.rangeCount; i < ii; i++) {
       const range = selection.getRangeAt(i);
       if (range.collapsed) {
@@ -467,6 +455,12 @@ class DrawLayer {
         }
       }
 
+      if (startTextLayer && startTextLayer === endTextLayer) {
+        rangesByLayer.getOrInsertComputed(startTextLayer, makeArr).push(range);
+        continue;
+      }
+
+      orderedTextLayers ??= this.#getOrderedTextLayers();
       const activeTextLayers = orderedTextLayers.filter(textLayer =>
         range.intersectsNode(textLayer)
       );
@@ -477,18 +471,15 @@ class DrawLayer {
       // If a boundary is outside any text layer, use the selected live text
       // layers as the range edges. This handles Select All, whose DOM range can
       // span ancestors of the text layers.
-      let boundarySubstituted = false;
       if (!startTextLayer) {
         startTextLayer = activeTextLayers[0];
         startContainer = startTextLayer;
         startOffset = 0;
-        boundarySubstituted = true;
       }
       if (!endTextLayer) {
         endTextLayer = activeTextLayers.at(-1);
         endContainer = endTextLayer;
         endOffset = endTextLayer.childNodes.length;
-        boundarySubstituted = true;
       }
 
       if (endContainer.nodeType === Node.ELEMENT_NODE) {
@@ -532,15 +523,6 @@ class DrawLayer {
         startOffset = normalizedStart.offset;
       }
 
-      if (
-        startTextLayer === endTextLayer &&
-        !boundarySubstituted &&
-        activeTextLayers.includes(startTextLayer)
-      ) {
-        ranges.push([range, startTextLayer]);
-        continue;
-      }
-
       for (const textLayer of activeTextLayers) {
         const firstNode = textLayer.firstChild;
         if (!firstNode) {
@@ -575,50 +557,38 @@ class DrawLayer {
         }
 
         if (!subRange.collapsed) {
-          ranges.push([subRange, textLayer]);
+          rangesByLayer.getOrInsertComputed(textLayer, makeArr).push(subRange);
         }
       }
     }
 
-    /** @type {Set<Element>} */
-    const selectedTextLayers = new Set(ranges.map(range => range[1]));
-
     for (const drawLayer of this.#selections) {
-      if (!selectedTextLayers.has(drawLayer.#textLayer)) {
+      if (!rangesByLayer.has(drawLayer.#textLayer)) {
         drawLayer.#clearSelection();
       }
     }
 
-    for (const [range, textLayer] of ranges) {
+    for (const [textLayer, ranges] of rangesByLayer) {
       const drawLayer = this.#textLayers.get(textLayer);
       if (!drawLayer?.#parent) {
         continue;
       }
 
-      let rotator = rotators.get(textLayer);
-      if (!rotator) {
-        const clientRect = textLayer.getBoundingClientRect();
-
-        rotator = (x, y, w, h) => ({
-          x: (x - clientRect.x) / clientRect.width,
-          y: (y - clientRect.y) / clientRect.height,
-          width: w / clientRect.width,
-          height: h / clientRect.height,
-        });
-        rotators.set(textLayer, rotator);
-      }
-      /** @type {Array<SelectionRotatorResult>} */
+      const clientRect = textLayer.getBoundingClientRect();
       const boxes = [];
-      for (let { x, y, width, height } of range.getClientRects()) {
-        if (width === 0 || height === 0) {
-          continue;
+      for (const range of ranges) {
+        for (const rect of range.getClientRects()) {
+          if (
+            rect.width === 0 ||
+            rect.height === 0 ||
+            // The entire page is selected.
+            (rect.width === clientRect.width &&
+              rect.height === clientRect.height)
+          ) {
+            continue;
+          }
+          boxes.push(getRelativeRect(rect, clientRect));
         }
-        ({ x, y, width, height } = rotator(x, y, width, height));
-        if (width === 1 && height === 1) {
-          // The entire page is selected.
-          continue;
-        }
-        boxes.push({ x, y, width, height });
       }
       if (boxes.length === 0) {
         continue;
@@ -657,7 +627,7 @@ class DrawLayer {
           "none";
         const copies = filter === "none" ? null : new Map();
         // Until the observer reports it, guess the visibility from the window.
-        const { top, right, bottom, left } = textLayer.getBoundingClientRect();
+        const { top, right, bottom, left } = clientRect;
         const visible =
           bottom > 0 &&
           right > 0 &&
@@ -734,7 +704,10 @@ class DrawLayer {
           canvas.height = height;
           copy = { canvas, drawn: null };
         }
-        copy.area = DrawLayer.#getCanvasArea(source, parentRect);
+        copy.area =
+          getComputedStyle(source).transform === "none"
+            ? getRelativeRect(source.getBoundingClientRect(), parentRect)
+            : null;
         copies.set(source, copy);
 
         const { canvas } = copy;
@@ -798,27 +771,6 @@ class DrawLayer {
         }
       }
     }
-  }
-
-  /**
-   * @param {HTMLCanvasElement} canvas
-   *   Page canvas.
-   * @param {DOMRect} parentRect
-   *   Bounding rectangle of its parent.
-   * @returns {SelectionRotatorResult | null}
-   *   Canvas area relative to its parent, `null` if it's transformed.
-   */
-  static #getCanvasArea(canvas, parentRect) {
-    if (getComputedStyle(canvas).transform !== "none") {
-      return null;
-    }
-    const { x, y, width, height } = canvas.getBoundingClientRect();
-    return {
-      x: (x - parentRect.x) / parentRect.width,
-      y: (y - parentRect.y) / parentRect.height,
-      width: width / parentRect.width,
-      height: height / parentRect.height,
-    };
   }
 
   static get _svgFactory() {
