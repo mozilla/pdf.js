@@ -16,6 +16,16 @@
 // Used to compare floats: there is no exact equality due to rounding errors.
 const PRECISION = 1e-1;
 
+// Skip accessibility-only text, including alternate MathML and abbreviated
+// table headers. The original PDF text remains available for caret navigation.
+function createTextWalker(root) {
+  return document.createTreeWalker(root, NodeFilter.SHOW_TEXT, node =>
+    node.parentElement.closest("math, [hidden]")
+      ? NodeFilter.FILTER_REJECT
+      : NodeFilter.FILTER_ACCEPT
+  );
+}
+
 class CaretBrowsingMode {
   #mainContainer;
 
@@ -245,7 +255,7 @@ class CaretBrowsingMode {
       if (!textLayer) {
         return null;
       }
-      const walker = document.createTreeWalker(textLayer, NodeFilter.SHOW_TEXT);
+      const walker = createTextWalker(textLayer);
       const node = isUp ? walker.lastChild() : walker.firstChild();
       if (node) {
         return node;
@@ -272,7 +282,7 @@ class CaretBrowsingMode {
     if (!root) {
       return;
     }
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const walker = createTextWalker(root);
     walker.currentNode = focusNode;
 
     // Move to the next element which is not on the same line as the focus

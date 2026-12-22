@@ -18,11 +18,19 @@
 /** @typedef {import("../src/display/page_viewport").PageViewport} PageViewport */
 // eslint-disable-next-line max-len
 /** @typedef {import("../src/display/text_layer_images.js").TextLayerImages} TextLayerImages */
+// eslint-disable-next-line max-len
+/** @typedef {import("./struct_tree_layer_builder.js").StructTreeLayerBuilder} StructTreeLayerBuilder */
 /** @typedef {import("./text_highlighter").TextHighlighter} TextHighlighter */
 // eslint-disable-next-line max-len
 /** @typedef {import("./text_accessibility.js").TextAccessibilityManager} TextAccessibilityManager */
 
-import { normalizeUnicode, stopEvent, TextLayer } from "pdfjs-lib";
+import {
+  AbortException,
+  noopFn,
+  normalizeUnicode,
+  stopEvent,
+  TextLayer,
+} from "pdfjs-lib";
 import { removeNullCharacters } from "./ui_utils.js";
 
 /**
@@ -40,6 +48,7 @@ import { removeNullCharacters } from "./ui_utils.js";
  * @typedef {object} TextLayerBuilderRenderOptions
  * @property {PageViewport} viewport
  * @property {TextLayerImages} images
+ * @property {StructTreeLayerBuilder} [structTreeLayer]
  * @property {object} [textContentParams]
  */
 
@@ -96,7 +105,12 @@ class TextLayerBuilder {
    * @param {TextLayerBuilderRenderOptions} options
    * @returns {Promise<void>}
    */
-  async render({ viewport, images, textContentParams = null }) {
+  async render({
+    viewport,
+    images,
+    structTreeLayer,
+    textContentParams = null,
+  }) {
     if (this.#renderingDone && this.#textLayer) {
       this.#textLayer.update({
         viewport,
@@ -106,7 +120,7 @@ class TextLayerBuilder {
     }
 
     this.cancel();
-    this.#textLayer = new TextLayer({
+    const textLayer = new TextLayer({
       textContentSource: this.pdfPage.streamTextContent({
         includeTextLayerFonts: true,
         ...(textContentParams || { enableNormalization: false }),
@@ -116,11 +130,31 @@ class TextLayerBuilder {
       viewport,
     });
 
-    const { textDivs, textContentItemsStr } = this.#textLayer;
+    this.#textLayer = textLayer;
+    const { textDivs, textContentItemsStr } = textLayer;
     this.highlighter?.setTextMapping(textDivs, textContentItemsStr);
     this.accessibilityManager?.setTextMapping(textDivs);
 
-    await this.#textLayer.render();
+    // Merge before attaching the layer or enabling selection and highlighting.
+    // A broken structure tree must not prevent the page text from rendering.
+    const [, tree] = await Promise.all([
+      textLayer.render(),
+      structTreeLayer?.render().catch(noopFn),
+    ]);
+    if (textLayer !== this.#textLayer) {
+      throw new AbortException("Text layer cancelled.");
+    }
+    if (tree) {
+      try {
+        structTreeLayer.updateTextLayer(this.div);
+      } catch (reason) {
+        // A failed merge may already have moved some runs. Start over once
+        // without the structure tree to restore the complete text layer.
+        console.warn("Unable to merge the structure tree:", reason);
+        await this.render({ viewport, images, textContentParams });
+        return;
+      }
+    }
     this.#renderingDone = true;
 
     const endOfContent = document.createElement("div");

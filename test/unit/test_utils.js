@@ -419,10 +419,19 @@ class TestPdfsServer {
   }
 }
 
+function buildMarkedContent(id, items, tag) {
+  return [
+    { type: "beginMarkedContentProps", id, tag },
+    ...items,
+    { type: "endMarkedContent" },
+  ];
+}
+
 export {
   assemblePdf,
   BoundedXRefMock,
   buildGetDocumentParams,
+  buildMarkedContent,
   buildPdfWithFont,
   buildSinglePagePdf,
   buildTextPdf,

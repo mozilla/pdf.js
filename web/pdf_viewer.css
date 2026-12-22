@@ -151,10 +151,6 @@
       height: 100%;
       contain: content;
 
-      .structTree {
-        contain: strict;
-      }
-
       &.detailView {
         image-rendering: pixelated;
       }

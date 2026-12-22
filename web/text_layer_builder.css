@@ -70,13 +70,27 @@
     cursor: vertical-text;
   }
 
-  > :not(.markedContent),
-  .markedContent span:not(.markedContent) {
+  > :not(span),
+  span[dir],
+  span[role="img"] {
     z-index: 1;
   }
 
-  .markedContent {
+  /* Structure and marked-content wrappers must not establish containing
+   * blocks for the absolutely positioned text or add selection rectangles. */
+  .markedContent,
+  .structTree,
+  .structTree span:not([dir], .highlight, [role="img"], [hidden]) {
     display: contents;
+  }
+
+  /* MathML supplies accessible semantics alongside the selectable PDF text.
+   * Keep it out of hit testing, copied text and range geometry. */
+  .structTree math {
+    position: absolute;
+    transform: scale(0);
+    pointer-events: none;
+    user-select: none;
   }
 
   span[role="img"] {

@@ -13,23 +13,483 @@
  * limitations under the License.
  */
 
-import { isNodeJS } from "../../src/shared/util.js";
+import { FeatureTest, isNodeJS } from "../../src/shared/util.js";
 import { StructTreeLayerBuilder } from "../../web/struct_tree_layer_builder.js";
+import { TextAccessibilityManager } from "../../web/text_accessibility.js";
 
 describe("StructTreeLayerBuilder", function () {
-  function build(structTree) {
-    return new StructTreeLayerBuilder({
-      getStructTree: async () => structTree,
-    });
+  function build(
+    structTree,
+    rawDims = { pageWidth: 100, pageHeight: 100, pageX: 0, pageY: 0 }
+  ) {
+    return new StructTreeLayerBuilder(
+      { getStructTree: async () => structTree },
+      rawDims
+    );
   }
 
   function render(structTree) {
     return build(structTree).render();
   }
 
+  function textRun(text, id) {
+    const span = document.createElement("span");
+    span.role = "presentation";
+    span.dir = "ltr";
+    span.textContent = text;
+    if (id) {
+      span.id = id;
+    }
+    return span;
+  }
+
+  function emptyContent(id = "p1R_mc0") {
+    const span = document.createElement("span");
+    span.className = "markedContent";
+    span.id = id;
+    return span;
+  }
+
+  function tag(role, ...children) {
+    return {
+      role,
+      children: children.map(child =>
+        child instanceof HTMLElement ? { type: "content", id: child.id } : child
+      ),
+    };
+  }
+
+  async function merge(children, runs) {
+    const builder = build(tag("Root", ...children));
+    const tree = await builder.render();
+    const layer = document.createElement("div");
+    layer.className = "textLayer";
+    layer.append(...runs);
+    builder.updateTextLayer(layer);
+    return tree;
+  }
+
+  async function renderStandalone(node, run) {
+    const builder = build(tag("Root", node));
+    const tree = await builder.render();
+    document.body.append(run);
+    try {
+      builder.updateTextLayer();
+      expect(run.parentElement).toBe(document.body);
+      expect(run.ariaHidden).toEqual("true");
+      return tree;
+    } finally {
+      run.remove();
+    }
+  }
+
+  function getSelectedText(tree) {
+    const layer = tree.parentElement;
+    const selection = document.getSelection();
+    document.body.append(layer);
+    try {
+      selection.selectAllChildren(layer);
+      // Firefox uses CRLF for the line breaks on Windows.
+      return selection.toString().replaceAll("\r\n", "\n");
+    } finally {
+      selection.removeAllRanges();
+      layer.remove();
+    }
+  }
+
   beforeEach(function () {
     if (isNodeJS) {
       pending("Document is not supported in Node.js.");
+    }
+  });
+
+  it("collapses only attribute-free Document wrappers into the structure root", async function () {
+    const heading = textRun("Title", "p1R_mc0");
+    const body = textRun("Body", "p1R_mc1");
+    const translation = textRun("Titre", "p1R_mc2");
+    const tree = await merge(
+      [
+        tag("Document"),
+        tag("Document", tag("H1", heading), tag("P", body)),
+        { ...tag("Document", tag("P", translation)), lang: "fr" },
+      ],
+      [heading, body, translation]
+    );
+    expect(tree.className).toEqual("structTree");
+    expect(tree.firstChild).toBe(heading);
+    expect(heading.nextSibling).toBe(body);
+    expect(tree.lastChild.lang).toEqual("fr");
+    expect(tree.lastChild.firstChild).toBe(translation);
+  });
+
+  it("supports updating a standalone structure tree without moving text", async function () {
+    const span = textRun("x", "p1R_mc0");
+    const tree = await renderStandalone(tag("math", tag("mi", span)), span);
+    expect(tree.querySelector("mi").textContent).toEqual("x");
+  });
+
+  it("keeps text runs beside MathML elements without a math ancestor", async function () {
+    const x = textRun("x", "p1R_mc0");
+    const equals = textRun("=", "p1R_mc1");
+    const tree = await merge(
+      [tag("Formula", tag("mi", x), tag("mo", equals))],
+      [x, equals]
+    );
+    const formula = tree.firstChild;
+    expect(formula.querySelector("math > mi").textContent).toEqual("x");
+    expect(formula.querySelector("math > mo").textContent).toEqual("=");
+    expect(x.parentElement).toBe(formula);
+    expect(equals.parentElement).toBe(formula);
+    expect(x.ariaHidden).toEqual("true");
+    expect(equals.ariaHidden).toEqual("true");
+    expect(getSelectedText(tree)).toEqual("x=");
+  });
+
+  it("keeps equation labels inside mtext selectable at their PDF position", async function () {
+    const label = textRun("(2.1)", "p21R_mc94");
+    const math = tag("math", tag("mtext", tag("Lbl", label)));
+    const tree = await merge([tag("Formula", math)], [label]);
+    const layer = tree.parentElement;
+    document.body.append(layer);
+    try {
+      expect(tree.querySelector("math mtext").textContent).toEqual("(2.1)");
+      expect(label.closest("math")).toBeNull();
+      expect(label.ariaHidden).toEqual("true");
+      expect(label.getBoundingClientRect().width).toBeGreaterThan(0);
+    } finally {
+      layer.remove();
+    }
+  });
+
+  function makeFigure(span) {
+    return { ...tag("Figure", span), alt: "Chart", bbox: [0, 0, 10, 10] };
+  }
+
+  function formulaWithFigure(span, attributes) {
+    return { ...tag("Formula", makeFigure(span)), ...attributes };
+  }
+
+  it("labels the figure itself when the page dimensions are unknown", async function () {
+    const image = emptyContent();
+    const tree = await build(tag("Root", makeFigure(image)), null).render();
+    const figure = tree.querySelector('[role="figure"]');
+    expect(figure.ariaLabel).toEqual("Chart");
+    expect(figure.getAttribute("aria-owns")).toEqual(image.id);
+  });
+
+  it("groups an image with a text run sharing its MCID", async function () {
+    const text = textRun("Label", "p1R_mc0");
+    const tree = await merge([makeFigure(text)], [text]);
+    const group = tree.querySelector('[role="figure"] > #p1R_mc0');
+    expect(group.className).toEqual("markedContent");
+    expect(group.firstChild).toBe(text);
+    expect(text.id).toEqual("");
+    expect(group.lastChild.role).toEqual("img");
+  });
+
+  it("keeps the text of a figure inside a formula beside the math", async function () {
+    const text = textRun("x", "p1R_mc0");
+    const tree = await merge([formulaWithFigure(text)], [text]);
+    const math = tree.querySelector("math");
+    expect(math.textContent).toEqual("x");
+    expect(math.childElementCount).toEqual(0);
+    const group = math.nextSibling;
+    expect(group.id).toEqual("p1R_mc0");
+    expect(group.ariaHidden).toEqual("true");
+    expect(group.firstChild).toBe(text);
+    expect(group.lastChild.role).toEqual("img");
+  });
+
+  it("exposes the image label when a formula has no usable alt text", async function () {
+    for (const alt of [undefined, "\x00", "  "]) {
+      const image = emptyContent();
+      const formula = formulaWithFigure(image, { alt, lang: "fr" });
+      const tree = await merge([formula], [image]);
+
+      expect(tree.querySelector("math")).toBeNull();
+      expect(tree.querySelector('[role="img"]')).toBe(image);
+      expect(image.ariaLabel).toEqual("Chart");
+      expect(image.lang).toEqual("fr");
+      expect(image.closest('[aria-hidden="true"]')).toBeNull();
+    }
+  });
+
+  it("only hides the image belonging to the labeled formula", async function () {
+    const first = emptyContent();
+    const second = emptyContent("p1R_mc1");
+    const formulas = tag(
+      "Formula",
+      formulaWithFigure(first, { alt: "E = mc2" }),
+      formulaWithFigure(second)
+    );
+    await merge([formulas], [first, second]);
+
+    expect(first.parentElement).toBe(second.parentElement);
+    expect(first.ariaHidden).toEqual("true");
+    expect(second.ariaHidden).toBeNull();
+  });
+
+  it("hides a labeled formula's image in a standalone text layer", async function () {
+    const image = emptyContent();
+    const formula = formulaWithFigure(image, { alt: "E = mc2" });
+    const tree = await renderStandalone(formula, image);
+    expect(tree.querySelector("math").ariaLabel).toEqual(formula.alt);
+  });
+
+  it("keeps the content of nested formulas beside the outermost math", async function () {
+    const nested = textRun("x", "p1R_mc0");
+    const inText = textRun("y", "p1R_mc1");
+    const tree = await merge(
+      [
+        tag("Formula", tag("Formula", nested)),
+        tag("Formula", tag("math", tag("mtext", tag("Formula", inText)))),
+      ],
+      [nested, inText]
+    );
+    for (const run of [nested, inText]) {
+      expect(run.closest("math")).toBeNull();
+      expect(run.ariaHidden).toEqual("true");
+      expect(run.previousSibling.localName).toEqual("math");
+      expect(run.previousSibling.textContent).toEqual(run.textContent);
+    }
+    expect(tree.textContent).toEqual("xxyy");
+  });
+
+  it("preserves embedded MathML inside a tagged formula", async function () {
+    if (!FeatureTest.isSanitizerSupported) {
+      pending("The HTML Sanitizer API is not supported.");
+    }
+    const base = textRun("x", "p1R_mc0");
+    const exponent = textRun("2", "p1R_mc1");
+    const inner = {
+      ...tag("Formula", base, exponent),
+      mathML: "<math><msup><mi>x</mi><mn>2</mn></msup></math>",
+    };
+    const tree = await merge([tag("Formula", inner)], [base, exponent]);
+    const math = tree.querySelector("math");
+    expect(math.querySelector("msup > mi").textContent).toEqual("x");
+    expect(math.querySelector("msup > mn").textContent).toEqual("2");
+    expect(math.nextSibling).toBe(base);
+    expect(base.nextSibling).toBe(exponent);
+    expect(getSelectedText(tree)).toEqual("x2");
+  });
+
+  it("removes empty nested formulas when only an image remains", async function () {
+    const image = emptyContent();
+    const outer = tag("Formula", formulaWithFigure(image));
+    const tree = await merge([outer], [image]);
+    expect(tree.querySelector("math")).toBeNull();
+    expect(tree.querySelector('[role="img"]')).toBe(image);
+    expect(image.ariaHidden).toBeNull();
+  });
+
+  it("keeps the operands of a fraction containing an image", async function () {
+    const direct = emptyContent();
+    const wrapped = emptyContent("p1R_mc1");
+    const two = textRun("2", "p1R_mc2");
+    const three = textRun("3", "p1R_mc3");
+    const tree = await merge(
+      [
+        tag(
+          "Formula",
+          tag(
+            "math",
+            tag("mfrac", makeFigure(direct), tag("mn", two)),
+            tag("mfrac", tag("mn", three), tag("mrow", makeFigure(wrapped)))
+          )
+        ),
+      ],
+      [direct, wrapped, two, three]
+    );
+    const operands = Array.from(tree.querySelectorAll("mfrac"), fraction =>
+      Array.from(fraction.children, child => child.textContent)
+    );
+    expect(operands).toEqual([
+      ["", "2"],
+      ["3", ""],
+    ]);
+    for (const image of [direct, wrapped]) {
+      expect(image.closest("math")).toBeNull();
+      expect(image.ariaHidden).toBeNull();
+    }
+  });
+
+  it("uses the outermost usable label for a formula image", async function () {
+    const outer = "E = mc2";
+    const inner = "Inner label";
+    for (const [role, outerAlt, innerAlt, expected] of [
+      ["Formula", outer, undefined, outer],
+      ["Formula", undefined, inner, inner],
+      ["Formula", outer, inner, outer],
+      ["math", outer, undefined, outer],
+      ["math", outer, inner, outer],
+      ["math", "\x00", inner, inner],
+      ["math", "  ", inner, inner],
+      ["math", "\x00", undefined, null],
+      ["math", "  ", undefined, null],
+    ]) {
+      const image = emptyContent();
+      const content = innerAlt
+        ? formulaWithFigure(image, { alt: innerAlt })
+        : makeFigure(image);
+      const isTagged = role === "math";
+      const child = isTagged && innerAlt ? tag("mtext", content) : content;
+      const node = { ...tag(role, child), alt: outerAlt };
+      const formula = isTagged ? tag("Formula", node) : node;
+      const tree = await merge([formula], [image]);
+      const labels = Array.from(
+        tree.querySelectorAll("math[aria-label]"),
+        math => math.ariaLabel
+      );
+      const context = JSON.stringify([role, outerAlt, innerAlt]);
+      expect(labels)
+        .withContext(context)
+        .toEqual(expected ? [expected] : []);
+      expect(image.closest("math")).withContext(context).toBeNull();
+      expect(image.ariaHidden)
+        .withContext(context)
+        .toEqual(expected ? "true" : null);
+      if (!expected) {
+        expect(tree.querySelector("math")).withContext(context).toBeNull();
+        expect(image.ariaLabel).withContext(context).toEqual("Chart");
+      }
+    }
+  });
+
+  it("uses a Formula label as a fallback for its tagged math child", async function () {
+    const image = emptyContent();
+    const text = textRun("x", "p1R_mc1");
+    const formulas = [makeFigure(image), tag("mi", text)].map(child => ({
+      ...tag("Formula", { ...tag("math", child), alt: "Tagged" }),
+      alt: "Fallback",
+    }));
+    const tree = await merge(formulas, [image, text]);
+    expect(
+      Array.from(tree.querySelectorAll("math"), math => math.ariaLabel)
+    ).toEqual(["Fallback", "Tagged"]);
+    expect(tree.querySelector("[aria-description]")).toBeNull();
+    expect(image.ariaHidden).toEqual("true");
+  });
+
+  it("preserves a labeled fraction's operands when its image has its own label", async function () {
+    const image = emptyContent();
+    const two = textRun("2", "p1R_mc1");
+    const numerator = formulaWithFigure(image, { alt: "Numerator" });
+    const math = {
+      ...tag("math", tag("mfrac", numerator, tag("mn", two))),
+      alt: "One half",
+    };
+    const tree = await merge([tag("Formula", math)], [image, two]);
+    const fraction = tree.querySelector("mfrac");
+    expect(Array.from(fraction.children, el => el.localName)).toEqual([
+      "mrow",
+      "mn",
+    ]);
+    expect(fraction.lastChild.textContent).toEqual("2");
+    expect(tree.querySelector("math").ariaLabel).toEqual("One half");
+    expect(fraction.querySelector("[aria-label]")).toBeNull();
+    expect(image.ariaHidden).toEqual("true");
+    expect(getSelectedText(tree)).toEqual("2");
+  });
+
+  it("labels a formula with its alt text only when it has no text", async function () {
+    const alt = "E = mc2";
+    const paths = emptyContent();
+    let tree = await merge([{ ...tag("Formula", paths), alt }], [paths]);
+    expect(tree.querySelector("math").ariaLabel).toEqual(alt);
+
+    const image = emptyContent();
+    tree = await merge(
+      [formulaWithFigure(image, { alt, lang: "fr" })],
+      [image]
+    );
+    const math = tree.querySelector("math");
+    expect(math.ariaLabel).toEqual(alt);
+    expect(math.getAttribute("lang")).toEqual("fr");
+    expect(math.nextSibling).toBe(image);
+    expect(image.ariaHidden).toEqual("true");
+
+    const text = textRun("E", "p1R_mc0");
+    tree = await merge([{ ...tag("Formula", text), alt }], [text]);
+    expect(tree.querySelector("math").textContent).toEqual("E");
+    expect(tree.querySelector("math").ariaLabel).toBeNull();
+  });
+
+  it("merges marked content in structure order without cloning text", async function () {
+    const paragraph = textRun("Text", "p1R_mc0");
+    const heading = textRun("Title", "p1R_mc1");
+    const annotation = { type: "annotation", id: "pdfjs_internal_id_1R" };
+    const tree = await merge(
+      [tag("H1", heading), tag("P", paragraph), annotation],
+      [paragraph, heading]
+    );
+    expect(tree.parentElement.firstChild).toBe(tree);
+    expect(tree.firstChild).toBe(heading);
+    expect(heading.role).toEqual("heading");
+    expect(heading.ariaLevel).toEqual("1");
+    expect(heading.nextSibling).toBe(paragraph);
+    expect(tree.lastChild.getAttribute("aria-owns")).toEqual(annotation.id);
+  });
+
+  it("keeps a single run's paragraph role when attaching annotations", async function () {
+    const text = textRun("Text", "p1R_mc0");
+    const tree = await merge([tag("P", tag("Span", text))], [text]);
+    expect(tree.firstChild).toBe(text);
+    expect(text.role).toEqual("paragraph");
+
+    const manager = new TextAccessibilityManager();
+    manager.setTextMapping([text]);
+    manager.enable();
+    const annotation = document.createElement("section");
+    annotation.id = "pdfjs_internal_id_1R";
+    expect(manager.addPointerInTextLayer(annotation, false)).toEqual(text.id);
+    expect(text.role).toEqual("paragraph");
+    manager.removePointerInTextLayer(annotation);
+    expect(text.role).toEqual("paragraph");
+    manager.disable();
+  });
+
+  it("removes plain structure spans but keeps their language when present", async function () {
+    const title = textRun("PDF Reference", "p333280R_mc0");
+    const translation = textRun("Référence PDF", "p333280R_mc1");
+    const translated = { ...tag("Span", translation), lang: "fr" };
+    const tree = await merge(
+      [tag("P", tag("Span", title), translated)],
+      [title, translation]
+    );
+    const paragraph = tree.querySelector('[role="paragraph"]');
+    expect(paragraph.firstChild).toBe(title);
+    expect(paragraph.lastChild.lang).toEqual("fr");
+    expect(paragraph.lastChild.firstChild).toBe(translation);
+  });
+
+  it("keeps untagged text outside adjacent roles, including inside artifacts", async function () {
+    for (const [start, count] of [
+      [0, 0],
+      [0, 5],
+      [1, 2],
+      [2, 2],
+    ]) {
+      const a = textRun("A", "p1R_mc0");
+      const b = textRun("B", "p1R_mc1");
+      const runs = [textRun("before"), a, textRun("X"), b, textRun("after")];
+      const hidden = runs.slice(start, start + count);
+      if (count) {
+        const artifact = document.createElement("span");
+        artifact.className = "markedContent";
+        artifact.ariaHidden = "true";
+        artifact.append(...hidden);
+        runs.splice(start, count, artifact);
+      }
+      const tree = await merge([tag("H1", a), tag("P", b)], runs);
+      expect(tree.parentElement.textContent).toEqual("beforeAXBafter");
+      expect(tree.querySelector('[role="heading"]')).toBe(a);
+      expect(tree.querySelector('[role="paragraph"]')).toBe(b);
+      for (const run of [a, b]) {
+        expect(run.ariaHidden).toEqual(hidden.includes(run) ? "true" : null);
+      }
+      expect(a.textContent).toEqual("A");
+      expect(b.textContent).toEqual("B");
     }
   });
 

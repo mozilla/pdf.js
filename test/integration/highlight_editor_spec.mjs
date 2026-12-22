@@ -1244,6 +1244,14 @@ describe("Highlight Editor", () => {
         0.25
       );
     });
+
+    it("creates a text highlight inside a tagged heading", async () => {
+      await checkQuadPoints(
+        "structure_simple.pdf",
+        "Heading 1",
+        [6, 782, 96, 782, 6, 758, 96, 758]
+      );
+    });
   });
 
   describe("Editor must be unselected when the color picker is Escaped", () => {

@@ -16,6 +16,7 @@
 import { AbortException, isNodeJS } from "../../src/shared/util.js";
 import {
   buildGetDocumentParams,
+  buildMarkedContent,
   buildTextPdf,
   buildToUnicodeTextPdf,
   buildVerticalTextPdf,
@@ -28,6 +29,7 @@ import { getDocument } from "../../src/display/api.js";
 import { OutputScale } from "../../src/display/output_scale.js";
 import { PageViewport } from "../../src/display/page_viewport.js";
 import { TextHighlighter } from "../../web/text_highlighter.js";
+import { TextLayerBuilder } from "../../web/text_layer_builder.js";
 import { yieldToEventLoop } from "../../src/display/display_utils.js";
 
 function getTextLayout({ textDivs }) {
@@ -71,7 +73,7 @@ function createTextContent(items, style) {
     transform: [10, 0, 0, 10, 10, 700],
   };
   return {
-    items: items.map(item => ({ ...defaults, ...item })),
+    items: items.map(item => (item.type ? item : { ...defaults, ...item })),
     styles: { f1: { fontFamily: "sans-serif", vertical: false, ...style } },
     lang: "en",
   };
@@ -288,6 +290,77 @@ describe("textLayer", function () {
     expect(getTextLayout(textLayer2)).toEqual(serialLayout2);
 
     await loadingTask.destroy();
+  });
+
+  it("restores the original runs after a partially failed structure merge", async function () {
+    const pdfPage = {
+      loadingParams: {},
+      streamTextContent: () =>
+        createTextContent([{ str: "Heading", hasEOL: true }, { str: "Body" }]),
+    };
+    const onAppend = jasmine.createSpy("onAppend");
+    const layer = new TextLayerBuilder({ pdfPage, onAppend });
+    const structTreeLayer = {
+      render: async () => document.createElement("span"),
+      updateTextLayer(div) {
+        div.replaceChildren();
+        throw new Error("Invalid structure");
+      },
+    };
+    try {
+      await layer.render({ viewport: createViewport(), structTreeLayer });
+      expect(onAppend).toHaveBeenCalledOnceWith(layer.div);
+      expect(layer.div.textContent).toEqual("Heading\nBody");
+    } finally {
+      layer.cancel();
+    }
+  });
+
+  it("drops empty artifacts but keeps the hidden page number", async function () {
+    const { container } = await renderItems([
+      ...buildMarkedContent(null, [], "Artifact"),
+      ...buildMarkedContent(null, [{ str: "1" }], "Artifact"),
+    ]);
+    expect(container.childElementCount).toEqual(1);
+    expect(container.firstChild.ariaHidden).toEqual("true");
+    expect(container.firstChild.textContent).toEqual("1");
+  });
+
+  it("puts an MCID on a single child without overwriting a nested MCID", async function () {
+    const { container, textDivs } = await renderItems([
+      ...buildMarkedContent("p1R_mc0", [{}], "Artifact"),
+      ...buildMarkedContent("p1R_mc1", [{}, {}]),
+      ...buildMarkedContent("p1R_mc2", buildMarkedContent("p1R_mc3", [{}])),
+      ...buildMarkedContent("p1R_mc4", [], "Artifact"),
+    ]);
+
+    const [single, multiple, nested, empty] = container.children;
+    expect(single).toBe(textDivs[0]);
+    expect(single.id).toEqual("p1R_mc0");
+    expect(single.ariaHidden).toEqual("true");
+    expect(single.hasAttribute("class")).toBeFalse();
+    expect(multiple.id).toEqual("p1R_mc1");
+    expect(multiple.className).toEqual("markedContent");
+    expect(multiple.childElementCount).toEqual(2);
+    expect(nested.id).toEqual("p1R_mc2");
+    expect(nested.firstChild).toBe(textDivs[3]);
+    expect(nested.firstChild.id).toEqual("p1R_mc3");
+    expect(empty.id).toEqual("p1R_mc4");
+    expect(empty.hasChildNodes()).toBeFalse();
+  });
+
+  it("keeps marked content when the stream ends inside a group", async function () {
+    const items = buildMarkedContent("p1R_mc0", [
+      { str: "A" },
+      ...buildMarkedContent("p1R_mc1", [{ str: "B" }]),
+    ]);
+    items.pop(); // Stop before the outer end marker.
+    const { container, textDivs } = await renderItems(items);
+    const group = container.firstChild;
+    expect(group.id).toEqual("p1R_mc0");
+    expect(group.textContent).toEqual("AB");
+    expect(group.lastChild).toBe(textDivs[1]);
+    expect(group.lastChild.id).toEqual("p1R_mc1");
   });
 
   it("renders line breaks independently of the text item boundaries", async function () {
