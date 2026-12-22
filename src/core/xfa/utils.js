@@ -22,8 +22,10 @@ const dimConverters = {
   mm: x => (x / (10 * 2.54)) * 72,
   in: x => x * 72,
   px: x => x,
+  pc: x => x * 12,
+  mp: x => x / 1000,
 };
-const measurementPattern = /([+-]?\d+\.?\d*)(.*)/;
+const measurementPattern = /([+-]?(?:\d+\.?\d*|\.\d+))(.*)/;
 
 function stripQuotes(str) {
   return str.startsWith("'") || str.startsWith('"') ? str.slice(1, -1) : str;

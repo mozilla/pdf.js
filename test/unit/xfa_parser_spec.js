@@ -288,6 +288,25 @@ describe("XFAParser", function () {
       expect(body).toEqual(expected);
     });
 
+    it("should parse measurements with a leading decimal point and in pc or mp units", function () {
+      const xml = `
+<?xml version="1.0"?>
+<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/">
+  <template xmlns="http://www.xfa.org/schema/xfa-template/3.3">
+    <subform>
+      <field x=".5in" y="-.25in" w="2pc" h="12000mp"/>
+    </subform>
+  </template>
+</xdp:xdp>
+      `;
+      const root = new XFAParser().parse(xml)[$dump]();
+      const field = root.template.subform.field;
+      expect(field.x).toEqual(36);
+      expect(field.y).toEqual(-18);
+      expect(field.w).toEqual(24);
+      expect(field.h).toEqual(12);
+    });
+
     it("should parse a xfa document and apply some prototypes", function () {
       const xml = `
 <?xml version="1.0"?>
