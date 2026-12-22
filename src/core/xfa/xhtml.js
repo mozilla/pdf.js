@@ -99,7 +99,15 @@ const StyleMapping = new Map([
   ],
   ["letter-spacing", value => measureToString(getMeasurement(value))],
   ["line-height", value => measureToString(getMeasurement(value))],
-  ["margin", value => measureToString(getMeasurement(value))],
+  [
+    "margin",
+    value =>
+      value
+        .trim()
+        .split(/\s+/)
+        .map(v => measureToString(getMeasurement(v)))
+        .join(" "),
+  ],
   ["margin-bottom", value => measureToString(getMeasurement(value))],
   ["margin-left", value => measureToString(getMeasurement(value))],
   ["margin-right", value => measureToString(getMeasurement(value))],
@@ -264,7 +272,7 @@ class XhtmlObject extends XmlObject {
           xfaFont.letterSpacing = getMeasurement(value);
           break;
         case "margin":
-          const values = value.split(/ \t/).map(getMeasurement);
+          const values = value.trim().split(/\s+/).map(getMeasurement);
           switch (values.length) {
             case 1:
               margin.top =
@@ -284,9 +292,9 @@ class XhtmlObject extends XmlObject {
               break;
             case 4:
               margin.top = values[0];
-              margin.left = values[1];
+              margin.right = values[1];
               margin.bottom = values[2];
-              margin.right = values[3];
+              margin.left = values[3];
               break;
           }
           break;

@@ -18,7 +18,9 @@ import {
   $getChildren,
   $getChildrenByClass,
   $getChildrenByName,
+  $pushGlyphs,
   $text,
+  $toHTML,
 } from "../../src/core/xfa/symbol_utils.js";
 import { Binder } from "../../src/core/xfa/bind.js";
 import { searchNode } from "../../src/core/xfa/som.js";
@@ -416,6 +418,38 @@ describe("XFAParser", function () {
           " Successive lines are not indented.\n",
           " This is the last line of the paragraph.\n ",
         ].join("")
+      );
+    });
+
+    it("should use every value of the margin shorthand in xhtml styles", function () {
+      const xml = `
+<?xml version="1.0"?>
+<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/">
+  <template xmlns="http://www.xfa.org/schema/xfa-template/3.3">
+    <extras>
+      <text>
+        <body xmlns="http://www.w3.org/1999/xhtml">
+          <p style="margin:1pt 2pt 3pt 4pt">Hello</p>
+        </body>
+      </text>
+    </extras>
+  </template>
+</xdp:xdp>
+      `;
+      const root = new XFAParser().parse(xml)[$dump]();
+      const p = root.template.extras.text.$content[$getChildren]()[0];
+      let margin = null;
+      p[$pushGlyphs]({
+        pushData(xfaFont, m) {
+          margin = m;
+        },
+        addPara() {},
+        addString() {},
+        popFont() {},
+      });
+      expect(margin).toEqual({ top: 1, right: 2, bottom: 3, left: 4 });
+      expect(p[$toHTML]().html.attributes.style.margin).toEqual(
+        "1px 2px 3px 4px"
       );
     });
 
