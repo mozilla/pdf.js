@@ -36,6 +36,9 @@ function loadAndWait(filename, selector, zoom, setups, options, viewport) {
   return Promise.all(
     global.integrationSessions.map(async session => {
       const page = await session.browser.newPage();
+      // Called right away since the rest of the setup (including waiting for
+      // the selector) can itself time out.
+      setups?.onPageCreated?.(page);
       settleEditorBeforeInput(page);
 
       if (viewport) {
@@ -156,6 +159,26 @@ function closePages(pages) {
   return Promise.all(pages.map(([_, page]) => closeSinglePage(page)));
 }
 
+const openedPages = [];
+
+async function withPages(filename, selector, callback, zoom) {
+  const pages = await loadAndWait(filename, selector, zoom, {
+    onPageCreated: page => openedPages.push(page),
+  });
+  await Promise.all(
+    pages.map(([browserName, page]) => callback(browserName, page))
+  );
+}
+
+/**
+ * Close the pages opened by `withPages`. This is called in a global `afterEach`
+ * because, unlike a `finally` block in the test itself, it also runs right away
+ * when a test times out.
+ */
+function closeOpenedPages() {
+  return Promise.all(openedPages.splice(0).map(closeSinglePage));
+}
+
 /**
  * @param {Page} page
  * @returns {Promise<object>} The names of the loaded text layer fonts and of
@@ -179,28 +202,33 @@ function getTextLayerFonts(page) {
 }
 
 async function closeSinglePage(page) {
-  const coverage = await page.evaluate(async () => {
-    // Close the viewer gracefully, and clear local storage to avoid state
-    // leaking from one test to another.
-    await window.PDFViewerApplication.testingClose();
-    window.localStorage.clear();
+  try {
+    const coverage = await page.evaluate(async () => {
+      // Close the viewer gracefully, and clear local storage to avoid state
+      // leaking from one test to another.
+      await window.PDFViewerApplication.testingClose();
+      window.localStorage.clear();
 
-    // Serialize the coverage data to a JSON string because that is a lot
-    // faster/cheaper to transfer from the browser to Node.js over the WebDriver
-    // BiDi protocol, otherwise Puppeteer's (significantly slower) serialization
-    // logic kicks in (see https://github.com/puppeteer/puppeteer/issues/2427).
-    return {
-      page: window.__coverage__ ? JSON.stringify(window.__coverage__) : null,
-      workers: window.__worker_coverage__?.map(c => JSON.stringify(c)) ?? null,
-    };
-  });
+      // Serialize the coverage data to a JSON string because that is a lot
+      // faster/cheaper to transfer from the browser to Node.js over the
+      // WebDriver BiDi protocol, otherwise Puppeteer's (significantly slower)
+      // serialization logic kicks in (see
+      // https://github.com/puppeteer/puppeteer/issues/2427).
+      return {
+        page: window.__coverage__ ? JSON.stringify(window.__coverage__) : null,
+        workers:
+          window.__worker_coverage__?.map(c => JSON.stringify(c)) ?? null,
+      };
+    });
 
-  if (coverage.page) {
-    mergeCoverageIntoGlobal(JSON.parse(coverage.page));
+    if (coverage.page) {
+      mergeCoverageIntoGlobal(JSON.parse(coverage.page));
+    }
+    coverage.workers?.map(c => mergeCoverageIntoGlobal(JSON.parse(c)));
+  } finally {
+    // Always close the page, even if the viewer never initialized.
+    await page.close({ runBeforeUnload: false });
   }
-  coverage.workers?.map(c => mergeCoverageIntoGlobal(JSON.parse(c)));
-
-  await page.close({ runBeforeUnload: false });
 }
 
 async function waitForScripting(page) {
@@ -479,21 +507,6 @@ async function unselectEditor(page, selector) {
 
 async function waitForUnselectedEditor(page, selector) {
   return page.waitForSelector(`${selector}:not(.selectedEditor)`);
-}
-
-async function mockClipboard(pages) {
-  return Promise.all(
-    pages.map(async ([_, page]) => {
-      await page.evaluate(() => {
-        let data = null;
-        const clipboard = {
-          writeText: async text => (data = text),
-          readText: async () => data,
-        };
-        Object.defineProperty(navigator, "clipboard", { value: clipboard });
-      });
-    })
-  );
 }
 
 async function copy(page) {
@@ -1269,6 +1282,7 @@ export {
   awaitPromise,
   clearEditors,
   clearInput,
+  closeOpenedPages,
   closePages,
   closeSinglePage,
   copy,
@@ -1318,7 +1332,6 @@ export {
   kbSelectAll,
   kbUndo,
   loadAndWait,
-  mockClipboard,
   moveEditor,
   paste,
   pasteFromClipboard,
@@ -1353,4 +1366,5 @@ export {
   waitForTimeout,
   waitForTooltipToBe,
   waitForUnselectedEditor,
+  withPages,
 };

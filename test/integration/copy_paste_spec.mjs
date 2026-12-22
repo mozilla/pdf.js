@@ -14,168 +14,66 @@
  */
 
 import {
-  closePages,
+  awaitPromise,
   copy,
+  createPromise,
   kbSelectAll,
-  loadAndWait,
-  mockClipboard,
-  waitForEvent,
+  withPages,
 } from "./test_utils.mjs";
 
-const selectAll = async page => {
-  await waitForEvent({
-    page,
-    eventName: "selectionchange",
-    action: () => kbSelectAll(page),
+async function copyAll(page) {
+  const clipboard = await createPromise(page, resolve => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: resolve },
+    });
   });
-
+  await kbSelectAll(page);
   await page.waitForFunction(() => {
     const selection = document.getSelection();
     const hiddenCopyElement = document.getElementById("hiddenCopyElement");
     return selection.containsNode(hiddenCopyElement);
   });
-};
+  await copy(page);
+  return awaitPromise(clipboard);
+}
 
 describe("Copy and paste", () => {
-  describe("all text", () => {
-    let pages;
-
-    beforeEach(async () => {
-      pages = await loadAndWait("tracemonkey.pdf", "#hiddenCopyElement", 100);
-      await mockClipboard(pages);
-    });
-
-    afterEach(async () => {
-      await closePages(pages);
-    });
-
-    it("must check that we've all the contents on copy/paste", async () => {
-      await Promise.all(
-        pages.map(async ([browserName, page]) => {
-          await page.waitForSelector(
-            ".page[data-page-number='1'] .textLayer .endOfContent"
-          );
-          await selectAll(page);
-
-          await copy(page);
-          await page.waitForFunction(
-            `document.querySelector('#viewerContainer').style.cursor !== "wait"`
-          );
-
-          await page.waitForFunction(
-            async () =>
-              !!(await navigator.clipboard.readText())?.includes(
-                "Dynamic languages such as JavaScript"
-              )
-          );
-          const text = await page.evaluate(() =>
-            navigator.clipboard.readText()
-          );
-
-          expect(
-            text.includes("This section provides an overview of our system")
-          )
-            .withContext(`In ${browserName}`)
-            .toBeTrue();
-          expect(
-            text.includes(
-              "are represented by function calls. This makes the LIR used by"
-            )
-          )
-            .withContext(`In ${browserName}`)
-            .toBeTrue();
-          expect(
-            text.includes("When compiling loops, we consult the oracle before")
-          )
-            .withContext(`In ${browserName}`)
-            .toBeTrue();
-          expect(text.includes("Nested Trace Tree Formation"))
-            .withContext(`In ${browserName}`)
-            .toBeTrue();
-          expect(
-            text.includes(
-              "An important detail is that the call to the inner trace"
-            )
-          )
-            .withContext(`In ${browserName}`)
-            .toBeTrue();
-          expect(text.includes("When trace recording is completed, nanojit"))
-            .withContext(`In ${browserName}`)
-            .toBeTrue();
-          expect(
-            text.includes(
-              "SpiderMonkey, like many VMs, needs to preempt the user program"
-            )
-          )
-            .withContext(`In ${browserName}`)
-            .toBeTrue();
-          expect(
-            text.includes(
-              "Using similar computations, we find that trace recording takes"
-            )
-          )
-            .withContext(`In ${browserName}`)
-            .toBeTrue();
-          expect(
-            text.includes(
-              "specialization algorithm. We also described our trace compiler"
-            )
-          )
-            .withContext(`In ${browserName}`)
-            .toBeTrue();
-          expect(
-            text.includes(
-              "dynamic optimization system. In Proceedings of the ACM SIGPLAN"
-            )
-          )
-            .withContext(`In ${browserName}`)
-            .toBeTrue();
-        })
-      );
-    });
+  it("copies text from all pages", async () => {
+    await withPages(
+      "tracemonkey.pdf",
+      ".textLayer .endOfContent",
+      async (browserName, page) => {
+        const text = await copyAll(page);
+        for (const excerpt of [
+          "Dynamic languages such as JavaScript",
+          "This section provides an overview of our system",
+          "are represented by function calls. This makes the LIR used by",
+          "When compiling loops, we consult the oracle before",
+          "Nested Trace Tree Formation",
+          "An important detail is that the call to the inner trace",
+          "When trace recording is completed, nanojit",
+          "SpiderMonkey, like many VMs, needs to preempt the user program",
+          "Using similar computations, we find that trace recording takes",
+          "specialization algorithm. We also described our trace compiler",
+          "dynamic optimization system. In Proceedings of the ACM SIGPLAN",
+        ]) {
+          expect(text).withContext(browserName).toContain(excerpt);
+        }
+      },
+      100
+    );
   });
-  describe("Copy/paste and ligatures", () => {
-    let pages;
 
-    beforeEach(async () => {
-      pages = await loadAndWait(
-        "copy_paste_ligatures.pdf",
-        "#hiddenCopyElement",
-        100
-      );
-      await mockClipboard(pages);
-    });
-
-    afterEach(async () => {
-      await closePages(pages);
-    });
-
-    it("must check that the ligatures have been removed when the text has been copied", async () => {
-      await Promise.all(
-        pages.map(async ([browserName, page]) => {
-          await page.waitForSelector(
-            ".page[data-page-number='1'] .textLayer .endOfContent"
-          );
-          await selectAll(page);
-
-          await copy(page);
-          await page.waitForFunction(
-            `document.querySelector('#viewerContainer').style.cursor !== "wait"`
-          );
-
-          await page.waitForFunction(
-            async () => !!(await navigator.clipboard.readText())
-          );
-
-          const text = await page.evaluate(() =>
-            navigator.clipboard.readText()
-          );
-
-          expect(text)
-            .withContext(`In ${browserName}`)
-            .toEqual("abcdeffffiflffifflſtstghijklmno");
-        })
-      );
-    });
+  it("expands ligatures when copying text", async () => {
+    await withPages(
+      "copy_paste_ligatures.pdf",
+      ".textLayer .endOfContent",
+      async (browserName, page) => {
+        expect(await copyAll(page))
+          .withContext(browserName)
+          .toEqual("abcdeffffiflffifflſtstghijklmno");
+      },
+      100
+    );
   });
 });
