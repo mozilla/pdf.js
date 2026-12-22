@@ -846,14 +846,21 @@ class FreeTextEditor extends AnnotationEditor {
       return this.serializeDeleted();
     }
 
+    const style = this.isAttachedToDOM
+      ? getComputedStyle(this.editorDiv)
+      : null;
     const color = AnnotationEditor._colorManager.convert(
-      this.isAttachedToDOM ? getComputedStyle(this.editorDiv).color : this.color
+      style?.color ?? this.color
     );
     const serialized = Object.assign(super.serialize(isForCopying), {
       color,
       fontSize: this.#fontSize,
       value: FreeTextEditor.#serializeContent(this.#content),
     });
+    // The print canvas doesn't inherit the direction of the editor layer.
+    if ((style?.direction ?? this._uiManager.direction) === "rtl") {
+      serialized.isRTL = true;
+    }
     if (!isForCopying && this.annotationElementId) {
       const {
         value,
