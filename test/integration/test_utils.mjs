@@ -428,6 +428,7 @@ async function waitForEvent({
   } else if (!success) {
     console.warn(`waitForEvent: ${eventName} triggered, but validation failed`);
   }
+  return !!success;
 }
 
 async function countStorageEntries(page) {

@@ -252,6 +252,13 @@ describe("Text layer", () => {
       );
     }
 
+    async function dragToSelect(page, start, end) {
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await moveInSteps(page, start, end, 20);
+      await page.mouse.up();
+    }
+
     async function selectSomeText(page) {
       const [start, end] = await Promise.all([
         getSpanRectFromText(
@@ -265,10 +272,7 @@ describe("Text layer", () => {
           "them, and compiles them to fast native code. We call such a se-"
         ).then(belowEndPosition),
       ]);
-      await page.mouse.move(start.x, start.y);
-      await page.mouse.down();
-      await moveInSteps(page, start, end, 20);
-      await page.mouse.up();
+      await dragToSelect(page, start, end);
     }
 
     /**
@@ -659,23 +663,7 @@ describe("Text layer", () => {
         it("in a single page", async () => {
           await Promise.all(
             pages.map(async ([browserName, page]) => {
-              const [positionStart, positionEnd] = await Promise.all([
-                getSpanRectFromText(
-                  page,
-                  1,
-                  "(frequently executed) bytecode sequences, records"
-                ).then(middlePosition),
-                getSpanRectFromText(
-                  page,
-                  1,
-                  "them, and compiles them to fast native code. We call such a se-"
-                ).then(belowEndPosition),
-              ]);
-
-              await page.mouse.move(positionStart.x, positionStart.y);
-              await page.mouse.down();
-              await moveInSteps(page, positionStart, positionEnd, 20);
-              await page.mouse.up();
+              await selectSomeText(page);
 
               await expectAsync(page)
                 .withContext(`In ${browserName}`)
@@ -790,10 +778,7 @@ describe("Text layer", () => {
                 ).then(belowEndPosition),
               ]);
 
-              await page.mouse.move(positionStart.x, positionStart.y);
-              await page.mouse.down();
-              await moveInSteps(page, positionStart, positionEnd, 20);
-              await page.mouse.up();
+              await dragToSelect(page, positionStart, positionEnd);
 
               await expectAsync(page)
                 .withContext(`In ${browserName}`)
@@ -851,6 +836,7 @@ describe("Text layer", () => {
       });
 
       describe("when selecting over a link", () => {
+        const linkSelector = getSelector("8R");
         let pages;
 
         beforeEach(async () => {
@@ -872,20 +858,37 @@ describe("Text layer", () => {
           await closePages(pages);
         });
 
+        async function selectIntoLink(page, { backwards = false } = {}) {
+          const [start, end] = await Promise.all([
+            backwards
+              ? getSpanRectFromText(page, 1, "Text").then(middlePosition)
+              : getSpanRectFromText(page, 1, "Link").then(middleLeftPosition),
+            getSpanRectFromText(page, 1, "mozilla.org").then(middlePosition),
+          ]);
+
+          await dragToSelect(page, start, end);
+          return end;
+        }
+
+        async function expectLinkClickable(browserName, page, { x, y }) {
+          const clicked = await waitForEvent({
+            page,
+            eventName: "click",
+            action: () => page.mouse.click(x, y),
+            selector: linkSelector,
+            validator: event => {
+              // Verify the click without navigating away.
+              event.preventDefault();
+              return true;
+            },
+          });
+          expect(clicked).withContext(`In ${browserName}`).toBeTrue();
+        }
+
         it("allows selecting within the link", async () => {
           await Promise.all(
             pages.map(async ([browserName, page]) => {
-              const [positionStart, positionEnd] = await Promise.all([
-                getSpanRectFromText(page, 1, "Link").then(middleLeftPosition),
-                getSpanRectFromText(page, 1, "mozilla.org").then(
-                  middlePosition
-                ),
-              ]);
-
-              await page.mouse.move(positionStart.x, positionStart.y);
-              await page.mouse.down();
-              await moveInSteps(page, positionStart, positionEnd, 20);
-              await page.mouse.up();
+              await selectIntoLink(page);
 
               await expectAsync(page)
                 .withContext(`In ${browserName}`)
@@ -897,17 +900,7 @@ describe("Text layer", () => {
         it("allows selecting within the link when going backwards", async () => {
           await Promise.all(
             pages.map(async ([browserName, page]) => {
-              const [positionStart, positionEnd] = await Promise.all([
-                getSpanRectFromText(page, 1, "Text").then(middlePosition),
-                getSpanRectFromText(page, 1, "mozilla.org").then(
-                  middlePosition
-                ),
-              ]);
-
-              await page.mouse.move(positionStart.x, positionStart.y);
-              await page.mouse.down();
-              await moveInSteps(page, positionStart, positionEnd, 20);
-              await page.mouse.up();
+              await selectIntoLink(page, { backwards: true });
 
               await expectAsync(page)
                 .withContext(`In ${browserName}`)
@@ -919,30 +912,8 @@ describe("Text layer", () => {
         it("allows clicking the link after selecting", async () => {
           await Promise.all(
             pages.map(async ([browserName, page]) => {
-              const [positionStart, positionEnd] = await Promise.all([
-                getSpanRectFromText(page, 1, "Link").then(middleLeftPosition),
-                getSpanRectFromText(page, 1, "mozilla.org").then(
-                  middlePosition
-                ),
-              ]);
-
-              await page.mouse.move(positionStart.x, positionStart.y);
-              await page.mouse.down();
-              await moveInSteps(page, positionStart, positionEnd, 20);
-              await page.mouse.up();
-
-              await waitForEvent({
-                page,
-                eventName: "click",
-                action: () => page.mouse.click(positionEnd.x, positionEnd.y),
-                selector: "#pdfjs_internal_id_8R",
-                validator: e => {
-                  // Don't navigate to the link destination: the `click` event
-                  // firing is enough validation that the link can be clicked.
-                  e.preventDefault();
-                  return true;
-                },
-              });
+              const end = await selectIntoLink(page);
+              await expectLinkClickable(browserName, page, end);
             })
           );
         });
@@ -950,34 +921,13 @@ describe("Text layer", () => {
         it("allows clicking the link after changing selection with the keyboard", async () => {
           await Promise.all(
             pages.map(async ([browserName, page]) => {
-              const [positionStart, positionEnd] = await Promise.all([
-                getSpanRectFromText(page, 1, "Link").then(middleLeftPosition),
-                getSpanRectFromText(page, 1, "mozilla.org").then(
-                  middlePosition
-                ),
-              ]);
-
-              await page.mouse.move(positionStart.x, positionStart.y);
-              await page.mouse.down();
-              await moveInSteps(page, positionStart, positionEnd, 20);
-              await page.mouse.up();
+              const end = await selectIntoLink(page);
 
               await page.keyboard.down("Shift");
               await page.keyboard.press("ArrowRight");
               await page.keyboard.up("Shift");
 
-              await waitForEvent({
-                page,
-                eventName: "click",
-                action: () => page.mouse.click(positionEnd.x, positionEnd.y),
-                selector: "#pdfjs_internal_id_8R",
-                validator: e => {
-                  // Don't navigate to the link destination: the `click` event
-                  // firing is enough validation that the link can be clicked.
-                  e.preventDefault();
-                  return true;
-                },
-              });
+              await expectLinkClickable(browserName, page, end);
             })
           );
         });
@@ -1511,10 +1461,7 @@ describe("Text layer", () => {
           ).then(belowEndPosition),
         ]);
 
-        await page.mouse.move(initialStart.x, initialStart.y);
-        await page.mouse.down();
-        await moveInSteps(page, initialStart, initialEnd, 20);
-        await page.mouse.up();
+        await dragToSelect(page, initialStart, initialEnd);
 
         await expectAsync(page)
           .withContext(`first selection`)
