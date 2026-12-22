@@ -21,52 +21,50 @@ const CHAR_WIDTH = 6;
 
 // Fixed-width geometry for matches within one text item.
 class RangeStub {
-  #start = null;
+  #line;
 
-  #end = null;
+  #start;
 
-  setStart(node, offset) {
-    this.#start = { node, offset };
+  #end;
+
+  setStart({ line }, offset) {
+    this.#line = line;
+    this.#start = offset;
   }
 
   setEnd(node, offset) {
-    this.#end = { node, offset };
+    this.#end = offset;
   }
 
   getClientRects() {
-    const { node, offset } = this.#start;
     return [
       {
-        left: offset * CHAR_WIDTH,
-        top: node.parentNode.line * LINE_HEIGHT,
-        width: (this.#end.offset - offset) * CHAR_WIDTH,
+        left: this.#start * CHAR_WIDTH,
+        top: this.#line * LINE_HEIGHT,
+        width: (this.#end - this.#start) * CHAR_WIDTH,
         height: LINE_HEIGHT,
       },
     ];
   }
 }
 
-globalThis.Node = { TEXT_NODE: 3 };
+globalThis.NodeFilter = { SHOW_TEXT: 4 };
 globalThis.Range = RangeStub;
-
-function createTextDiv(text, line) {
-  const div = { nodeType: 1, line, parentNode: null, nextSibling: null };
-  div.firstChild = {
-    nodeType: 3,
-    textContent: text,
-    parentNode: div,
-    nextSibling: null,
-  };
-  return div;
-}
+// Each run stands in for its own single text node.
+globalThis.document = {
+  createTreeWalker: node => ({
+    nextNode() {
+      const current = node;
+      node = null;
+      return current;
+    },
+  }),
+};
 
 function createPageView(texts) {
-  const highlighter = new TextHighlighter({
-    findController: null,
-    eventBus: null,
-    pageIndex: 0,
-  });
-  highlighter.setTextMapping(texts.map(createTextDiv), texts);
+  const highlighter = new TextHighlighter({ pageIndex: 0 });
+  const runs = texts.map(({ length }, line) => ({ length, line }));
+  highlighter.setTextMapping(runs, texts);
   const viewport = new PageViewport({
     viewBox: [0, 0, 612, 792],
     userUnit: 1,

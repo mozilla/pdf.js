@@ -463,4 +463,63 @@ describe("autolinker", function () {
       );
     });
   });
+
+  describe("reordered_inferred_links.pdf", function () {
+    let pages;
+
+    beforeEach(async () => {
+      pages = await loadAndWait(
+        "reordered_inferred_links.pdf",
+        ".annotationLayer",
+        null,
+        { eventBusSetup: recordInitialLinkAnnotationsEvent },
+        { enableAutoLinking: true }
+      );
+    });
+
+    afterEach(async () => {
+      await closePages(pages);
+    });
+
+    it("must only cover the text of links split in the structure tree", async () => {
+      await Promise.all(
+        pages.map(async ([browserName, page]) => {
+          await awaitPromise(await waitForInitialLinkAnnotations(page));
+
+          // In the structure tree, the first link is split by some unrelated
+          // text and the two parts of the second one are reversed.
+          const urlsAtText = await page.evaluate(() => {
+            const spans = [
+              ...document.querySelectorAll(".textLayer span:not(:has(span))"),
+            ];
+            return [
+              "https://example.com/split-",
+              "path",
+              "Unrelated text",
+              "https://example.org/reversed-",
+              "order",
+            ].map(text => {
+              const { left, top, width, height } = spans
+                .find(span => span.textContent.startsWith(text))
+                .getBoundingClientRect();
+              return (
+                document
+                  .elementFromPoint(left + width / 2, top + height / 2)
+                  .closest("a")?.href ?? null
+              );
+            });
+          });
+          expect(urlsAtText)
+            .withContext(`In ${browserName}`)
+            .toEqual([
+              "https://example.com/split-path",
+              "https://example.com/split-path",
+              null,
+              "https://example.org/reversed-order",
+              "https://example.org/reversed-order",
+            ]);
+        })
+      );
+    });
+  });
 });

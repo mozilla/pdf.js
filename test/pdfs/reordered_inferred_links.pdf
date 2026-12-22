@@ -1,0 +1,50 @@
+%PDF-1.7
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /Lang (en) /MarkInfo << /Marked true >> /StructTreeRoot 6 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 240 160] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R /StructParents 0 >>
+endobj
+4 0 obj
+<< /Length 298 >>
+stream
+BT /F1 12 Tf 20 120 Td
+/P <</MCID 0>> BDC (https://example.com/split-) Tj EMC
+/P <</MCID 1>> BDC (path) Tj EMC
+ET
+BT /F1 12 Tf 20 80 Td
+/P <</MCID 2>> BDC (Unrelated text) Tj EMC
+ET
+BT /F1 12 Tf 20 40 Td
+/P <</MCID 3>> BDC (https://example.org/reversed-) Tj EMC
+/P <</MCID 4>> BDC (order) Tj EMC
+ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Type /StructTreeRoot /K 7 0 R /ParentTree << /Nums [0 [7 0 R 7 0 R 7 0 R 7 0 R 7 0 R]] >> /ParentTreeNextKey 1 >>
+endobj
+7 0 obj
+<< /Type /StructElem /S /P /P 6 0 R /Pg 3 0 R /K [0 2 1 4 3] >>
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000120 00000 n 
+0000000177 00000 n 
+0000000320 00000 n 
+0000000669 00000 n 
+0000000766 00000 n 
+0000000899 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+978
+%%EOF
