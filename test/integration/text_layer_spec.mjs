@@ -166,7 +166,7 @@ describe("Text layer", () => {
 
     function middleLeftPosition(rect) {
       return {
-        x: Math.round(rect.x + 1),
+        x: Math.ceil(rect.x),
         y: Math.round(rect.y + rect.height / 2),
       };
     }
@@ -884,6 +884,25 @@ describe("Text layer", () => {
           });
           expect(clicked).withContext(`In ${browserName}`).toBeTrue();
         }
+
+        it("restores links when a pointer selection is cancelled", async () => {
+          await Promise.all(
+            pages.map(async ([browserName, page]) => {
+              await page.waitForSelector(linkSelector);
+              const pointerEvents = await page.$eval(linkSelector, link => {
+                const span = document.querySelector(".textLayer span[dir]");
+                const options = { bubbles: true, pointerType: "mouse" };
+                return ["pointerdown", "pointercancel"].map(type => {
+                  span.dispatchEvent(new PointerEvent(type, options));
+                  return getComputedStyle(link).pointerEvents;
+                });
+              });
+              expect(pointerEvents)
+                .withContext(browserName)
+                .toEqual(["none", "auto"]);
+            })
+          );
+        });
 
         it("allows selecting within the link", async () => {
           await Promise.all(
