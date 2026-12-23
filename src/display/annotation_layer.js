@@ -587,12 +587,19 @@ class AnnotationElement {
   get _commonActions() {
     const setColor = (jsName, styleName, event) => {
       const color = event.detail[jsName];
+      if (!Array.isArray(color)) {
+        return;
+      }
       const colorType = color[0];
       const colorArray = color.slice(1);
-      event.target.style[styleName] =
-        ColorConverters[`${colorType}_HTML`](colorArray);
+      const toHTML = ColorConverters[`${colorType}_HTML`];
+      const toRGB = ColorConverters[`${colorType}_rgb`];
+      if (typeof toHTML !== "function" || typeof toRGB !== "function") {
+        return;
+      }
+      event.target.style[styleName] = toHTML(colorArray);
       this.annotationStorage.setValue(this.data.id, {
-        [styleName]: ColorConverters[`${colorType}_rgb`](colorArray),
+        [styleName]: toRGB(colorArray),
       });
     };
 
@@ -740,8 +747,15 @@ class AnnotationElement {
   _dispatchEventFromSandbox(actions, jsEvent) {
     const commonActions = this._commonActions;
     for (const name of Object.keys(jsEvent.detail)) {
-      const action = actions[name] || commonActions[name];
-      if (action) {
+      // Only own properties are actions: sandbox-controlled names like
+      // "__proto__" or "constructor" must not resolve through the
+      // prototype chain (throwing, or calling inherited functions).
+      const action = Object.hasOwn(actions, name)
+        ? actions[name]
+        : Object.hasOwn(commonActions, name)
+          ? commonActions[name]
+          : undefined;
+      if (typeof action === "function") {
         action(jsEvent);
         if (!STATIC_SANDBOX_PROPERTIES.has(name)) {
           this._notifyLayoutChange();
@@ -763,7 +777,7 @@ class AnnotationElement {
 
     const commonActions = this._commonActions;
     for (const [actionName, detail] of Object.entries(storedData)) {
-      if (commonActions[actionName]) {
+      if (Object.hasOwn(commonActions, actionName)) {
         this._dispatchEventFromSandbox(commonActions, {
           detail: { [actionName]: detail },
           target: element,
