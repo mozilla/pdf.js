@@ -23,6 +23,7 @@ import {
   ResponseException,
   UnknownErrorException,
 } from "./util.js";
+import { getAndDelete } from "./proposals.js";
 
 const CallbackKind = {
   DATA: 1,
@@ -119,12 +120,10 @@ class MessageHandler {
     }
     if (data.callback) {
       const { callbackId, callback } = data;
-      const capability = this.#callbackCapabilities.get(callbackId);
+      const capability = getAndDelete(this.#callbackCapabilities, callbackId);
       if (!capability) {
         throw new Error(`Cannot resolve callback ${callbackId}`);
       }
-      this.#callbackCapabilities.delete(callbackId);
-
       if (callback === CallbackKind.DATA) {
         capability.resolve(data.data);
       } else if (callback === CallbackKind.ERROR) {

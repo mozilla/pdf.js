@@ -30,6 +30,7 @@ import {
   XRefParseException,
 } from "./core_utils.js";
 import { BaseStream } from "./base_stream.js";
+import { getAndDelete } from "../shared/proposals.js";
 
 class XRef {
   #cacheMap = new Map();
@@ -90,8 +91,7 @@ class XRef {
         ) {
           // We *temporarily* clear the cache, see `resetNewTemporaryRef` below,
           // to avoid any conflict with the refs created during saving.
-          this.#persistentRefsCache.set(i, this.#cacheMap.get(i));
-          this.#cacheMap.delete(i);
+          this.#persistentRefsCache.set(i, getAndDelete(this.#cacheMap, i));
         }
       }
     }

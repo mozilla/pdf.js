@@ -28,7 +28,7 @@ import {
 import { Dict, Name, Ref } from "./primitives.js";
 import { FormatError, shadow, unreachable, warn } from "../shared/util.js";
 import { IccColorSpace } from "./icc_colorspace.js";
-import { MathClamp } from "../shared/math_clamp.js";
+import { MathClamp } from "../shared/proposals.js";
 import { MissingDataException } from "./core_utils.js";
 
 class ColorSpaceUtils {

@@ -15,7 +15,7 @@
 
 import { arrayBuffersToBytes, MissingDataException } from "./core_utils.js";
 import { assert, createPromiseCapability } from "../shared/util.js";
-import { MathClamp } from "../shared/math_clamp.js";
+import { getAndDelete, MathClamp } from "../shared/proposals.js";
 import { Stream } from "./stream.js";
 
 class ChunkedStream extends Stream {
@@ -456,12 +456,10 @@ class ChunkedStreamManager {
     const loadedRequests = [];
     for (let curChunk = beginChunk; curChunk < endChunk; ++curChunk) {
       // The server might return more chunks than requested.
-      const requestIds = this._requestsByChunk.get(curChunk);
+      const requestIds = getAndDelete(this._requestsByChunk, curChunk);
       if (!requestIds) {
         continue;
       }
-      this._requestsByChunk.delete(curChunk);
-
       for (const requestId of requestIds) {
         const chunksNeeded = this.#chunksNeededByRequest.get(requestId);
         chunksNeeded.delete(curChunk);
@@ -498,9 +496,7 @@ class ChunkedStreamManager {
     }
 
     for (const requestId of loadedRequests) {
-      const capability = this._promisesByRequest.get(requestId);
-      this._promisesByRequest.delete(requestId);
-      capability.resolve();
+      getAndDelete(this._promisesByRequest, requestId).resolve();
     }
 
     this.msgHandler.send("DocProgress", {

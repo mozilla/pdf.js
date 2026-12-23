@@ -23,6 +23,7 @@ import {
 } from "../shared/util.js";
 import { createCanvasTrackers } from "./canvas_dependency_tracker.js";
 import { FontLoader } from "./font_loader.js";
+import { getAndDelete } from "../shared/proposals.js";
 import { MessageHandler } from "../shared/message_handler.js";
 import { ObjectHandler } from "./object_handler.js";
 import { OffscreenCanvasFactory } from "./offscreen_canvas_factory.js";
@@ -169,8 +170,7 @@ class RendererMessageHandler {
   }
 
   static #cleanupPage(pageProxyId) {
-    this.#objsMap.get(pageProxyId)?.clear();
-    this.#objsMap.delete(pageProxyId);
+    getAndDelete(this.#objsMap, pageProxyId)?.clear();
     this.#operatorLists.delete(pageProxyId);
     for (const [renderTaskId, renderTaskState] of this.#renderTaskStates) {
       if (renderTaskState.pageProxyId === pageProxyId) {

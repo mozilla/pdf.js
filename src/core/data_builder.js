@@ -14,7 +14,7 @@
  */
 
 import { assert } from "../shared/util.js";
-import { MathClamp } from "../shared/math_clamp.js";
+import { MathClamp } from "../shared/proposals.js";
 
 class DataBuilder {
   #buf;

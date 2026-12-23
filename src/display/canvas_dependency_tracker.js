@@ -15,7 +15,7 @@
 
 import { BBOX_INIT, FeatureTest, Util } from "../shared/util.js";
 import { getCurrentTransform } from "./display_utils.js";
-import { MathClamp } from "../shared/math_clamp.js";
+import { MathClamp } from "../shared/proposals.js";
 
 const FORCED_DEPENDENCY_LABEL = "__forcedDependency";
 

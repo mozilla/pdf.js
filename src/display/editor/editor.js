@@ -27,7 +27,7 @@ import { noContextMenu, stopEvent } from "../dom_utils.js";
 import { AltText } from "./alt_text.js";
 import { Comment } from "./comment.js";
 import { EditorToolbar } from "./toolbar.js";
-import { MathClamp } from "../../shared/math_clamp.js";
+import { MathClamp } from "../../shared/proposals.js";
 import { TouchManager } from "../touch_manager.js";
 
 /**

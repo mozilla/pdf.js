@@ -24,7 +24,7 @@ import {
   warn,
 } from "../shared/util.js";
 import { BaseStream } from "./base_stream.js";
-import { MathClamp } from "../shared/math_clamp.js";
+import { MathClamp } from "../shared/proposals.js";
 
 /**
  * Resizes an RGB image with 3 components.

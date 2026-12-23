@@ -18,7 +18,7 @@ import { Dict, Ref } from "./primitives.js";
 import { BaseStream } from "./base_stream.js";
 import { isNumberArray } from "./core_utils.js";
 import { LocalFunctionCache } from "./image_utils.js";
-import { MathClamp } from "../shared/math_clamp.js";
+import { MathClamp } from "../shared/proposals.js";
 
 const FunctionType = {
   SAMPLED: 0,

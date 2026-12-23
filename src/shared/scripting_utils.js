@@ -20,7 +20,7 @@
  *              unexpected/unnecessary size increase of the *built* files.
  */
 
-import { MathClamp } from "../shared/math_clamp.js";
+import { MathClamp } from "../shared/proposals.js";
 
 function makeColorComp(n) {
   return Math.floor(MathClamp(n, 0, 1) * 255)
