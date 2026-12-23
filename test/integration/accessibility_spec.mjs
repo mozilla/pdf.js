@@ -13,42 +13,20 @@
  * limitations under the License.
  */
 
-import {
-  awaitPromise,
-  closePages,
-  loadAndWait,
-  waitForPageRendered,
-} from "./test_utils.mjs";
+import { awaitPromise, waitForPageRendered, withPages } from "./test_utils.mjs";
 
-const isStructTreeVisible = async page => {
-  await page.waitForSelector(".structTree");
-  return page.evaluate(() => {
-    let elem = document.querySelector(".structTree");
-    while (elem) {
-      if (elem.getAttribute("aria-hidden") === "true") {
-        return false;
-      }
-      elem = elem.parentElement;
-    }
-    return true;
-  });
-};
+async function isStructTreeVisible(page) {
+  const tree = await page.waitForSelector(".structTree");
+  return tree.evaluate(el => !el.closest('[aria-hidden="true"]'));
+}
 
 describe("accessibility", () => {
   describe("structure tree", () => {
-    let pages;
-
-    beforeEach(async () => {
-      pages = await loadAndWait("structure_simple.pdf", ".structTree");
-    });
-
-    afterEach(async () => {
-      await closePages(pages);
-    });
-
-    it("must build structure that maps to text layer", async () => {
-      await Promise.all(
-        pages.map(async ([browserName, page]) => {
+    it("maps headings and paragraphs to text runs", async () => {
+      await withPages(
+        "structure_simple.pdf",
+        ".structTree",
+        async (browserName, page) => {
           expect(await isStructTreeVisible(page))
             .withContext(`In ${browserName}`)
             .toBeTrue();
@@ -83,58 +61,71 @@ describe("accessibility", () => {
               "Heading 2\n",
               "This paragraph 2.",
             ]);
-        })
+        }
       );
     });
 
-    it("must check that the struct tree is still there after zooming", async () => {
-      await Promise.all(
-        pages.map(async ([browserName, page]) => {
+    it("keeps the structure tree visible after zooming", async () => {
+      await withPages(
+        "structure_simple.pdf",
+        ".structTree",
+        async (browserName, page) => {
           for (let i = 0; i < 8; i++) {
-            expect(await isStructTreeVisible(page))
-              .withContext(`In ${browserName}`)
-              .toBeTrue();
-
             const handle = await waitForPageRendered(page);
             await page.click(`#zoom${i < 4 ? "In" : "Out"}Button`);
             await awaitPromise(handle);
+            expect(await isStructTreeVisible(page))
+              .withContext(`In ${browserName}`)
+              .toBeTrue();
           }
-        })
+        }
+      );
+    });
+
+    it("uses a rowheader for a TH in a table body", async () => {
+      await withPages(
+        "bug2014080.pdf",
+        ".structTree",
+        async (browserName, page) => {
+          const roles = await page.$eval(
+            '.structTree [role="table"]',
+            table => {
+              const childRoles = node =>
+                Array.from(node.children, child => child.role);
+              const [head, body] = table.children;
+              return [
+                childRoles(table),
+                childRoles(head),
+                childRoles(head.firstElementChild),
+                childRoles(body),
+                childRoles(body.firstElementChild),
+              ];
+            }
+          );
+          expect(roles)
+            .withContext(browserName)
+            .toEqual([
+              ["rowgroup", "rowgroup"],
+              ["row"],
+              ["columnheader", "columnheader", "columnheader"],
+              ["row", "row", "row", "row", "row"],
+              ["rowheader", "cell", "cell"],
+            ]);
+        }
       );
     });
   });
 
-  describe("Annotation", () => {
-    let pages;
-
-    beforeEach(async () => {
-      pages = await loadAndWait(
+  describe("annotations", () => {
+    it("links text spans to annotations with aria-owns", async () => {
+      await withPages(
         "tracemonkey_a11y.pdf",
-        ".textLayer .endOfContent"
-      );
-    });
-
-    afterEach(async () => {
-      await closePages(pages);
-    });
-
-    function getSpans(page) {
-      return page.evaluate(() => {
-        const elements = document.querySelectorAll(
-          `.textLayer span[aria-owns]:not([role="presentation"])`
-        );
-        const results = [];
-        for (const element of elements) {
-          results.push(element.innerText);
-        }
-        return results;
-      });
-    }
-
-    it("must check that some spans are linked to some annotations thanks to aria-owns", async () => {
-      await Promise.all(
-        pages.map(async ([browserName, page]) => {
-          const spanContents = await getSpans(page);
+        ".textLayer .endOfContent",
+        async (browserName, page) => {
+          const spanContents = await page.$$eval(
+            '.textLayer span[aria-owns]:not([role="presentation"])',
+            spans => spans.map(span => span.innerText)
+          );
 
           expect(spanContents)
             .withContext(`In ${browserName}`)
@@ -144,122 +135,66 @@ describe("accessibility", () => {
               "Abstract\n",
               "Introduction\n",
             ]);
-        })
+        }
       );
     });
-  });
 
-  describe("Annotations order", () => {
-    let pages;
-
-    beforeEach(async () => {
-      pages = await loadAndWait("fields_order.pdf", ".annotationLayer");
-    });
-
-    afterEach(async () => {
-      await closePages(pages);
-    });
-
-    it("must check that the text fields are in the visual order", async () => {
-      await Promise.all(
-        pages.map(async ([browserName, page]) => {
-          const ids = await page.evaluate(() => {
-            const elements = document.querySelectorAll(
-              ".annotationLayer .textWidgetAnnotation"
-            );
-            const results = [];
-            for (const element of elements) {
-              results.push(element.getAttribute("data-annotation-id"));
-            }
-            return results;
-          });
+    it("keeps text fields in visual order", async () => {
+      await withPages(
+        "fields_order.pdf",
+        ".annotationLayer",
+        async (browserName, page) => {
+          const ids = await page.$$eval(
+            ".annotationLayer .textWidgetAnnotation",
+            fields => fields.map(field => field.dataset.annotationId)
+          );
 
           expect(ids)
             .withContext(`In ${browserName}`)
             .toEqual(["32R", "30R", "31R", "34R", "29R", "33R"]);
-        })
+        }
       );
     });
-  });
 
-  describe("Stamp annotation accessibility", () => {
-    let pages;
-
-    beforeEach(async () => {
-      pages = await loadAndWait(
+    it("links a tagged stamp to its label, structure tree and popup", async () => {
+      const stampId = "pdfjs_internal_id_20R";
+      const popupId = "pdfjs_internal_id_21R";
+      await withPages(
         "tagged_stamp.pdf",
-        ".annotationLayer #pdfjs_internal_id_21R"
-      );
-    });
-
-    afterEach(async () => {
-      await closePages(pages);
-    });
-
-    it("must check the id in aria-controls", async () => {
-      await Promise.all(
-        pages.map(async ([browserName, page]) => {
-          await page.waitForSelector(".annotationLayer");
-          const stampId = "pdfjs_internal_id_20R";
-          await page.click(`#${stampId}`);
-
-          const controlledId = await page.$eval(
-            "#pdfjs_internal_id_21R",
-            el => document.getElementById(el.getAttribute("aria-controls")).id
-          );
-          expect(controlledId)
-            .withContext(`In ${browserName}`)
-            .toEqual(stampId);
-        })
-      );
-    });
-
-    it("must check the aria-label linked to the stamp annotation", async () => {
-      await Promise.all(
-        pages.map(async ([browserName, page]) => {
-          await page.waitForSelector(".annotationLayer");
-
-          const ariaLabel = await page.$eval(
-            ".annotationLayer section[role='img']",
-            el => el.getAttribute("aria-label")
-          );
-          expect(ariaLabel)
-            .withContext(`In ${browserName}`)
-            .toEqual("Secondary text for stamp");
-        })
-      );
-    });
-
-    it("must check that the stamp annotation is linked to the struct tree", async () => {
-      await Promise.all(
-        pages.map(async ([browserName, page]) => {
+        `#${popupId}`,
+        async (browserName, page) => {
           await page.waitForSelector(".structTree");
+          const label = await page.$eval(
+            ".annotationLayer section[role='img']",
+            el => el.ariaLabel
+          );
+          expect(label)
+            .withContext(browserName)
+            .toEqual("Secondary text for stamp");
 
           const owners = await page.$$eval(
-            `[aria-owns~="pdfjs_internal_id_20R"]`,
+            `[aria-owns~="${stampId}"]`,
             elements =>
-              elements.map(element => element.closest(".structTree") !== null)
+              elements.map(element => !!element.closest(".structTree"))
           );
-          expect(owners).withContext(`In ${browserName}`).toEqual([true]);
-        })
+          expect(owners).withContext(browserName).toEqual([true]);
+
+          await page.click(`#${stampId}`);
+          const controlledId = await page.$eval(`#${popupId}`, el =>
+            el.getAttribute("aria-controls")
+          );
+          expect(controlledId).withContext(browserName).toEqual(stampId);
+        }
       );
     });
   });
 
-  describe("Figure in the content stream", () => {
-    let pages;
-
-    beforeEach(async () => {
-      pages = await loadAndWait("bug1708040.pdf", ".structTree", 150);
-    });
-
-    afterEach(async () => {
-      await closePages(pages);
-    });
-
-    it("must check that an image is correctly inserted in the text layer", async () => {
-      await Promise.all(
-        pages.map(async ([browserName, page]) => {
+  describe("text layer", () => {
+    it("positions a tagged image in the text layer", async () => {
+      await withPages(
+        "bug1708040.pdf",
+        ".structTree",
+        async (browserName, page) => {
           expect(await isStructTreeVisible(page))
             .withContext(`In ${browserName}`)
             .toBeTrue();
@@ -306,47 +241,30 @@ describe("accessibility", () => {
               .withContext(`In ${browserName}`)
               .toBeCloseTo(bbox[i], 1);
           }
-        })
+        },
+        150
       );
-    });
-  });
-
-  describe("Unstructured marked content", () => {
-    let pages;
-
-    beforeEach(async () => {
-      pages = await loadAndWait("issue20102.pdf", ".textLayer .endOfContent");
-    });
-
-    afterEach(async () => {
-      await closePages(pages);
     });
 
     it("omits marked-content spans for unstructured text", async () => {
-      await Promise.all(
-        pages.map(async ([browserName, page]) => {
+      await withPages(
+        "issue20102.pdf",
+        ".textLayer .endOfContent",
+        async (browserName, page) => {
           expect(await page.$(".textLayer .markedContent"))
             .withContext(`In ${browserName}`)
             .toBeNull();
-        })
+        }
       );
     });
   });
 
-  describe("MathML in AF entry from LaTeX", () => {
-    let pages;
-
-    beforeEach(async () => {
-      pages = await loadAndWait("bug1937438_af_from_latex.pdf", ".structTree");
-    });
-
-    afterEach(async () => {
-      await closePages(pages);
-    });
-
-    it("must check that the MathML is correctly inserted", async () => {
-      await Promise.all(
-        pages.map(async ([browserName, page]) => {
+  describe("MathML", () => {
+    it("inserts embedded MathML from a LaTeX associated file", async () => {
+      await withPages(
+        "bug1937438_af_from_latex.pdf",
+        ".structTree",
+        async (browserName, page) => {
           const mathML = await page.$eval(
             "span.structTree span[aria-owns='p58R_mc13'] > math",
             el => el?.innerHTML ?? ""
@@ -363,28 +281,15 @@ describe("accessibility", () => {
             el.getAttribute("aria-hidden")
           );
           expect(ariaHidden).withContext(`In ${browserName}`).toEqual("true");
-        })
+        }
       );
     });
-  });
 
-  describe("MathML with some attributes in AF entry from LaTeX", () => {
-    let pages;
-
-    beforeEach(async () => {
-      pages = await loadAndWait(
+    it("preserves attributes on embedded MathML", async () => {
+      await withPages(
         "bug1997343.pdf",
-        ".page[data-page-number='1'] .structTree"
-      );
-    });
-
-    afterEach(async () => {
-      await closePages(pages);
-    });
-
-    it("must check that the MathML is correctly inserted", async () => {
-      await Promise.all(
-        pages.map(async ([browserName, page]) => {
+        ".page[data-page-number='1'] .structTree",
+        async (browserName, page) => {
           const mathML = await page.$eval(
             "span.structTree span[aria-owns='p21R_mc64']",
             el => el?.innerHTML ?? ""
@@ -394,25 +299,15 @@ describe("accessibility", () => {
             .toEqual(
               '<math display="block"> <msup> <mi>𝑛</mi> <mi>𝑝</mi> </msup> <mo lspace="0.278em" rspace="0.278em">=</mo> <mi>𝑛</mi> <mspace width="1.000em"></mspace> <mi> mod </mi> <mspace width="0.167em"></mspace> <mspace width="0.167em"></mspace> <mi>𝑝</mi> </math>'
             );
-        })
+        }
       );
     });
-  });
 
-  describe("MathML tags in the struct tree", () => {
-    let pages;
-
-    beforeEach(async () => {
-      pages = await loadAndWait("bug1937438_mml_from_latex.pdf", ".structTree");
-    });
-
-    afterEach(async () => {
-      await closePages(pages);
-    });
-
-    it("must check that the MathML is correctly inserted", async () => {
-      await Promise.all(
-        pages.map(async ([browserName, page]) => {
+    it("builds MathML from tags in the structure tree", async () => {
+      await withPages(
+        "bug1937438_mml_from_latex.pdf",
+        ".structTree",
+        async (browserName, page) => {
           const mathML = await page.$eval(
             "span.structTree span[role='group'] span[role='group']:last-child > span math",
             el => el?.innerHTML ?? ""
@@ -426,25 +321,15 @@ describe("accessibility", () => {
             el.getAttribute("aria-hidden")
           );
           expect(ariaHidden).withContext(`In ${browserName}`).toEqual("true");
-        })
+        }
       );
-    });
-  });
-
-  describe("Artifacts must be aria-hidden", () => {
-    let pages;
-
-    beforeEach(async () => {
-      pages = await loadAndWait("bug1937438_mml_from_latex.pdf", ".textLayer");
-    });
-
-    afterEach(async () => {
-      await closePages(pages);
     });
 
     it("must check that some artifacts are aria-hidden", async () => {
-      await Promise.all(
-        pages.map(async ([browserName, page]) => {
+      await withPages(
+        "bug1937438_mml_from_latex.pdf",
+        ".textLayer",
+        async (browserName, page) => {
           const parentSquareRootHidden = await page.evaluate(() => {
             for (const span of document.querySelectorAll(
               ".textLayer span:not(.markedContent)"
@@ -458,49 +343,29 @@ describe("accessibility", () => {
           expect(parentSquareRootHidden)
             .withContext(`In ${browserName}`)
             .toEqual("true");
-        })
+        }
       );
-    });
-  });
-
-  describe("No alt-text with MathML", () => {
-    let pages;
-
-    beforeEach(async () => {
-      pages = await loadAndWait("bug2004951.pdf", ".structTree");
-    });
-
-    afterEach(async () => {
-      await closePages(pages);
     });
 
     it("must check that there's no alt-text on the MathML node", async () => {
-      await Promise.all(
-        pages.map(async ([browserName, page]) => {
+      await withPages(
+        "bug2004951.pdf",
+        ".structTree",
+        async (browserName, page) => {
           const ariaLabel = await page.$eval(
             "span[aria-owns='p3R_mc2']",
             el => el.getAttribute("aria-label") || ""
           );
           expect(ariaLabel).withContext(`In ${browserName}`).toEqual("");
-        })
+        }
       );
-    });
-  });
-
-  describe("Text elements must be aria-hidden when there's MathML and annotations", () => {
-    let pages;
-
-    beforeEach(async () => {
-      pages = await loadAndWait("bug2009627.pdf", ".structTree");
-    });
-
-    afterEach(async () => {
-      await closePages(pages);
     });
 
     it("must check that the text in text layer is aria-hidden", async () => {
-      await Promise.all(
-        pages.map(async ([browserName, page]) => {
+      await withPages(
+        "bug2009627.pdf",
+        ".structTree",
+        async (browserName, page) => {
           const ariaHidden = await page.evaluate(() =>
             Array.from(
               document.querySelectorAll(".structTree :has(> math)"),
@@ -513,25 +378,15 @@ describe("accessibility", () => {
           expect(ariaHidden)
             .withContext(`In ${browserName}`)
             .toEqual(["true", "true", "true"]);
-        })
+        }
       );
-    });
-  });
-
-  describe("MathML in AF entry with struct tree children must not be duplicated", () => {
-    let pages;
-
-    beforeEach(async () => {
-      pages = await loadAndWait("bug2025674.pdf", ".structTree");
-    });
-
-    afterEach(async () => {
-      await closePages(pages);
     });
 
     it("must check that the MathML is not duplicated in the struct tree", async () => {
-      await Promise.all(
-        pages.map(async ([browserName, page]) => {
+      await withPages(
+        "bug2025674.pdf",
+        ".structTree",
+        async (browserName, page) => {
           // The Formula node has both AF MathML and struct tree children.
           // When AF MathML is present, children must not be walked to avoid
           // rendering the math content twice in the accessibility tree.
@@ -568,78 +423,7 @@ describe("accessibility", () => {
             );
           });
           expect(allHidden).withContext(`In ${browserName}`).toBeTrue();
-        })
-      );
-    });
-  });
-
-  describe("A TH in a TR itself in a TBody is rowheader", () => {
-    let pages;
-
-    beforeEach(async () => {
-      pages = await loadAndWait("bug2014080.pdf", ".structTree");
-    });
-
-    afterEach(async () => {
-      await closePages(pages);
-    });
-
-    it("must check that the table has the right structure", async () => {
-      await Promise.all(
-        pages.map(async ([browserName, page]) => {
-          let elementRole = await page.evaluate(() =>
-            Array.from(
-              document.querySelector(".structTree [role='table']").children,
-              child => child.getAttribute("role")
-            )
-          );
-
-          // THeader and TBody must be rowgroup.
-          expect(elementRole)
-            .withContext(`In ${browserName}`)
-            .toEqual(["rowgroup", "rowgroup"]);
-
-          elementRole = await page.evaluate(() =>
-            Array.from(
-              document.querySelector(
-                ".structTree [role='table'] > [role='rowgroup'] > [role='row']"
-              ).children,
-              child => child.getAttribute("role")
-            )
-          );
-
-          // THeader has 3 columnheader.
-          expect(elementRole)
-            .withContext(`In ${browserName}`)
-            .toEqual(["columnheader", "columnheader", "columnheader"]);
-
-          elementRole = await page.evaluate(() =>
-            Array.from(
-              document.querySelector(
-                ".structTree [role='table'] > [role='rowgroup']:nth-child(2)"
-              ).children,
-              child => child.getAttribute("role")
-            )
-          );
-
-          // TBody has 5 rows.
-          expect(elementRole)
-            .withContext(`In ${browserName}`)
-            .toEqual(["row", "row", "row", "row", "row"]);
-
-          elementRole = await page.evaluate(() =>
-            Array.from(
-              document.querySelector(
-                ".structTree [role='table'] > [role='rowgroup']:nth-child(2) > [role='row']:first-child"
-              ).children,
-              child => child.getAttribute("role")
-            )
-          );
-          // First row has a rowheader and 2 cells.
-          expect(elementRole)
-            .withContext(`In ${browserName}`)
-            .toEqual(["rowheader", "cell", "cell"]);
-        })
+        }
       );
     });
   });

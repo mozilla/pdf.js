@@ -16,12 +16,14 @@
 /* eslint-disable no-console */
 
 import { TEST_PASSED, TEST_UNEXPECTED_FAIL } from "../color_utils.mjs";
+import { closeOpenedPages } from "./test_utils.mjs";
 import Jasmine from "jasmine";
 
 async function runTests(results) {
   const jasmine = new Jasmine();
   jasmine.exitOnCompletion = false;
   jasmine.jasmine.DEFAULT_TIMEOUT_INTERVAL = 30000;
+  jasmine.env.afterEach(closeOpenedPages);
 
   await jasmine.loadConfig({
     random: true,
