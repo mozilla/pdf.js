@@ -2469,6 +2469,45 @@ describe("Scripting", function () {
           textColor: ["RGB", 1, 0, 0],
         });
       });
+
+      it("should only show negative numbers in red", async () => {
+        const refId = getId();
+        const data = {
+          objects: {
+            field: [
+              {
+                id: refId,
+                value: "",
+                actions: {
+                  test1: [
+                    `AFNumber_Format(2,0,1,0,"",false);` +
+                      `event.source.value = color.convert(event.target.textColor, "RGB");`,
+                  ],
+                },
+                type: "text",
+              },
+            ],
+          },
+          appInfo: { language: "en-US", platform: "Linux x86_64" },
+          calculationOrder: [],
+          dispatchEventName: "_dispatchMe",
+        };
+
+        sandbox.createSandbox(data);
+        for (const [value, rgb] of [
+          ["-1", ["RGB", 1, 0, 0]],
+          ["0", ["RGB", 0, 0, 0]],
+          ["1", ["RGB", 0, 0, 0]],
+        ]) {
+          await sandbox.dispatchEventInSandbox({
+            id: refId,
+            value,
+            name: "test1",
+          });
+          expect(send_queue.get(refId).value).withContext(value).toEqual(rgb);
+          send_queue.delete(refId);
+        }
+      });
     });
 
     describe("AFNumber_Keystroke", function () {
