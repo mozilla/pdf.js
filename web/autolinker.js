@@ -16,93 +16,48 @@
 import { AnnotationType, createValidAbsoluteUrl, Util } from "pdfjs-lib";
 import { getOriginalIndex, normalize } from "./pdf_find_controller.js";
 
-function DOMRectToPDF({ width, height, left, top }, pdfPageView) {
-  if (width === 0 || height === 0) {
-    return null;
-  }
-
-  const pageBox = pdfPageView.textLayer.div.getBoundingClientRect();
-  const bottomLeft = pdfPageView.getPagePoint(
-    left - pageBox.left,
-    top - pageBox.top
-  );
-  const topRight = pdfPageView.getPagePoint(
-    left - pageBox.left + width,
-    top - pageBox.top + height
-  );
-
+function DOMRectToPDF({ width, height, left, top }, pdfPageView, pageBox) {
+  const x = left - pageBox.left;
+  const y = top - pageBox.top;
   return Util.normalizeRect([
-    bottomLeft[0],
-    bottomLeft[1],
-    topRight[0],
-    topRight[1],
+    ...pdfPageView.getPagePoint(x, y),
+    ...pdfPageView.getPagePoint(x + width, y + height),
   ]);
 }
 
-function calculateLinkPosition(range, pdfPageView) {
-  const rangeRects = range.getClientRects();
-  if (rangeRects.length === 1) {
-    return { rect: DOMRectToPDF(rangeRects[0], pdfPageView) };
+function calculateLinkPosition(rects) {
+  if (rects.length === 1) {
+    return { rect: rects[0] };
   }
-
   const rect = [Infinity, Infinity, -Infinity, -Infinity];
   const quadPoints = [];
-  let i = 0;
-  for (const domRect of rangeRects) {
-    const normalized = DOMRectToPDF(domRect, pdfPageView);
-    if (normalized === null) {
-      continue;
-    }
-
-    quadPoints[i] = quadPoints[i + 4] = normalized[0];
-    quadPoints[i + 1] = quadPoints[i + 3] = normalized[3];
-    quadPoints[i + 2] = quadPoints[i + 6] = normalized[2];
-    quadPoints[i + 5] = quadPoints[i + 7] = normalized[1];
-
-    Util.rectBoundingBox(...normalized, rect);
-    i += 8;
+  for (const [x1, y1, x2, y2] of rects) {
+    quadPoints.push(x1, y2, x2, y2, x1, y1, x2, y1);
+    Util.rectBoundingBox(x1, y1, x2, y2, rect);
   }
   return { quadPoints, rect };
 }
 
-/**
- * Given a DOM node `container` and an index into its text contents `offset`,
- * returns a pair consisting of text node that the `offset` actually points
- * to, together with the offset relative to that text node.
- * When the offset points at the boundary between two node, the result will
- * point to the first text node in depth-first traversal order.
- *
- * For example, given this DOM:
- * <p>abc<span>def</span>ghi</p>
- *
- * textPosition(p, 0) -> [#text "abc", 0] (before `a`)
- * textPosition(p, 2) -> [#text "abc", 2] (between `b` and `c`)
- * textPosition(p, 3) -> [#text "abc", 3] (after `c`)
- * textPosition(p, 5) -> [#text "def", 2] (between `e` and `f`)
- * textPosition(p, 6) -> [#text "def", 3] (after `f`)
- */
-function textPosition(container, offset) {
-  let currentContainer = container;
-  do {
-    if (currentContainer.nodeType === Node.TEXT_NODE) {
-      const currentLength = currentContainer.textContent.length;
-      if (offset <= currentLength) {
-        return [currentContainer, offset];
-      }
-      offset -= currentLength;
-    } else if (currentContainer.firstChild) {
-      currentContainer = currentContainer.firstChild;
-      continue;
+// Search highlights may split a run across several text nodes. Locate both
+// endpoints in one pass, keeping the range inside this run.
+function getRunRects(range, container, start, end) {
+  if (start === end) {
+    return [];
+  }
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+  let offset = 0;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const next = offset + node.length;
+    if (offset <= start && start < next) {
+      range.setStart(node, start - offset);
     }
-
-    while (!currentContainer.nextSibling && currentContainer !== container) {
-      currentContainer = currentContainer.parentNode;
+    if (end <= next) {
+      range.setEnd(node, end - offset);
+      return range.getClientRects();
     }
-    if (currentContainer !== container) {
-      currentContainer = currentContainer.nextSibling;
-    }
-  } while (currentContainer !== container);
-  throw new Error("Offset is bigger than container's contents length.");
+    offset = next;
+  }
+  throw new Error("Link extends beyond the text run.");
 }
 
 class Autolinker {
@@ -163,7 +118,8 @@ class Autolinker {
 
   static processLinks(pdfPageView) {
     const highlighter = pdfPageView._textHighlighter;
-    const textContent = highlighter.textContentItemsStr.join("\n");
+    const { textDivs, textContentItemsStr } = highlighter;
+    const textContent = textContentItemsStr.join("\n");
     if (!textContent) {
       return []; // The page has no text content.
     }
@@ -175,26 +131,45 @@ class Autolinker {
       links.map(({ index }) => index),
       links.map(({ length }) => length)
     );
-    const { textDivs } = highlighter;
+    const pageBox = pdfPageView.textLayer.div.getBoundingClientRect();
     const range = new Range();
-    return links.map(({ url }, i) => {
+    const annotations = [];
+    for (const [i, { url }] of links.entries()) {
       const { begin, end } = matches[i];
-      range.setStart(...textPosition(textDivs[begin.divIdx], begin.offset));
-      range.setEnd(...textPosition(textDivs[end.divIdx], end.offset));
+      // DOM order isn't guaranteed to match extraction order, so a single range
+      // could include unrelated text or collapse.
+      const rects = [];
+      for (let j = begin.divIdx; j <= end.divIdx; j++) {
+        const runRects = getRunRects(
+          range,
+          textDivs[j],
+          j === begin.divIdx ? begin.offset : 0,
+          j === end.divIdx ? end.offset : textContentItemsStr[j].length
+        );
+        for (const rect of runRects) {
+          if (rect.width && rect.height) {
+            rects.push(DOMRectToPDF(rect, pdfPageView, pageBox));
+          }
+        }
+      }
+      if (!rects.length) {
+        continue;
+      }
 
-      return {
+      annotations.push({
         id: `inferred_link_${this.#index++}`,
         unsafeUrl: url,
         url,
         annotationType: AnnotationType.LINK,
         rotation: 0,
-        ...calculateLinkPosition(range, pdfPageView),
+        ...calculateLinkPosition(rects),
         // Populated in the annotationLayer to avoid unnecessary object
         // creation, since most inferred links overlap existing
         // LinkAnnotations:
         borderStyle: null,
-      };
-    });
+      });
+    }
+    return annotations;
   }
 }
 
