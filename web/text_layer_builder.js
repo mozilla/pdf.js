@@ -127,7 +127,7 @@ class TextLayerBuilder {
     endOfContent.className = "endOfContent";
     this.div.append(endOfContent);
 
-    this.#bindMouse(endOfContent);
+    this.#bindSelectionEvents(endOfContent);
     // Ensure that the textLayer is appended to the DOM *before* handling
     // e.g. a pending search operation.
     this.#onAppend?.(this.div);
@@ -165,27 +165,13 @@ class TextLayerBuilder {
     this.#removeOwnSelectionListener?.();
   }
 
-  /**
-   * Improves text selection by adding an additional div where the mouse was
-   * clicked. This reduces flickering of the content if the mouse is slowly
-   * dragged up or down.
-   */
-  #bindMouse(end) {
+  #bindSelectionEvents(end) {
     const abortSignal = this.#abortSignal;
     if (abortSignal?.aborted) {
       return;
     }
 
     const { div } = this;
-    const opts = abortSignal ? { signal: abortSignal } : null;
-
-    div.addEventListener(
-      "mousedown",
-      () => {
-        div.classList.add("selecting");
-      },
-      opts
-    );
 
     div.addEventListener(
       "copy",
@@ -199,7 +185,7 @@ class TextLayerBuilder {
         }
         stopEvent(event);
       },
-      opts
+      abortSignal ? { signal: abortSignal } : null
     );
 
     TextLayerBuilder.#textLayers.set(div, end);
@@ -231,7 +217,7 @@ class TextLayerBuilder {
       return;
     }
     this.#selectionChangeAC = new AbortController();
-    const { signal } = this.#selectionChangeAC;
+    const options = { signal: this.#selectionChangeAC.signal };
 
     const reset = (end, textLayer) => {
       if (typeof PDFJSDev === "undefined" || !PDFJSDev.test("MOZCENTRAL")) {
@@ -243,29 +229,31 @@ class TextLayerBuilder {
     };
 
     let isPointerDown = false;
+    // A mousedown listener on the text layer makes Firefox expose a click
+    // action on every descendant to assistive technology.
     document.addEventListener(
       "pointerdown",
-      () => {
+      ({ defaultPrevented, pointerType, target }) => {
         isPointerDown = true;
+        // Touch selections are handled by selectionchange.
+        if (defaultPrevented || pointerType === "touch") {
+          return;
+        }
+        const layer = target.closest?.(".textLayer");
+        if (this.#textLayers.has(layer)) {
+          layer.classList.add("selecting");
+        }
       },
-      { signal }
+      options
     );
-    document.addEventListener(
-      "pointerup",
-      () => {
-        isPointerDown = false;
-        this.#textLayers.forEach(reset);
-      },
-      { signal }
-    );
-    window.addEventListener(
-      "blur",
-      () => {
-        isPointerDown = false;
-        this.#textLayers.forEach(reset);
-      },
-      { signal }
-    );
+
+    const endSelection = () => {
+      isPointerDown = false;
+      this.#textLayers.forEach(reset);
+    };
+    document.addEventListener("pointerup", endSelection, options);
+    document.addEventListener("pointercancel", endSelection, options);
+    window.addEventListener("blur", endSelection, options);
     document.addEventListener(
       "keyup",
       () => {
@@ -273,7 +261,7 @@ class TextLayerBuilder {
           this.#textLayers.forEach(reset);
         }
       },
-      { signal }
+      options
     );
 
     if (typeof PDFJSDev === "undefined" || !PDFJSDev.test("MOZCENTRAL")) {
@@ -393,7 +381,7 @@ class TextLayerBuilder {
 
         prevRange = range.cloneRange();
       },
-      { signal }
+      options
     );
   }
 }
