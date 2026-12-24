@@ -13,82 +13,42 @@
  * limitations under the License.
  */
 
-import {
-  closePages,
-  getRect,
-  loadAndWait,
-  waitForSelectionChange,
-} from "./test_utils.mjs";
+import { getRect, waitForSelectionChange, withPages } from "./test_utils.mjs";
+
+async function extendSelection(page, key, expected, count = 1) {
+  await page.keyboard.down("Shift");
+  for (let i = 0; i < count; i++) {
+    await page.keyboard.press(key);
+  }
+  await page.keyboard.up("Shift");
+  await waitForSelectionChange(page, expected);
+}
 
 describe("Caret browsing", () => {
-  describe("Selection", () => {
-    let pages;
-
-    beforeEach(async () => {
-      pages = await loadAndWait("tracemonkey.pdf", ".textLayer .endOfContent");
-    });
-
-    afterEach(async () => {
-      await closePages(pages);
-    });
-
-    it("must move the caret down and check the selection", async () => {
-      await Promise.all(
-        pages.map(async ([browserName, page]) => {
-          const spanRect = await getRect(
-            page,
-            `.page[data-page-number="1"] > .textLayer > span`
-          );
-          await page.mouse.click(
-            spanRect.x + 1,
-            spanRect.y + spanRect.height / 2,
-            { count: 2 }
-          );
-          await page.keyboard.down("Shift");
-          for (let i = 0; i < 6; i++) {
-            await page.keyboard.press("ArrowRight");
-          }
-          await page.keyboard.up("Shift");
-          await waitForSelectionChange(page, "Trace-based");
-
-          await page.keyboard.down("Shift");
-          await page.keyboard.press("ArrowDown");
-          await page.keyboard.up("Shift");
-
-          // The caret is just before Languages.
-          await waitForSelectionChange(
-            page,
-            "Trace-based Just-in-Time Type Specialization for Dynamic\n"
-          );
-
-          await page.keyboard.down("Shift");
-          await page.keyboard.press("ArrowDown");
-          await page.keyboard.up("Shift");
-
-          // The caret is just before Mike Shaver.
-          await waitForSelectionChange(
-            page,
-            "Trace-based Just-in-Time Type Specialization for Dynamic\nLanguages\nAndreas Gal∗+, Brendan Eich∗, "
-          );
-
-          await page.keyboard.down("Shift");
-          await page.keyboard.press("ArrowUp");
-          await page.keyboard.up("Shift");
-
-          // The caret is just before Languages.
-          await waitForSelectionChange(
-            page,
-            "Trace-based Just-in-Time Type Specialization for Dynamic\n"
-          );
-
-          await page.keyboard.down("Shift");
-          await page.keyboard.press("ArrowUp");
-          await page.keyboard.up("Shift");
-
-          // The caret is in the middle of Time.
-          await waitForSelectionChange(page, "Trace-based Just-in-Tim");
-        })
-      );
-    });
+  it("extends and shrinks the selection across lines", async () => {
+    await withPages(
+      "tracemonkey.pdf",
+      ".textLayer .endOfContent",
+      async (name, page) => {
+        const rect = await getRect(
+          page,
+          '.page[data-page-number="1"] > .textLayer > span'
+        );
+        await page.mouse.click(rect.x + 1, rect.y + rect.height / 2, {
+          count: 2,
+        });
+        const firstLine =
+          "Trace-based Just-in-Time Type Specialization for Dynamic\n";
+        await extendSelection(page, "ArrowRight", "Trace-based", 6);
+        await extendSelection(page, "ArrowDown", firstLine);
+        await extendSelection(
+          page,
+          "ArrowDown",
+          firstLine + "Languages\nAndreas Gal∗+, Brendan Eich∗, "
+        );
+        await extendSelection(page, "ArrowUp", firstLine);
+        await extendSelection(page, "ArrowUp", "Trace-based Just-in-Tim");
+      }
+    );
   });
 });
