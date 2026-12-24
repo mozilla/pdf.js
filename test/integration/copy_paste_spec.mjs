@@ -60,7 +60,7 @@ describe("Copy and paste", () => {
           expect(text).withContext(browserName).toContain(excerpt);
         }
       },
-      100
+      { zoom: 100 }
     );
   });
 
@@ -73,7 +73,7 @@ describe("Copy and paste", () => {
           .withContext(browserName)
           .toEqual("abcdeffffiflffifflſtstghijklmno");
       },
-      100
+      { zoom: 100 }
     );
   });
 });
