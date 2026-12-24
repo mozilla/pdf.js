@@ -31,7 +31,7 @@ import {
 } from "./charsets.js";
 import { ExpertEncoding, StandardEncoding } from "./encodings.js";
 import { DataBuilder } from "./data_builder.js";
-import { MathClamp } from "../shared/math_clamp.js";
+import { MathClamp } from "../shared/proposals.js";
 
 // Maximum subroutine call depth of type 2 charstrings. Matches OTS.
 const MAX_SUBR_NESTING = 10;

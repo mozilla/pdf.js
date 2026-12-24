@@ -37,7 +37,7 @@ import {
   waitForEvent,
   waitForNoElement,
 } from "./test_utils.mjs";
-import { MathClamp } from "../../src/shared/math_clamp.js";
+import { MathClamp } from "../../src/shared/proposals.js";
 
 /**
  * @typedef Point

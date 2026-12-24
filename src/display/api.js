@@ -62,7 +62,7 @@ import { DOMFilterFactory } from "./dom_filter_factory.js";
 import { FontLoader } from "./font_loader.js";
 import { getNetworkStream } from "display-network_stream";
 import { GlobalWorkerOptions } from "./worker_options.js";
-import { MathClamp } from "../shared/math_clamp.js";
+import { MathClamp } from "../shared/proposals.js";
 import { Metadata } from "./metadata.js";
 import { ObjectHandler } from "./object_handler.js";
 import { OptionalContentConfig } from "./optional_content_config.js";

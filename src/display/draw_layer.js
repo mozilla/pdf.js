@@ -15,6 +15,7 @@
 
 import { makeArr, shadow } from "../shared/util.js";
 import { DOMSVGFactory } from "./svg_factory.js";
+import { getAndDelete } from "../shared/proposals.js";
 
 // The selection copies are filtered by tiles, only under the selection.
 const SELECTION_TILE_SIZE = 256;
@@ -957,8 +958,7 @@ class DrawLayer {
     if (this.#parent === null) {
       return;
     }
-    this.#mapping.get(id).remove();
-    this.#mapping.delete(id);
+    getAndDelete(this.#mapping, id).remove();
   }
 
   destroy() {

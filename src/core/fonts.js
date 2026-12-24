@@ -74,7 +74,7 @@ import { FontRendererFactory } from "./font_renderer.js";
 import { getFontBasicMetrics } from "./metrics.js";
 import { getLookupTableFactory } from "./core_utils.js";
 import { getMirroredChar } from "./bidi.js";
-import { MathClamp } from "../shared/math_clamp.js";
+import { MathClamp } from "../shared/proposals.js";
 import { OpenTypeFileBuilder } from "./opentype_file_builder.js";
 import { pruneCompositeGlyphCycles } from "./glyf.js";
 import { Stream } from "./stream.js";

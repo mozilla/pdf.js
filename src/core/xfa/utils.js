@@ -13,7 +13,7 @@
  * limitations under the License.
  */
 
-import { MathClamp } from "../../shared/math_clamp.js";
+import { MathClamp } from "../../shared/proposals.js";
 import { shadow } from "../../shared/util.js";
 
 const dimConverters = {

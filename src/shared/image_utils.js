@@ -14,7 +14,7 @@
  */
 
 import { FeatureTest, ImageKind } from "./util.js";
-import { MathClamp } from "./math_clamp.js";
+import { MathClamp } from "./proposals.js";
 
 function convertToRGBA(params) {
   switch (params.kind) {

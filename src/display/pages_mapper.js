@@ -14,7 +14,7 @@
  */
 
 import { makeArr } from "../shared/util.js";
-import { MathClamp } from "../shared/math_clamp.js";
+import { MathClamp } from "../shared/proposals.js";
 
 /**
  * Maps between page IDs and page numbers, allowing bidirectional conversion

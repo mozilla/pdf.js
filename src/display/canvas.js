@@ -50,7 +50,7 @@ import {
   PathType,
   TilingPattern,
 } from "./pattern_helper.js";
-import { MathClamp } from "../shared/math_clamp.js";
+import { MathClamp } from "../shared/proposals.js";
 
 // <canvas> contexts store most of the state we need natively.
 // However, PDF needs a bit more state, which we store here.

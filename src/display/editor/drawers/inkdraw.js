@@ -15,7 +15,7 @@
 
 import { F32_BBOX_INIT, Util } from "../../../shared/util.js";
 import { InputSmoother } from "./input_smoother.js";
-import { MathClamp } from "../../../shared/math_clamp.js";
+import { MathClamp } from "../../../shared/proposals.js";
 import { Outline } from "./outline.js";
 
 function svgPoint(data, i) {
