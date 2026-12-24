@@ -1499,6 +1499,42 @@ describe("Scripting", function () {
         expect(value).toEqual([15, 16, 21]);
       });
 
+      it("should guess a 12-hour time which doesn't match the format", async () => {
+        const scandTime = (cFormat, cDate) =>
+          myeval(
+            `util.printd("HH:MM:ss", util.scand("${cFormat}", "${cDate}"))`
+          );
+
+        expect(await scandTime("h:MM tt", "3:30pm")).toEqual("15:30:00");
+        expect(await scandTime("h:MM tt", "3:30 p.m.")).toEqual("15:30:00");
+        expect(await scandTime("h:MM tt", "3:30")).toEqual("03:30:00");
+        expect(await scandTime("h:MM tt", "15:30")).toEqual("15:30:00");
+        expect(await scandTime("h:MM tt", "3 pm")).toEqual("15:00:00");
+        expect(await scandTime("h:MM tt", "12:05am")).toEqual("00:05:00");
+        expect(await scandTime("h:MM:ss tt", "3:30:15pm")).toEqual("15:30:15");
+        expect(await scandTime("m/d/yy h:MM tt", "5/6/20 3:30pm")).toEqual(
+          "15:30:00"
+        );
+      });
+
+      it("should guess a date containing a month name which doesn't match the format", async () => {
+        const scandDate = (cFormat, cDate) =>
+          myeval(
+            `util.printd("yyyy-mm-dd", util.scand("${cFormat}", "${cDate}"))`
+          );
+
+        expect(await scandDate("d-mmm-yy", "5-feb-12")).toEqual("2012-02-05");
+        expect(await scandDate("d-mmm-yy", "5-FEB-12")).toEqual("2012-02-05");
+        expect(await scandDate("d-mmm-yy", "5-February-12")).toEqual(
+          "2012-02-05"
+        );
+        expect(await scandDate("d-mmm-yy", "5/2/12")).toEqual("2012-02-05");
+        expect(await scandDate("mmm-yy", "feb-12")).toEqual("2012-02-01");
+        expect(await scandDate("mmm d, yyyy", "5 feb 2012")).toEqual(
+          "2012-02-05"
+        );
+      });
+
       it("should handle a format with repeated specifiers", async () => {
         const cFormat = "Hm".repeat(40);
         const cDate = `${"1".repeat(84)}x`;
