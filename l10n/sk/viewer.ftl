@@ -132,7 +132,7 @@ pdfjs-document-properties-page-size-orientation-portrait = na výšku
 pdfjs-document-properties-page-size-orientation-landscape = na šírku
 pdfjs-document-properties-page-size-name-a-three = A3
 pdfjs-document-properties-page-size-name-a-four = A4
-pdfjs-document-properties-page-size-name-letter = List
+pdfjs-document-properties-page-size-name-letter = Letter
 pdfjs-document-properties-page-size-name-legal = Legal
 
 ## Variables:

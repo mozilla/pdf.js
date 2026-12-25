@@ -226,7 +226,7 @@ pdfjs-find-next-button-label = Nākamā
 pdfjs-find-highlight-checkbox = Izcelt visus
 pdfjs-find-match-case-checkbox-label = Lielo un mazo burtu atbilstība
 pdfjs-find-match-diacritics-checkbox-label = Diakritisko zīmju atbilstība
-pdfjs-find-entire-word-checkbox-label = Veselus vārdus
+pdfjs-find-entire-word-checkbox-label = Veseli vārdi
 pdfjs-find-reached-top = Sasniegts dokumenta sākums, turpinām no beigām
 pdfjs-find-reached-bottom = Sasniegtas dokumenta beigas, turpinām no sākuma
 # Variables:
@@ -564,7 +564,7 @@ pdfjs-editor-undo-bar-close-button-label = Aizvērt
 
 ## Add a signature dialog
 
-pdfjs-editor-add-signature-dialog-label = Šis modālais logs ļauj lietotājam izveidot parakstu, ko pievienot PDF dokumentam. Lietotājs var rediģēt nosaukumu (kas kalpo arī kā alternatīvais teksts) un pēc izvēles saglabāt parakstu atkārtotai lietošanai.
+pdfjs-editor-add-signature-dialog-label = Šis modālais logs ļauj lietotājam izveidot parakstu, ko pievienot PDF dokumentam. Lietotājs var labot nosaukumu (kas kalpo arī kā paskaidrojošais teksts) un pēc izvēles saglabāt parakstu atkārtotai izmantošanai.
 pdfjs-editor-add-signature-dialog-title = Pievienot parakstu
 
 ## Tab names
