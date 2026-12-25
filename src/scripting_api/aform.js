@@ -174,8 +174,11 @@ class AForm {
     }
     value = value.trim();
 
+    // The decimal separator is a comma with the styles 2 and 3 only: it's a dot
+    // with the style 4 (i.e. 1'234.56).
+    const hasDecimalComma = sepStyle === 2 || sepStyle === 3;
     let pattern;
-    if (sepStyle > 1) {
+    if (hasDecimalComma) {
       // comma sep
       pattern = event.willCommit
         ? /^[+-]?(\d+(,\d*)?|,\d+)$/
@@ -195,7 +198,7 @@ class AForm {
       event.rc = false;
     }
 
-    if (event.willCommit && sepStyle > 1) {
+    if (event.willCommit && hasDecimalComma) {
       event.value = parseFloat(value.replace(",", "."));
     }
   }

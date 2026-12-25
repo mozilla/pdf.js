@@ -2548,6 +2548,57 @@ describe("Scripting", function () {
             "The value entered does not match the format of the field [ MyField ]",
         });
       });
+
+      it("should use a dot as decimal separator with the apostrophe style", async () => {
+        const refId = getId();
+        sandbox.createSandbox({
+          objects: {
+            field: [
+              {
+                id: refId,
+                value: "",
+                actions: {
+                  Keystroke: [`AFNumber_Keystroke(2, 4, 0, 0, "", true);`],
+                  Format: [`AFNumber_Format(2, 4, 0, 0, "", true);`],
+                },
+                type: "text",
+                name: "MyField",
+              },
+            ],
+          },
+          appInfo: { language: "en-US", platform: "Linux x86_64" },
+          calculationOrder: [],
+          dispatchEventName: "_dispatchMe",
+        });
+
+        await sandbox.dispatchEventInSandbox({
+          id: refId,
+          value: "1234",
+          change: ".",
+          name: "Keystroke",
+          willCommit: false,
+          selStart: 4,
+          selEnd: 4,
+        });
+        expect(send_queue.get(refId)).toEqual({
+          id: refId,
+          value: "1234.",
+          selRange: [5, 5],
+        });
+        send_queue.delete(refId);
+
+        await sandbox.dispatchEventInSandbox({
+          id: refId,
+          value: "1234.5",
+          name: "Keystroke",
+          willCommit: true,
+        });
+        expect(send_queue.get(refId)).toEqual({
+          id: refId,
+          value: "1234.5",
+          formattedValue: "1'234.50",
+        });
+      });
     });
 
     describe("AFPercent_Format", function () {
