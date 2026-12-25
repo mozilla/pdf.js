@@ -6,22 +6,22 @@
 ## Main toolbar buttons (tooltips and alt text for images)
 
 pdfjs-previous-button =
-    .title = Алдыңғы парақ
+    .title = Алдыңғы бет
 pdfjs-previous-button-label = Алдыңғысы
 pdfjs-next-button =
-    .title = Келесі парақ
+    .title = Келесі бет
 pdfjs-next-button-label = Келесі
 # .title: Tooltip for the pageNumber input.
 pdfjs-page-input =
-    .title = Парақ
+    .title = Бет
 # Variables:
 #   $pagesCount (Number) - the total number of pages in the document
 # This string follows an input field with the number of the page currently displayed.
-pdfjs-of-pages = { $pagesCount } ішінен
+pdfjs-of-pages = / { $pagesCount }
 # Variables:
 #   $pageNumber (Number) - the currently visible page
 #   $pagesCount (Number) - the total number of pages in the document
-pdfjs-page-of-pages = (парақ { $pageNumber }, { $pagesCount } ішінен)
+pdfjs-page-of-pages = ({ $pageNumber } / { $pagesCount })
 pdfjs-zoom-out-button =
     .title = Кішірейту
 pdfjs-zoom-out-button-label = Кішірейту
@@ -37,8 +37,8 @@ pdfjs-open-file-button =
     .title = Файлды ашу
 pdfjs-open-file-button-label = Ашу
 pdfjs-print-button =
-    .title = Баспаға шығару
-pdfjs-print-button-label = Баспаға шығару
+    .title = Басып шығару
+pdfjs-print-button-label = Басып шығару
 pdfjs-save-button =
     .title = Сақтау
 pdfjs-save-button-label = Сақтау
@@ -49,7 +49,7 @@ pdfjs-download-button =
 # Length of the translation matters since we are in a mobile context, with limited screen estate.
 pdfjs-download-button-label = Жүктеп алу
 pdfjs-bookmark-button =
-    .title = Ағымдағы бет (Ағымдағы беттен URL адресін көру)
+    .title = Ағымдағы бет (Ағымдағы беттің URL адресін көру)
 pdfjs-bookmark-button-label = Ағымдағы бет
 
 ##  Secondary toolbar and context menu
@@ -58,13 +58,13 @@ pdfjs-tools-button =
     .title = Құралдар
 pdfjs-tools-button-label = Құралдар
 pdfjs-first-page-button =
-    .title = Алғашқы параққа өту
-pdfjs-first-page-button-label = Алғашқы параққа өту
+    .title = Бірінші бетке өту
+pdfjs-first-page-button-label = Бірінші бетке өту
 pdfjs-last-page-button =
-    .title = Соңғы параққа өту
-pdfjs-last-page-button-label = Соңғы параққа өту
+    .title = Соңғы бетке өту
+pdfjs-last-page-button-label = Соңғы бетке өту
 pdfjs-page-rotate-cw-button =
-    .title = Сағат тілі бағытымен айналдыру
+    .title = Сағат тілі бағытымен бұру
 pdfjs-page-rotate-cw-button-label = Сағат тілі бағытымен бұру
 pdfjs-page-rotate-ccw-button =
     .title = Сағат тілі бағытына қарсы бұру
@@ -76,33 +76,33 @@ pdfjs-cursor-hand-tool-button =
     .title = Қол құралын іске қосу
 pdfjs-cursor-hand-tool-button-label = Қол құралы
 pdfjs-scroll-page-button =
-    .title = Беттерді айналдыруды пайдалану
-pdfjs-scroll-page-button-label = Беттерді айналдыру
+    .title = Бет бойынша айналдыруды қолдану
+pdfjs-scroll-page-button-label = Бет бойынша айналдыру
 pdfjs-scroll-vertical-button =
-    .title = Вертикалды айналдыруды қолдану
-pdfjs-scroll-vertical-button-label = Вертикалды айналдыру
+    .title = Тігінен айналдыруды қолдану
+pdfjs-scroll-vertical-button-label = Тігінен айналдыру
 pdfjs-scroll-horizontal-button =
-    .title = Горизонталды айналдыруды қолдану
-pdfjs-scroll-horizontal-button-label = Горизонталды айналдыру
+    .title = Көлденеңінен айналдыруды қолдану
+pdfjs-scroll-horizontal-button-label = Көлденеңінен айналдыру
 pdfjs-scroll-wrapped-button =
-    .title = Масштабталатын айналдыруды қолдану
-pdfjs-scroll-wrapped-button-label = Масштабталатын айналдыру
+    .title = Тор бойынша айналдыруды қолдану
+pdfjs-scroll-wrapped-button-label = Тор бойынша айналдыру
 pdfjs-spread-none-button =
-    .title = Жазық беттер режимін қолданбау
-pdfjs-spread-none-button-label = Жазық беттер режимсіз
+    .title = Беттерді жұптап көрсетпеу
+pdfjs-spread-none-button-label = Беттерді жеке көрсету
 pdfjs-spread-odd-button =
-    .title = Жазық беттер тақ нөмірлі беттерден басталады
-pdfjs-spread-odd-button-label = Тақ нөмірлі беттер сол жақтан
+    .title = Тақ нөмірлі беттен бастап жұптап көрсету
+pdfjs-spread-odd-button-label = Тақ беттен басталатын жұптар
 pdfjs-spread-even-button =
-    .title = Жазық беттер жұп нөмірлі беттерден басталады
-pdfjs-spread-even-button-label = Жұп нөмірлі беттер сол жақтан
+    .title = Жұп нөмірлі беттен бастап жұптап көрсету
+pdfjs-spread-even-button-label = Жұп беттен басталатын жұптар
 
 ## Document properties dialog
 
 pdfjs-document-properties-button =
     .title = Құжат қасиеттері…
 pdfjs-document-properties-button-label = Құжат қасиеттері…
-pdfjs-document-properties-file-name = Файл аты:
+pdfjs-document-properties-file-name = Файл атауы:
 pdfjs-document-properties-file-size = Файл өлшемі:
 # Variables:
 #   $kb (Number) - the PDF file size in kilobytes
@@ -112,17 +112,17 @@ pdfjs-document-properties-size-kb = { NUMBER($kb, maximumSignificantDigits: 3) }
 #   $mb (Number) - the PDF file size in megabytes
 #   $b (Number) - the PDF file size in bytes
 pdfjs-document-properties-size-mb = { NUMBER($mb, maximumSignificantDigits: 3) } МБ ({ $b } байт)
-pdfjs-document-properties-title = Тақырыбы:
+pdfjs-document-properties-title = Атауы:
 pdfjs-document-properties-author = Авторы:
 pdfjs-document-properties-subject = Тақырыбы:
 pdfjs-document-properties-keywords = Кілт сөздер:
 pdfjs-document-properties-creation-date = Жасалған күні:
-pdfjs-document-properties-modification-date = Түзету күні:
+pdfjs-document-properties-modification-date = Өзгертілген күні:
 # Variables:
 #   $dateObj (Date) - the creation/modification date and time of the PDF file
 pdfjs-document-properties-date-time-string = { DATETIME($dateObj, dateStyle: "short", timeStyle: "medium") }
 pdfjs-document-properties-creator = Жасаған:
-pdfjs-document-properties-producer = PDF өндірген:
+pdfjs-document-properties-producer = PDF жасаған бағдарлама:
 pdfjs-document-properties-version = PDF нұсқасы:
 pdfjs-document-properties-page-count = Беттер саны:
 pdfjs-document-properties-page-size = Бет өлшемі:
@@ -149,7 +149,7 @@ pdfjs-document-properties-page-size-dimension-name-string = { $width } × { $hei
 
 # The linearization status of the document; usually called "Fast Web View" in
 # English locales of Adobe software.
-pdfjs-document-properties-linearized = Жылдам Web көрінісі:
+pdfjs-document-properties-linearized = Вебте жылдам көру:
 pdfjs-document-properties-linearized-yes = Иә
 pdfjs-document-properties-linearized-no = Жоқ
 pdfjs-document-properties-close-button = Жабу
@@ -177,19 +177,19 @@ pdfjs-digital-signature-properties-sub-signatures =
 
 ## Print
 
-pdfjs-print-progress-message = Құжатты баспаға шығару үшін дайындау…
+pdfjs-print-progress-message = Құжат басып шығаруға дайындалуда…
 # Variables:
 #   $progress (Number) - percent value
 pdfjs-print-progress-percent = { $progress }%
 pdfjs-print-progress-close-button = Бас тарту
-pdfjs-printing-not-supported = Ескерту: Баспаға шығаруды бұл браузер толығымен қолдамайды.
-pdfjs-printing-not-ready = Ескерту: Баспаға шығару үшін, бұл PDF толығымен жүктеліп алынбады.
+pdfjs-printing-not-supported = Ескерту: бұл браузер басып шығаруға толық қолдау көрсетпейді.
+pdfjs-printing-not-ready = Ескерту: PDF файлы толық жүктелмегендіктен, оны басып шығаруға әлі болмайды.
 
 ## Tooltips and alt text for side panel toolbar buttons
 
 pdfjs-current-outline-item-button =
-    .title = Құрылымның ағымдағы элементін табу
-pdfjs-current-outline-item-button-label = Құрылымның ағымдағы элементі
+    .title = Құжат құрылымындағы ағымдағы тармақты табу
+pdfjs-current-outline-item-button-label = Құжат құрылымындағы ағымдағы тармақ
 pdfjs-findbar-button =
     .title = Құжаттан табу
 pdfjs-findbar-button-label = Табу
@@ -200,7 +200,7 @@ pdfjs-additional-layers = Қосымша қабаттар
 # Variables:
 #   $page (Number) - the page number
 pdfjs-thumb-page-canvas =
-    .aria-label = { $page } парағы үшін кіші көрінісі
+    .aria-label = { $page } беттің нобайы
 # Variables:
 #   $page (Number) - the page number
 pdfjs-thumb-page-checkbox1 =
@@ -217,24 +217,24 @@ pdfjs-find-input =
     .placeholder = Құжаттан табу…
     .title = Табу
 pdfjs-find-previous-button =
-    .title = Осы сөздердің мәтіннен алдыңғы кездесуін табу
+    .title = Ізделген мәтіннің алдыңғы сәйкестігін табу
 pdfjs-find-previous-button-label = Алдыңғысы
 pdfjs-find-next-button =
-    .title = Осы сөздердің мәтіннен келесі кездесуін табу
+    .title = Ізделген мәтіннің келесі сәйкестігін табу
 pdfjs-find-next-button-label = Келесі
 pdfjs-find-highlight-checkbox = Барлығын түспен ерекшелеу
 pdfjs-find-match-case-checkbox-label = Регистрді ескеру
 pdfjs-find-match-diacritics-checkbox-label = Диакритиканы ескеру
-pdfjs-find-entire-word-checkbox-label = Сөздер толығымен
-pdfjs-find-reached-top = Құжаттың басына жеттік, соңынан бастап жалғастырамыз
-pdfjs-find-reached-bottom = Құжаттың соңына жеттік, басынан бастап жалғастырамыз
+pdfjs-find-entire-word-checkbox-label = Тек толық сөздер
+pdfjs-find-reached-top = Құжаттың басына жетті. Іздеу соңынан жалғасты
+pdfjs-find-reached-bottom = Құжаттың соңына жетті. Іздеу басынан жалғасты
 # Variables:
 #   $current (Number) - the index of the currently active find result
 #   $total (Number) - the total number of matches in the document
 pdfjs-find-match-count =
     { $total ->
-        [one] { $current } сәйкестік, барлығы { $total }
-       *[other] { $current } сәйкестік, барлығы { $total }
+        [one] { $current }-сәйкестік, барлығы { $total }
+       *[other] { $current }-сәйкестік, барлығы { $total }
     }
 # Variables:
 #   $limit (Number) - the maximum number of matches
@@ -243,13 +243,13 @@ pdfjs-find-match-count-limit =
         [one] { $limit } сәйкестіктен көп
        *[other] { $limit } сәйкестіктен көп
     }
-pdfjs-find-not-found = Сөз(дер) табылмады
+pdfjs-find-not-found = Ізделген мәтін табылмады
 
 ## Predefined zoom values
 
-pdfjs-page-scale-width = Парақ ені
-pdfjs-page-scale-fit = Парақты сыйдыру
-pdfjs-page-scale-auto = Автомасштабтау
+pdfjs-page-scale-width = Бет ені
+pdfjs-page-scale-fit = Бетті сыйдыру
+pdfjs-page-scale-auto = Автоматты масштабтау
 pdfjs-page-scale-actual = Нақты өлшемі
 # Variables:
 #   $scale (Number) - percent value for page scale
@@ -264,11 +264,11 @@ pdfjs-page-landmark =
 
 ## Loading indicator messages
 
-pdfjs-loading-error = PDF жүктеу кезінде қате кетті.
-pdfjs-invalid-file-error = Зақымдалған немесе қате PDF файл.
+pdfjs-loading-error = PDF файлын жүктеу кезінде қате шықты.
+pdfjs-invalid-file-error = PDF файлы жарамсыз немесе зақымдалған.
 pdfjs-missing-file-error = PDF файлы жоқ.
 pdfjs-unexpected-response-error = Сервердің күтпеген жауабы.
-pdfjs-rendering-error = Парақты өңдеу кезінде қате кетті.
+pdfjs-rendering-error = Бетті бейнелеу кезінде қате шықты.
 
 ## Annotations
 
@@ -289,7 +289,7 @@ pdfjs-password-label = Бұл PDF файлын ашу үшін парольді 
 pdfjs-password-invalid = Пароль дұрыс емес. Қайталап көріңіз.
 pdfjs-password-ok-button = ОК
 pdfjs-password-cancel-button = Бас тарту
-pdfjs-web-fonts-disabled = Веб қаріптері сөндірілген: құрамына енгізілген PDF қаріптерін қолдану мүмкін емес.
+pdfjs-web-fonts-disabled = Веб қаріптері сөндірілген. PDF файлына кірістірілген қаріптерді қолдану мүмкін емес.
 
 ## Editing
 
@@ -307,20 +307,20 @@ pdfjs-editor-stamp-button =
     .title = Суреттерді қосу немесе түзету
 pdfjs-editor-stamp-button-label = Суреттерді қосу немесе түзету
 pdfjs-editor-highlight-button =
-    .title = Ерекшелеу
-pdfjs-editor-highlight-button-label = Ерекшелеу
+    .title = Түспен ерекшелеу
+pdfjs-editor-highlight-button-label = Түспен ерекшелеу
 pdfjs-highlight-floating-button1 =
-    .aria-label = Ерекшелеу
-    .title = Ерекшелеу
-pdfjs-highlight-floating-button-label = Ерекшелеу
+    .aria-label = Түспен ерекшелеу
+    .title = Түспен ерекшелеу
+pdfjs-highlight-floating-button-label = Түспен ерекшелеу
 pdfjs-comment-floating-button =
-    .aria-label = Түсіндірме
-    .title = Түсіндірме
-pdfjs-comment-floating-button-label = Түсіндірме
+    .aria-label = Түсініктеме
+    .title = Түсініктеме
+pdfjs-comment-floating-button-label = Түсініктеме
 pdfjs-editor-comment-button =
-    .aria-label = Түсіндірме
-    .title = Түсіндірме
-pdfjs-editor-comment-button-label = Түсіндірме
+    .aria-label = Түсініктеме
+    .title = Түсініктеме
+pdfjs-editor-comment-button-label = Түсініктеме
 pdfjs-editor-signature-button =
     .title = Қолтаңбаны қосу
 pdfjs-editor-signature-button-label = Қолтаңбаны қосу
@@ -329,10 +329,10 @@ pdfjs-editor-signature-button-label = Қолтаңбаны қосу
 
 # “Highlight” is a noun, the string is used on the editor for highlights.
 pdfjs-editor-highlight-editor =
-    .aria-label = Ерекшелеу түзеткіші
+    .aria-label = Ерекшелеу өңдегіші
 # “Drawing” is a noun, the string is used on the editor for drawings.
 pdfjs-editor-ink-editor =
-    .aria-label = Сурет салу түзеткіші
+    .aria-label = Сызба өңдегіші
 # Used when a signature editor is selected/hovered.
 # Variables:
 #   $description (String) - a string describing/labeling the signature.
@@ -343,9 +343,9 @@ pdfjs-editor-signature-editor2 =
 # Variables:
 #   $description (String) - a string describing/labeling the signature.
 pdfjs-editor-signature-editor1 =
-    .aria-description = Қолтаңба түзеткіші: { $description }
+    .aria-description = Қолтаңба өңдегіші: { $description }
 pdfjs-editor-stamp-editor =
-    .aria-label = Сурет редакторы
+    .aria-label = Сурет өңдегіші
 
 ## Remove button for the various kind of editor.
 
@@ -374,7 +374,7 @@ pdfjs-editor-stamp-add-image-button-label = Суретті қосу
 # This refers to the thickness of the line used for free highlighting (not bound to text)
 pdfjs-editor-free-highlight-thickness-input = Қалыңдығы
 pdfjs-editor-free-highlight-thickness-title =
-    .title = Мәтіннен басқа элементтерді ерекшелеу кезінде қалыңдықты өзгерту
+    .title = Мәтіннен басқа элементтерді ерекшелеу сызығының қалыңдығын өзгерту
 pdfjs-editor-add-signature-container =
     .aria-label = Қолтаңбаларды басқару және сақталған қолтаңбалар
 pdfjs-editor-signature-add-signature-button =
@@ -387,22 +387,22 @@ pdfjs-editor-add-saved-signature-button =
     .title = Сақталған қолтаңба: { $description }
 # .default-content is used as a placeholder in an empty text editor.
 pdfjs-free-text2 =
-    .aria-label = Мәтін түзеткіші
-    .default-content = Теріп бастаңыз…
+    .aria-label = Мәтін өңдегіші
+    .default-content = Мәтін теруді бастаңыз…
 # Used to show how many comments are present in the pdf file.
 # Variables:
 #   $count (Number) - the number of comments.
 pdfjs-editor-comments-sidebar-title =
     { $count ->
-        [one] Түсіндірмелер
-       *[other] Түсіндірмелер
+        [one] Түсініктеме
+       *[other] Түсініктемелер
     }
 pdfjs-editor-comments-sidebar-close-button =
-    .aria-label = Бүйір панелін жабу
-    .title = Бүйір панелін жабу
-pdfjs-editor-comments-sidebar-close-button-label = Бүйір панелін жабу
+    .aria-label = Бүйірлік панельді жабу
+    .title = Бүйірлік панельді жабу
+pdfjs-editor-comments-sidebar-close-button-label = Бүйірлік панельді жабу
 # Instructional copy to add a comment by selecting text or an annotations.
-pdfjs-editor-comments-sidebar-no-comments1 = Назар аударарлық бірдеңе көрдіңіз бе? Оны ерекшелеп, түсіндірме қалдырыңыз.
+pdfjs-editor-comments-sidebar-no-comments1 = Назар аударарлық бірдеңе көрсеңіз, оны ерекшелеп, түсініктеме қалдырыңыз.
 pdfjs-editor-comments-sidebar-no-comments-link = Көбірек білу
 
 ## Alt-text dialog
@@ -411,17 +411,17 @@ pdfjs-editor-alt-text-button-label = Балама мәтін
 pdfjs-editor-alt-text-edit-button =
     .aria-label = Балама мәтінді өңдеу
 pdfjs-editor-alt-text-dialog-label = Опцияны таңдау
-pdfjs-editor-alt-text-dialog-description = Балама мәтін адамдар суретті көре алмағанда немесе ол жүктелмегенде көмектеседі.
+pdfjs-editor-alt-text-dialog-description = Балама мәтін суретті көре алмайтын адамдарға немесе сурет жүктелмегенде оны түсінуге көмектеседі.
 pdfjs-editor-alt-text-add-description-label = Сипаттаманы қосу
-pdfjs-editor-alt-text-add-description-description = Тақырыпты, баптауды немесе әрекетті сипаттайтын 1-2 сөйлемді қолдануға тырысыңыз.
-pdfjs-editor-alt-text-mark-decorative-label = Декоративті деп белгілеу
-pdfjs-editor-alt-text-mark-decorative-description = Бұл жиектер немесе су белгілері сияқты оюлық суреттер үшін пайдаланылады.
+pdfjs-editor-alt-text-add-description-description = Суретте не бейнеленгенін, оқиға орнын немесе әрекетті бір-екі сөйлеммен сипаттауға тырысыңыз.
+pdfjs-editor-alt-text-mark-decorative-label = Сәндік сурет деп белгілеу
+pdfjs-editor-alt-text-mark-decorative-description = Бұл белгі жиек немесе сутаңба сияқты сәндік суреттерге арналған.
 pdfjs-editor-alt-text-cancel-button = Бас тарту
 pdfjs-editor-alt-text-save-button = Сақтау
-pdfjs-editor-alt-text-decorative-tooltip = Декоративті деп белгіленген
+pdfjs-editor-alt-text-decorative-tooltip = Сәндік сурет деп белгіленген
 # .placeholder: This is a placeholder for the alt text input area
 pdfjs-editor-alt-text-textarea =
-    .placeholder = Мысалы, "Жас жігіт тамақ ішу үшін үстел басына отырады"
+    .placeholder = Мысалы, «Жас жігіт тамақ ішу үшін үстел басына отырады»
 # Alternative text (alt text) helps when people can't see the image.
 pdfjs-editor-alt-text-button =
     .aria-label = Балама мәтін
@@ -453,7 +453,7 @@ pdfjs-editor-highlight-colorpicker-label = Ерекшелеу түсі
 pdfjs-editor-colorpicker-button =
     .title = Түсті өзгерту
 pdfjs-editor-colorpicker-dropdown =
-    .aria-label = Түс таңдаулары
+    .aria-label = Түсті таңдау
 pdfjs-editor-colorpicker-yellow =
     .title = Сары
 pdfjs-editor-colorpicker-green =
@@ -482,9 +482,9 @@ pdfjs-editor-new-alt-text-dialog-add-label = Балама мәтінді қос�
 pdfjs-editor-new-alt-text-textarea =
     .placeholder = Сипаттамаңызды осында жазыңыз…
 # This text refers to the alt text box above this description. It offers a definition of alt text.
-pdfjs-editor-new-alt-text-description = Суретті көре алмайтын адамдар үшін немесе сурет жүктелмеген кезіне арналған қысқаша сипаттама.
+pdfjs-editor-new-alt-text-description = Суретті көре алмайтын адамдарға көмектесетін қысқаша сипаттама. Сурет жүктелмесе де осы мәтін қолданылады.
 # This is a required legal disclaimer that refers to the automatically created text inside the alt text box above this text. It disappears if the text is edited by a human.
-pdfjs-editor-new-alt-text-disclaimer1 = Бұл балама мәтін автоматты түрде жасалды және дәлсіз болуы мүмкін.
+pdfjs-editor-new-alt-text-disclaimer1 = Бұл балама мәтін автоматты түрде жасалған. Онда қате болуы мүмкін.
 pdfjs-editor-new-alt-text-disclaimer-learn-more-url = Көбірек білу
 pdfjs-editor-new-alt-text-create-automatically-button-label = Балама мәтінді автоматты түрде жасау
 pdfjs-editor-new-alt-text-not-now-button = Қазір емес
@@ -506,8 +506,8 @@ pdfjs-editor-new-alt-text-missing-button =
 pdfjs-editor-new-alt-text-missing-button-label = Балама мәтін жоқ
 # This is a button that opens up the alt text modal where users should review the alt text that was automatically generated.
 pdfjs-editor-new-alt-text-to-review-button =
-    .aria-label = Балама мәтінге пікір қалдыру
-pdfjs-editor-new-alt-text-to-review-button-label = Балама мәтінге пікір қалдыру
+    .aria-label = Балама мәтінді қарап шығу
+pdfjs-editor-new-alt-text-to-review-button-label = Балама мәтінді қарап шығу
 # "Created automatically" is a prefix that will be added to the beginning of any alt text that has been automatically generated. After the colon, the user will see/hear the actual alt text description. If the alt text has been edited by a human, this prefix will not appear.
 # Variables:
 #   $generatedAltText (String) - the generated alt-text.
@@ -521,10 +521,10 @@ pdfjs-image-alt-text-settings-button-label = Суреттің балама мә�
 pdfjs-editor-alt-text-settings-dialog-label = Суреттің балама мәтінінің баптаулары
 pdfjs-editor-alt-text-settings-automatic-title = Автоматты балама мәтін
 pdfjs-editor-alt-text-settings-create-model-button-label = Балама мәтінді автоматты түрде жасау
-pdfjs-editor-alt-text-settings-create-model-description = Суретті көре алмайтын адамдар үшін немесе сурет жүктелмеген кезіне арналған сипаттамаларды ұсынады.
-pdfjs-editor-alt-text-settings-editor-title = Баламалы мәтін редакторы
-pdfjs-editor-alt-text-settings-show-dialog-button-label = Суретті қосқанда балама мәтін редакторын бірден көрсету
-pdfjs-editor-alt-text-settings-show-dialog-description = Барлық суреттерде балама мәтін бар екеніне көз жеткізуге көмектеседі.
+pdfjs-editor-alt-text-settings-create-model-description = Суретті көре алмайтын адамдарға немесе сурет жүктелмегенде көмектесетін сипаттамаларды ұсынады.
+pdfjs-editor-alt-text-settings-editor-title = Балама мәтін өңдегіші
+pdfjs-editor-alt-text-settings-show-dialog-button-label = Сурет қосылғанда балама мәтін өңдегішін бірден көрсету
+pdfjs-editor-alt-text-settings-show-dialog-description = Әр суретке балама мәтін қосуға көмектеседі.
 pdfjs-editor-alt-text-settings-close-button = Жабу
 
 ## Accessibility labels (announced by screen readers) for objects added to the editor.
@@ -542,13 +542,13 @@ pdfjs-editor-undo-bar-message-freetext = Мәтін өшірілді
 pdfjs-editor-undo-bar-message-ink = Сызба өшірілді
 pdfjs-editor-undo-bar-message-stamp = Сурет өшірілді
 pdfjs-editor-undo-bar-message-signature = Қолтаңба өшірілді
-pdfjs-editor-undo-bar-message-comment = Түсіндірме өшірілді
+pdfjs-editor-undo-bar-message-comment = Түсініктеме өшірілді
 # Variables:
 #   $count (Number) - the number of removed annotations.
 pdfjs-editor-undo-bar-message-multiple =
     { $count ->
-        [one] { $count } анимация өшірілді
-       *[other] { $count } анимация өшірілді
+        [one] { $count } аңдатпа өшірілді
+       *[other] { $count } аңдатпа өшірілді
     }
 pdfjs-editor-undo-bar-undo-button =
     .title = Болдырмау
@@ -559,14 +559,14 @@ pdfjs-editor-undo-bar-close-button-label = Жабу
 
 ## Add a signature dialog
 
-pdfjs-editor-add-signature-dialog-label = Бұл модальді терезе пайдаланушыға PDF құжатына қосу үшін қолтаңба жасауға мүмкіндік береді. Пайдаланушы өз атын (ол балама мәтін ретінде де қолданылады) өңдей алады және қолтаңбаны кейін қайта пайдалану үшін сақтай алады.
+pdfjs-editor-add-signature-dialog-label = Бұл сұхбат терезесінде PDF құжатына қосатын қолтаңба жасай аласыз. Қолтаңбаның балама мәтін ретінде де қолданылатын атын өзгертуге, сондай-ақ кейін қайта пайдалану үшін қолтаңбаны сақтауға болады.
 pdfjs-editor-add-signature-dialog-title = Қолтаңба қосу
 
 ## Tab names
 
 # Type is a verb (you can type your name as signature)
-pdfjs-editor-add-signature-type-button = Енгізу
-    .title = Енгізу
+pdfjs-editor-add-signature-type-button = Теру
+    .title = Теру
 # Draw is a verb (you can draw your signature)
 pdfjs-editor-add-signature-draw-button = Сурет салу
     .title = Сурет салу
@@ -578,13 +578,13 @@ pdfjs-editor-add-signature-image-button = Сурет
 pdfjs-editor-add-signature-type-input =
     .aria-label = Қолтаңбаңызды теріңіз
     .placeholder = Қолтаңбаңызды теріңіз
-pdfjs-editor-add-signature-draw-placeholder = Қолтаңбаңызды сызыңыз
+pdfjs-editor-add-signature-draw-placeholder = Қолтаңбаңызды салыңыз
 pdfjs-editor-add-signature-draw-thickness-range-label = Қалыңдығы
 # Variables:
 #   $thickness (Number) - the thickness (in pixels) of the line used to draw a signature.
 pdfjs-editor-add-signature-draw-thickness-range =
-    .title = Сызба қалыңздығы: { $thickness }
-pdfjs-editor-add-signature-image-placeholder = Жүктеп жіберу үшін файлды осы жерге сүйреңіз
+    .title = Сызба қалыңдығы: { $thickness }
+pdfjs-editor-add-signature-image-placeholder = Жүктеп салу үшін файлды осында сүйреп әкеліңіз
 pdfjs-editor-add-signature-image-browse-link =
     { PLATFORM() ->
         [macos] Немесе сурет файлдарын таңдаңыз
@@ -597,13 +597,13 @@ pdfjs-editor-add-signature-description-label = Сипаттама (балама 
 pdfjs-editor-add-signature-description-input =
     .title = Сипаттама (балама мәтін)
 pdfjs-editor-add-signature-description-default-when-drawing = Қолтаңба
-pdfjs-editor-add-signature-clear-button-label = Қолтаңбаны өшіру
+pdfjs-editor-add-signature-clear-button-label = Қолтаңбаны тазарту
 pdfjs-editor-add-signature-clear-button =
-    .title = Қолтаңбаны өшіру
+    .title = Қолтаңбаны тазарту
 pdfjs-editor-add-signature-save-checkbox = Қолтаңбаны сақтау
-pdfjs-editor-add-signature-save-warning-message = Сақталған 5 қолтаңбаның шегіне жеттіңіз. Көбірек сақтау үшін біреуін алып тастаңыз.
-pdfjs-editor-add-signature-image-upload-error-title = Суретті жүктеп жіберу мүмкін емес.
-pdfjs-editor-add-signature-image-upload-error-description = Желі байланысын тексеріңіз немесе басқа бейнені қолданып көріңіз.
+pdfjs-editor-add-signature-save-warning-message = Ең көбі 5 қолтаңба сақтауға болады. Жаңа қолтаңбаны сақтау үшін біреуін өшіріңіз.
+pdfjs-editor-add-signature-image-upload-error-title = Суретті жүктеп салу мүмкін болмады
+pdfjs-editor-add-signature-image-upload-error-description = Желі қосылымын тексеріңіз немесе басқа суретті қолданып көріңіз.
 pdfjs-editor-add-signature-image-no-data-error-title = Бұл суретті қолтаңбаға түрлендіру мүмкін емес
 pdfjs-editor-add-signature-image-no-data-error-description = Басқа суретті жүктеп салып көріңіз.
 pdfjs-editor-add-signature-error-close-button = Жабу
@@ -616,31 +616,31 @@ pdfjs-editor-edit-signature-update-button = Жаңарту
 
 ## Comment popup
 
-pdfjs-editor-edit-comment-popup-button-label = Түсіндірмені түзету
+pdfjs-editor-edit-comment-popup-button-label = Түсініктемені түзету
 pdfjs-editor-edit-comment-popup-button =
-    .title = Түсіндірмені түзету
-pdfjs-editor-delete-comment-popup-button-label = Түсіндірмені өшіру
+    .title = Түсініктемені түзету
+pdfjs-editor-delete-comment-popup-button-label = Түсініктемені өшіру
 pdfjs-editor-delete-comment-popup-button =
-    .title = Түсіндірмені өшіру
+    .title = Түсініктемені өшіру
 pdfjs-show-comment-button =
-    .title = Түсіндірмені көрсету
+    .title = Түсініктемені көрсету
 
 ##  Edit a comment dialog
 
 # An existing comment is edited
-pdfjs-editor-edit-comment-dialog-title-when-editing = Түсіндірмені түзету
+pdfjs-editor-edit-comment-dialog-title-when-editing = Түсініктемені түзету
 pdfjs-editor-edit-comment-dialog-save-button-when-editing = Жаңарту
 # No existing comment
-pdfjs-editor-edit-comment-dialog-title-when-adding = Түсіндірмені қосу
+pdfjs-editor-edit-comment-dialog-title-when-adding = Түсініктеме қосу
 pdfjs-editor-edit-comment-dialog-save-button-when-adding = Қосу
 pdfjs-editor-edit-comment-dialog-text-input =
-    .placeholder = Теріп бастаңыз…
+    .placeholder = Мәтін теруді бастаңыз…
 pdfjs-editor-edit-comment-dialog-cancel-button = Бас тарту
 
 ## Edit a comment button in the editor toolbar
 
 pdfjs-editor-add-comment-button =
-    .title = Пікір қосу
+    .title = Түсініктеме қосу
 
 ## The view manager is a sidebar displaying different views:
 ##  - thumbnails;
@@ -650,24 +650,24 @@ pdfjs-editor-add-comment-button =
 ## The thumbnails view is used to edit the pdf: remove/insert pages, ...
 
 pdfjs-toggle-views-manager-notification-button =
-    .title = Бүйір панелін көрсету/жасыру (құжатта кіші көріністер/құрылымы/салынымдар/қабаттар бар)
+    .title = Бүйірлік панельді көрсету немесе жасыру (құжатта нобайлар, құрылым, тіркемелер немесе қабаттар бар)
 pdfjs-toggle-views-manager-button1-label = Беттерді басқару
 pdfjs-views-manager-sidebar =
-    .aria-label = Бүйір панелі
+    .aria-label = Бүйірлік панель
 pdfjs-views-manager-sidebar-resizer =
-    .aria-label = Бүйір панелінің өлшемін өзгертуші
+    .aria-label = Бүйірлік панельдің өлшемін өзгерту
 pdfjs-views-manager-view-selector-button =
     .title = Көріністер
 pdfjs-views-manager-view-selector-button-label = Көріністер
 pdfjs-views-manager-pages-title = Беттер
 pdfjs-views-manager-outlines-title1 = Құжат құрылымы
-    .title = Құжат құрылымы (барлық нәрселерді жаю/жию үшін қос шерту)
-pdfjs-views-manager-attachments-title = Салынымдар
+    .title = Құжат құрылымы (барлық тармақты жаю немесе жию үшін екі рет шертіңіз)
+pdfjs-views-manager-attachments-title = Тіркемелер
 pdfjs-views-manager-layers-title1 = Қабаттар
-    .title = Қабаттар (барлық нәрселерді жаю/жию үшін қос шерту)
+    .title = Қабаттар (барлық қабатты әдепкі күйіне қайтару үшін екі рет шертіңіз)
 pdfjs-views-manager-pages-option-label = Беттер
-pdfjs-views-manager-outlines-option-label = Құжаттың құрылымы
-pdfjs-views-manager-attachments-option-label = Салынымдар
+pdfjs-views-manager-outlines-option-label = Құжат құрылымы
+pdfjs-views-manager-attachments-option-label = Тіркемелер
 pdfjs-views-manager-layers-option-label = Қабаттар
 pdfjs-views-manager-add-file-button =
     .title = Файлды қосу
@@ -676,21 +676,21 @@ pdfjs-views-manager-add-file-button-label = Файлды қосу
 #   $count (Number) - the number of selected pages.
 pdfjs-views-manager-pages-status-action-label =
     { $count ->
-        [one] { $count } таңдалды
-       *[other] { $count } таңдалды
+        [one] { $count } бет таңдалды
+       *[other] { $count } бет таңдалды
     }
 pdfjs-views-manager-pages-status-none-action-label = Беттерді таңдау
 pdfjs-views-manager-pages-status-action-button-label = Басқару
-pdfjs-views-manager-pages-status-copy-button-label = Көшіріп алу
+pdfjs-views-manager-pages-status-copy-button-label = Көшіру
 pdfjs-views-manager-pages-status-cut-button-label = Қиып алу
 pdfjs-views-manager-pages-status-delete-button-label = Өшіру
-pdfjs-views-manager-pages-status-export-selected-button-label = Таңдалғанды экспорттау…
+pdfjs-views-manager-pages-status-export-selected-button-label = Таңдалған беттерді экспорттау…
 # Variables:
 #   $count (Number) - the number of selected pages to be cut.
 pdfjs-views-manager-status-undo-cut-label =
     { $count ->
         [one] 1 бет қиып алынды
-       *[other] { $count } қиып алынды
+       *[other] { $count } бет қиып алынды
     }
 # Variables:
 #   $count (Number) - the number of selected pages to be copied.
@@ -746,11 +746,11 @@ pdfjs-digital-signature-properties-button-label = Цифрлық қолтаңб�
 ## Variables:
 ##   $count (Number) - number of signatures at the worst level.
 
-pdfjs-digital-signature-properties-banner-verified = Құжатқа жарамды цифрлық қолтаңбамен қол қойылған
+pdfjs-digital-signature-properties-banner-verified = Құжатқа жарамды цифрлық қолтаңба қойылған
 pdfjs-digital-signature-properties-banner-unknown =
     { $count ->
-        [one] Құжатқа қол қойылған, бірақ { $count } цифрлық қолтаңбаны тексеру мүмкін болмады
-       *[other] Құжатқа қол қойылған, бірақ { $count } цифрлық қолтаңбаны тексеру мүмкін болмады
+        [one] Құжатқа қол қойылған. { $count } цифрлық қолтаңбаны растау мүмкін болмады
+       *[other] Құжатқа қол қойылған. { $count } цифрлық қолтаңбаны растау мүмкін болмады
     }
 pdfjs-digital-signature-properties-banner-untrusted =
     { $count ->
@@ -769,8 +769,8 @@ pdfjs-digital-signature-properties-banner-invalid =
     }
 pdfjs-digital-signature-properties-banner-revoked =
     { $count ->
-        [one] Құжатқа қайтарылған { $count } сертификатпен қол қойылған
-       *[other] Құжатқа қайтарылған { $count } сертификатпен қол қойылған
+        [one] Құжатқа кері қайтарылған { $count } сертификатпен қол қойылған
+       *[other] Құжатқа кері қайтарылған { $count } сертификатпен қол қойылған
     }
 
 ## Per-signature status row. Only three distinct strings are needed:
@@ -778,9 +778,9 @@ pdfjs-digital-signature-properties-banner-revoked =
 ## untrusted/expired/revoked, but that's surfaced on the cert row
 ## below), or it failed, or its sub-format isn't supported.
 
-pdfjs-digital-signature-properties-status-verified = Қалып-күй: Қолтаңба тексерілді
-pdfjs-digital-signature-properties-status-invalid = Қалып-күй: Қолтаңба жарамсыз
-pdfjs-digital-signature-properties-status-unknown = Қалып-күй: Тексеру мүмкін емес (қолдау көрсетілмейді)
+pdfjs-digital-signature-properties-status-verified = Күйі: қолтаңба расталды
+pdfjs-digital-signature-properties-status-invalid = Күйі: қолтаңба жарамсыз
+pdfjs-digital-signature-properties-status-unknown = Күйі: растау мүмкін емес (қолдау көрсетілмейді)
 
 ## Per-signature certificate row. The variants with an issuer / date in
 ## parentheses embed fully-localized context — no English fall-through.
@@ -792,12 +792,12 @@ pdfjs-digital-signature-properties-status-unknown = Қалып-күй: Текс�
 pdfjs-digital-signature-properties-certificate-trusted = Сертификат: Сенімді ({ $issuer })
 pdfjs-digital-signature-properties-certificate-unknown = Сертификат: Қолжетімсіз
 pdfjs-digital-signature-properties-certificate-untrusted = Сертификат: Сенімсіз
-pdfjs-digital-signature-properties-certificate-untrusted-unknown-issuer = Сертификат: Белгісіз шығарушы ({ $issuer })
-pdfjs-digital-signature-properties-certificate-untrusted-self-signed = Сертификат: Өздігінен қол қойылған ({ $issuer })
-pdfjs-digital-signature-properties-certificate-untrusted-untrusted-issuer = Сертификат: Сенімсіз шығарушы ({ $issuer })
+pdfjs-digital-signature-properties-certificate-untrusted-unknown-issuer = Сертификат: Берген тарап белгісіз ({ $issuer })
+pdfjs-digital-signature-properties-certificate-untrusted-self-signed = Сертификат: Өз кілтімен қол қойылған ({ $issuer })
+pdfjs-digital-signature-properties-certificate-untrusted-untrusted-issuer = Сертификат: Берген тарапқа сенім жоқ ({ $issuer })
 pdfjs-digital-signature-properties-certificate-expired = Сертификат: Мерзімі өткен
 pdfjs-digital-signature-properties-certificate-expired-with-date = Сертификат: Мерзімі өткен ({ DATETIME($dateObj, dateStyle: "medium") })
-pdfjs-digital-signature-properties-certificate-revoked = Сертификат: Қайтарылған
+pdfjs-digital-signature-properties-certificate-revoked = Сертификат: кері қайтарылған
 
 ## Main menu for adding/removing signatures
 

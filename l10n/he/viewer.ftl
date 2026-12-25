@@ -552,7 +552,7 @@ pdfjs-editor-undo-bar-message-multiple =
     }
 pdfjs-editor-undo-bar-undo-button =
     .title = ביטול פעולה
-pdfjs-editor-undo-bar-undo-button-label = ביטול פעלה
+pdfjs-editor-undo-bar-undo-button-label = ביטול פעולה
 pdfjs-editor-undo-bar-close-button =
     .title = סגירה
 pdfjs-editor-undo-bar-close-button-label = סגירה
