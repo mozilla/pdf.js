@@ -539,6 +539,7 @@ class AnnotationFactory {
                 evaluator,
                 task,
                 evaluatorOptions: options,
+                isRTL: annotation.isRTL && options.isOffscreenCanvasSupported,
               }
             )
           );
@@ -1348,13 +1349,12 @@ class Annotation {
       opList.addOp(OPS.beginMarkedContentProps, ["OC", optionalContent]);
     }
 
-    opList.addOp(OPS.beginAnnotation, [
-      id,
-      rect,
-      transform,
-      matrix,
-      isUsingOwnCanvas,
-    ]);
+    const args = [id, rect, transform, matrix, isUsingOwnCanvas];
+    if (this._isRTL) {
+      // Use the appearance width before rotation, in text space.
+      args.push(null, bbox[2] - bbox[0]);
+    }
+    opList.addOp(OPS.beginAnnotation, args);
 
     const initialState = new EvalState();
     initialState.ctm = Util.transform(transform, matrix);
@@ -1993,6 +1993,7 @@ class MarkupAnnotation extends Annotation {
       xref,
       annotationGlobals,
       evaluatorOptions: params.evaluatorOptions,
+      isRTL: params.isRTL,
     });
 
     if (annotation.ref) {
@@ -4544,6 +4545,7 @@ class FreeTextAnnotation extends MarkupAnnotation {
         this.data.textPosition = this._transformPoint(coords, bbox, matrix);
       }
       if (this._isOffscreenCanvasSupported) {
+        this._isRTL = params.isRTL;
         const strokeAlpha = params.dict.get("CA");
         const fakeUnicodeFont = new FakeUnicodeFont(xref, "sans-serif");
         this.appearance = fakeUnicodeFont.createAppearance(
@@ -4674,11 +4676,18 @@ class FreeTextAnnotation extends MarkupAnnotation {
   static async createNewAppearanceStream(
     annotation,
     xref,
-    { evaluator, getFontRef, task }
+    { evaluator, getFontRef, isRTL, task }
   ) {
     const { appearanceRef, color, fontSize, rect, rotation, value } =
       annotation;
-    if (!color || appearanceRef || this.#canReuseAppearance(annotation, xref)) {
+    // Print RTL FreeText as whole lines with FakeUnicodeFont so the canvas
+    // handles bidi layout, even for text that Helvetica can encode.
+    if (
+      !color ||
+      appearanceRef ||
+      isRTL ||
+      this.#canReuseAppearance(annotation, xref)
+    ) {
       return null;
     }
 

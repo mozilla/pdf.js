@@ -2912,6 +2912,13 @@ class CanvasGraphics {
         width += glyph.width;
       }
       const joinedChars = chars.join("");
+      if (current.rtlTextWidth) {
+        // Match the editor's inline start and let the canvas lay out the
+        // logical text, including neutral characters such as punctuation.
+        ctx.direction = "rtl";
+        ctx.textAlign = "right";
+        ctx.translate(current.rtlTextWidth / fontSizeScale, 0);
+      }
       ctx.fillText(joinedChars, 0, 0);
       if (this.dependencyTracker !== null) {
         const measure = ctx.measureText(joinedChars);
@@ -3846,7 +3853,8 @@ class CanvasGraphics {
     transform,
     matrix,
     hasOwnCanvas,
-    canvasName
+    canvasName,
+    rtlTextWidth
   ) {
     // The annotations are drawn just after the page content.
     // The page content drawing can potentially have set a transform,
@@ -3926,6 +3934,7 @@ class CanvasGraphics {
       this.ctx.canvas.width,
       this.ctx.canvas.height
     );
+    this.current.rtlTextWidth = rtlTextWidth;
 
     this.baseTransformStack.push(this.baseTransform);
     this.transform(opIdx, ...transform);
