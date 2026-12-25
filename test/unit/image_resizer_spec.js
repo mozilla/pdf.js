@@ -125,6 +125,20 @@ describe("image_resizer", function () {
     });
   });
 
+  describe("needsToBeResized", function () {
+    it("applies an explicit canvas area limit to images up to 2048x2048", function () {
+      // 1536 * 1536 * 4 bytes, as for a device with a tight memory budget.
+      const limited = new ImageResizer({
+        canvasMaxAreaInBytes: 1536 * 1536 * 4,
+      });
+
+      expect(limited.needsToBeResized(2000, 2000)).toEqual(true);
+      expect(limited.needsToBeResized(1537, 1536)).toEqual(true);
+      expect(limited.needsToBeResized(1536, 1536)).toEqual(false);
+      expect(limited.needsToBeResized(100, 100)).toEqual(false);
+    });
+  });
+
   describe("getReducePower", function () {
     // Canvas limits depend on the runtime, so derive expectations from them.
 

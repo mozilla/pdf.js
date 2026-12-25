@@ -62,13 +62,15 @@ class ImageResizer {
     if (this.#maxArea === null) {
       return ImageResizer.#needsToBeResized(width, height);
     }
+    // An explicit limit applies to small images too.
+    if (width * height > this.#maxArea) {
+      return true;
+    }
     if (width <= MIN_IMAGE_DIM && height <= MIN_IMAGE_DIM) {
       return false;
     }
     const { MAX_DIM } = this;
-    return (
-      width > MAX_DIM || height > MAX_DIM || width * height > this.#maxArea
-    );
+    return width > MAX_DIM || height > MAX_DIM;
   }
 
   static #needsToBeResized(width, height) {
