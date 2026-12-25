@@ -574,30 +574,113 @@ describe("textLayer", function () {
     });
   });
 
-  it("positions glyphs with kerning, letter spacing and uneven word spacing", async function () {
-    const content =
-      "BT /F1 20.00100012 Tf 10 150 Td 1 Tc 3 Tw [(A) 80 (VA) 80 (VA) 80 (V B)] TJ " +
-      "0 -30 Td 0 Tc [(A) -350 (B) -350 (A) -550 (B)] TJ " +
-      "0 -30 Td 80 Tz 0.001 Tc -0.001 Tw (AB CD) Tj ET";
-    const loadingTask = getDocument({ data: buildTextPdf(content) });
-    const container = createTextLayerContainer();
-    let textLayer;
-    try {
-      const page = await (await loadingTask.promise).getPage(1);
+  describe("glyph positions", function () {
+    let loadingTask, container, textLayer;
+
+    async function renderPage(params, pageNumber = 1, textOptions) {
+      loadingTask = getDocument(params);
+      const page = await (await loadingTask.promise).getPage(pageNumber);
+      container = createTextLayerContainer();
+      const textContent = await page.getTextContent({
+        ...textLayerOptions,
+        ...textOptions,
+      });
       textLayer = new TextLayer({
-        textContentSource: page.streamTextContent(textLayerOptions),
+        textContentSource: textContent,
         container,
         viewport: page.getViewport({ scale: 1 }),
       });
       await textLayer.render();
+      return textContent.items;
+    }
+
+    function renderVerticalText(content, textOptions) {
+      return renderPage(
+        {
+          data: buildVerticalTextPdf(content),
+          cMapUrl: CMAP_URL,
+          useWorkerFetch: false,
+        },
+        1,
+        textOptions
+      );
+    }
+
+    afterEach(async function () {
+      textLayer?.cancel();
+      container?.remove();
+      await loadingTask?.destroy();
+      textLayer = container = loadingTask = null;
+    });
+
+    function getTextRange(span, start = 0, end = span.textContent.length) {
+      const range = document.createRange();
+      range.setStart(span.firstChild, start);
+      range.setEnd(span.firstChild, end);
+      return range;
+    }
+
+    function getTextRect(span) {
+      return getTextRange(span).getBoundingClientRect();
+    }
+
+    function getGlyphRanges(span) {
+      return Array.from(
+        span.textContent.matchAll(/\S/gu),
+        ({ 0: char, index }) => getTextRange(span, index, index + char.length)
+      );
+    }
+
+    function getGlyphRects(span) {
+      return getGlyphRanges(span).map(range => range.getBoundingClientRect());
+    }
+
+    function expectGlyphPositions(span, side, expected, tolerance = 0.5) {
+      const text = span.textContent;
+      const ranges = getGlyphRanges(span);
+      expect(ranges.length).withContext(text).toBe(expected.length);
+      const { style } = container;
+      for (const zoom of [1, 4 / 3, 2, 3]) {
+        style.setProperty("--total-scale-factor", zoom);
+        const origin = container.getBoundingClientRect()[side];
+        for (const [i, range] of ranges.entries()) {
+          const edge = range.getBoundingClientRect()[side];
+          expect(Math.abs((edge - origin) / zoom - expected[i]))
+            .withContext(`"${text}", glyph ${i} (${range}), zoom ${zoom}`)
+            .toBeLessThan(tolerance);
+        }
+      }
+      style.setProperty("--total-scale-factor", 1);
+    }
+
+    async function expectLigatureSpans(content, mappings, expected) {
+      const items = await renderPage({
+        data: buildToUnicodeTextPdf(content, mappings),
+      });
+      const { textDivs } = textLayer;
+      const features = textDivs.map(({ style }) => style.fontFeatureSettings);
+      expect(items.map(({ str }, i) => [str, !!features[i]])).toEqual(expected);
+      for (const [i, { str, width }] of items.entries()) {
+        expect(getTextRect(textDivs[i]).width)
+          .withContext(str)
+          .toBeCloseTo(width, 0);
+      }
+      return features;
+    }
+
+    it("positions glyphs with kerning, letter spacing and uneven word spacing", async function () {
+      const content =
+        "BT /F1 20.00100012 Tf 10 150 Td 1 Tc 3 Tw [(A) 80 (VA) 80 (VA) 80 (V B)] TJ " +
+        "0 -30 Td 0 Tc [(A) -350 (B) -350 (A) -550 (B)] TJ " +
+        "0 -30 Td 80 Tz 0.001 Tc -0.001 Tw (AB CD) Tj ET";
+      await renderPage({ data: buildTextPdf(content) });
 
       const { textDivs, textContentItemsStr } = textLayer;
       expect(
         textContentItemsStr.map(str => str.replaceAll(/\s/gu, " "))
       ).toEqual(["AVAVAV B", "A B A B", "AB CD"]);
       expect(container.classList.contains("textLayerFonts")).toBeTrue();
-      const fittedStyle = getComputedStyle(textDivs[0]);
-      expect(fittedStyle.transform).toBe("none");
+      expect(getComputedStyle(textDivs[0]).transform).toBe("none");
       expect(getTextMatrix(textDivs.at(-1)).a).toBeCloseTo(0.8, 6);
 
       const expectedX = [
@@ -605,152 +688,53 @@ describe("textLayer", function () {
         [10, 30.34, 50.68, 75.02],
         [10, 20.673, 35.795, 47.348],
       ];
-      const range = document.createRange();
-      for (const zoom of [1, 4 / 3, 2]) {
-        container.style.setProperty("--total-scale-factor", zoom);
-        const origin = container.getBoundingClientRect().left;
-        for (let line = 0; line < textDivs.length; line++) {
-          const node = textDivs[line].firstChild;
-          let glyph = 0;
-          for (const { 0: char, index } of node.data.matchAll(/\S/gu)) {
-            range.setStart(node, index);
-            range.setEnd(node, index + char.length);
-            const x = (range.getBoundingClientRect().left - origin) / zoom;
-            expect(Math.abs(x - expectedX[line][glyph++]))
-              .withContext(`line ${line + 1}, character ${char}, zoom ${zoom}`)
-              .toBeLessThan(1);
-          }
-          expect(glyph).toBe(expectedX[line].length);
-        }
+      for (const [i, span] of textDivs.entries()) {
+        expectGlyphPositions(span, "left", expectedX[i], 1);
       }
-    } finally {
-      textLayer?.cancel();
-      container.remove();
-      await loadingTask.destroy();
-    }
-  });
-
-  async function expectLigatureSpans(content, mappings, expected) {
-    const loadingTask = getDocument({
-      data: buildToUnicodeTextPdf(content, mappings),
     });
-    const container = createTextLayerContainer();
-    const page = await (await loadingTask.promise).getPage(1);
-    const textContent = await page.getTextContent(textLayerOptions);
-    const textLayer = new TextLayer({
-      textContentSource: textContent,
-      container,
-      viewport: page.getViewport({ scale: 1 }),
-    });
-    await textLayer.render();
 
-    const { textDivs, textContentItemsStr: strs } = textLayer;
-    const rendered = [...strs.keys()].filter(i => strs[i]);
-    const features = rendered.map(i => textDivs[i].style.fontFeatureSettings);
-    expect(rendered.map((i, j) => [strs[i], !!features[j]])).toEqual(expected);
-    const range = document.createRange();
-    for (const i of rendered) {
-      range.selectNodeContents(textDivs[i]);
-      expect(range.getBoundingClientRect().width).toBeCloseTo(
-        textContent.items[i].width,
-        0
+    it("uses different features for glyphs mapping to the same text with different advances", async function () {
+      const [, first, second] = await expectLigatureSpans(
+        "BT /F1 20 Tf 10 150 Td (CDEXM) Tj ET",
+        [
+          ["X", "CDE"],
+          ["M", "CDE"],
+        ],
+        [
+          ["CDE", false],
+          ["CDE", true],
+          ["CDE", true],
+        ]
       );
-    }
-
-    textLayer.cancel();
-    container.remove();
-    await loadingTask.destroy();
-    return features;
-  }
-
-  it("uses different features for glyphs mapping to the same text with different advances", async function () {
-    const [, first, second] = await expectLigatureSpans(
-      "BT /F1 20 Tf 10 150 Td (CDEXM) Tj ET",
-      [
-        ["X", "CDE"],
-        ["M", "CDE"],
-      ],
-      [
-        ["CDE", false],
-        ["CDE", true],
-        ["CDE", true],
-      ]
-    );
-    expect(first).not.toEqual(second);
-  });
-
-  it("keeps the PDF advance when shaping composes the mapped characters", async function () {
-    await expectLigatureSpans(
-      "BT /F1 20 Tf 10 150 Td (X\\351) Tj ET",
-      [["X", "e\u0301"]],
-      [
-        ["e\u0301", true],
-        ["é", false],
-      ]
-    );
-  });
-
-  it("measures mapped text that needs more than one shaping run", async function () {
-    await expectLigatureSpans(
-      "BT /F1 20 Tf 10 150 Td (X) Tj 0 -30 Td (Y) Tj 0 -30 Td (Z) Tj ET",
-      [
-        ["X", "Wא"],
-        ["Y", "a\u200cb"],
-        ["Z", "aЖ"],
-      ],
-      [
-        ["אW", false],
-        ["a\u200cb", false],
-        ["aЖ", false],
-      ]
-    );
-  });
-
-  describe("vertical text", function () {
-    let loadingTask, container, textLayer, range;
-
-    async function renderTextLayer(content, textOptions) {
-      loadingTask = getDocument({
-        data: buildVerticalTextPdf(content),
-        cMapUrl: CMAP_URL,
-        useWorkerFetch: false,
-      });
-      const page = await (await loadingTask.promise).getPage(1);
-      range = document.createRange();
-      container = createTextLayerContainer();
-      textLayer = new TextLayer({
-        textContentSource: page.streamTextContent({
-          ...textLayerOptions,
-          ...textOptions,
-        }),
-        container,
-        viewport: page.getViewport({ scale: 1 }),
-      });
-      await textLayer.render();
-    }
-
-    afterEach(async function () {
-      textLayer?.cancel();
-      container?.remove();
-      await loadingTask?.destroy();
-      range = textLayer = container = loadingTask = null;
+      expect(first).not.toEqual(second);
     });
 
-    function getTextRect(span, start = 0, end = span.textContent.length) {
-      const node = span.firstChild;
-      range.setStart(node, start);
-      range.setEnd(node, end);
-      return range.getBoundingClientRect();
-    }
+    it("keeps the PDF advance when shaping composes the mapped characters", async function () {
+      await expectLigatureSpans(
+        "BT /F1 20 Tf 10 150 Td (X\\351) Tj ET",
+        [["X", "e\u0301"]],
+        [
+          ["e\u0301", true],
+          ["é", false],
+        ]
+      );
+    });
 
-    function getGlyphRects(span) {
-      let offset = 0;
-      return Array.from(span.textContent, char => {
-        const start = offset;
-        offset += char.length;
-        return getTextRect(span, start, offset);
-      });
-    }
+    it("measures mapped text that needs more than one shaping run", async function () {
+      await expectLigatureSpans(
+        "BT /F1 20 Tf 10 150 Td (X) Tj 0 -30 Td (Y) Tj 0 -30 Td (Z) Tj ET",
+        [
+          ["X", "Wא"],
+          ["Y", "a\u200cb"],
+          ["Z", "aЖ"],
+        ],
+        [
+          ["אW", false],
+          ["a\u200cb", false],
+          ["aЖ", false],
+        ]
+      );
+    });
 
     it("keeps vertical columns aligned without measuring on canvas", async function () {
       TextLayer.cleanup();
@@ -763,7 +747,7 @@ describe("textLayer", function () {
         "measureText"
       ).and.callThrough();
       const fontSize = 9.2126;
-      await renderTextLayer(
+      await renderVerticalText(
         "BT /F1 10 Tf 1 0 -.5 2 40 180 Tm <30423044> Tj " +
           `/F1 ${fontSize} Tf 1 0 0 1 120 180 Tm <${"3042".repeat(20)}> Tj ET`
       );
@@ -780,48 +764,46 @@ describe("textLayer", function () {
       expect(matrix.c * size).toBeCloseTo(5, 5);
       expect(matrix.d * size).toBeCloseTo(20, 5);
 
-      const advance = 0.9 * fontSize;
-      for (const zoom of [1, 4 / 3, 2, 3]) {
-        container.style.setProperty("--total-scale-factor", zoom);
-        const origin = long.getBoundingClientRect().top;
-        for (const [i, rect] of getGlyphRects(long).entries()) {
-          const offset = (rect.top - origin) / zoom;
-          expect(offset)
-            .withContext(`glyph ${i} at zoom ${zoom}`)
-            .toBeCloseTo(i * advance, 0);
-        }
-      }
+      const expectedY = Array.from(
+        long.textContent,
+        (_, i) => 20 + i * 0.9 * fontSize
+      );
+      expectGlyphPositions(long, "top", expectedY);
       expect(getContext).not.toHaveBeenCalled();
       expect(measureText).not.toHaveBeenCalled();
     });
 
     it("uses the PDF vertical advances and kerning for selection", async function () {
       // An 18 px advance, 1 px character spacing and a -3 px pair adjustment.
-      await renderTextLayer(
+      await renderVerticalText(
         "BT /F1 20 Tf -1 Tc 40 180 Td [<3042> -150 <30443042> -150 <304430fcff11>] TJ ET",
         { enableNormalization: false }
       );
       expect(textLayer.textContentItemsStr).toEqual(["あいあいー１"]);
+      const [span] = textLayer.textDivs;
+      const expectedY = [20, 36, 55, 71, 90, 109];
+      // Fractional zoom can shift a selection edge by more than half a pixel.
+      expectGlyphPositions(span, "top", expectedY, 1);
       const { left, top } = container.getBoundingClientRect();
-      const rects = getGlyphRects(textLayer.textDivs[0]);
-      for (const [i, expectedTop] of [20, 36, 55, 71, 90, 109].entries()) {
-        expect(rects[i].top - top).toBeCloseTo(expectedTop, 0);
-        expect(rects[i].left - left).toBeCloseTo(30, 0);
-        expect(rects[i].width).toBeCloseTo(20, 0);
+      for (const [i, rect] of getGlyphRects(span).entries()) {
+        expect(rect.top - top).toBeCloseTo(expectedY[i], 0);
+        expect(rect.left - left).toBeCloseTo(30, 0);
+        expect(rect.width).toBeCloseTo(20, 0);
       }
     });
 
     it("fits a lone space in a rotated column to its gap", async function () {
-      await renderTextLayer(
+      await renderVerticalText(
         "BT /F1 20 Tf 50 Tz -2 Tc 0 1 -1 0 20 80 Tm [100 <3048304a> 800 <3042>] TJ ET"
       );
       const { textDivs, textContentItemsStr } = textLayer;
       const index = textContentItemsStr.indexOf(" ");
       const origin = container.getBoundingClientRect().left;
       const space = getTextRect(textDivs[index]);
+      const next = getTextRect(textDivs[index + 1]);
       expect(space.left - origin).toBeCloseTo(60, 0);
       expect(space.width).toBeCloseTo(18, 0);
-      expect(getTextRect(textDivs[index + 1]).left - origin).toBeCloseTo(78, 0);
+      expect(next.left - origin).toBeCloseTo(78, 0);
     });
 
     it("measures vertical spans containing emoji on canvas", async function () {
@@ -829,18 +811,15 @@ describe("textLayer", function () {
         CanvasRenderingContext2D.prototype,
         "measureText"
       ).and.callThrough();
-      await renderTextLayer(
+      await renderVerticalText(
         "BT /F1 20 Tf 50 Tz 40 180 Td <304226153046> Tj ET"
       );
       expect(measureText).toHaveBeenCalledOnceWith("あ☕う");
-      const origin = container.getBoundingClientRect().top;
-      for (const [i, rect] of getGlyphRects(textLayer.textDivs[0]).entries()) {
-        expect(rect.top - origin).toBeCloseTo(20 + i * 18, 0);
-      }
+      expectGlyphPositions(textLayer.textDivs[0], "top", [20, 38, 56]);
     });
 
     it("keeps vertical writing when find highlights span boundaries", async function () {
-      await renderTextLayer(
+      await renderVerticalText(
         "BT /F1 20 Tf 120 180 Td <30423044> Tj " +
           "-40 0 Td <30463048> Tj -40 0 Td <304a304b> Tj ET"
       );
