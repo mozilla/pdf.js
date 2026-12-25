@@ -683,7 +683,8 @@ class FreeTextEditor extends AnnotationEditor {
     if (!paste.includes("\n")) {
       range.insertNode(document.createTextNode(paste));
       this.editorDiv.normalize();
-      selection.collapseToStart();
+      // The range now contains the pasted text: put the caret after it.
+      selection.collapseToEnd();
       return;
     }
 
@@ -724,20 +725,18 @@ class FreeTextEditor extends AnnotationEditor {
     this.#content = `${bufferBefore.join("\n")}${paste}${bufferAfter.join("\n")}`;
     this.#setContent();
 
-    // Set the caret at the right position.
+    // Set the caret right after the pasted text.
+    const linesBefore = `${bufferBefore.join("\n")}${paste}`.split("\n");
+    const caretLine = this.editorDiv.childNodes[linesBefore.length - 1];
     const newRange = new Range();
-    let beforeLength = Math.sumPrecise(bufferBefore.map(line => line.length));
-    for (const { firstChild } of this.editorDiv.childNodes) {
-      // Each child is either a div with a text node or a br element.
-      if (firstChild.nodeType === Node.TEXT_NODE) {
-        const length = firstChild.nodeValue.length;
-        if (beforeLength <= length) {
-          newRange.setStart(firstChild, beforeLength);
-          newRange.setEnd(firstChild, beforeLength);
-          break;
-        }
-        beforeLength -= length;
-      }
+    // Each child is a div with either a text node or a br element.
+    if (caretLine.firstChild.nodeType === Node.TEXT_NODE) {
+      const offset = linesBefore.at(-1).length;
+      newRange.setStart(caretLine.firstChild, offset);
+      newRange.setEnd(caretLine.firstChild, offset);
+    } else {
+      newRange.setStart(caretLine, 0);
+      newRange.setEnd(caretLine, 0);
     }
     selection.removeAllRanges();
     selection.addRange(newRange);
