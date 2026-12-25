@@ -173,7 +173,11 @@ function parseQueryString(query) {
 }
 
 // eslint-disable-next-line no-control-regex
-const InvisibleCharsRegExp = /[\x00-\x1F]/g;
+const InvisibleCharsRegExp = /[\x00-\x1F]/;
+// A separate global pattern for `replaceAll` below, since a `g`-flagged regex
+// keeps its `lastIndex` after a successful `test` and would then resume the
+// next scan mid-string.
+const InvisibleCharsGlobalRegExp = new RegExp(InvisibleCharsRegExp, "g");
 
 /**
  * @param {string} str
@@ -184,7 +188,7 @@ function removeNullCharacters(str, replaceInvisible = false) {
     return str;
   }
   return replaceInvisible
-    ? str.replaceAll(InvisibleCharsRegExp, m => (m === "\x00" ? "" : " "))
+    ? str.replaceAll(InvisibleCharsGlobalRegExp, m => (m === "\x00" ? "" : " "))
     : str.replaceAll("\x00", "");
 }
 

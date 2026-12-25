@@ -169,6 +169,15 @@ describe("ui_utils", function () {
         expected
       );
     });
+
+    it("should modify every string in a sequence of calls", function () {
+      expect(removeNullCharacters("foo\x00bar\x00baz")).toEqual("foobarbaz");
+      expect(removeNullCharacters("\x00invoice.pdf")).toEqual("invoice.pdf");
+      expect(
+        removeNullCharacters("\x01invoice.pdf", /* replaceInvisible */ true)
+      ).toEqual(" invoice.pdf");
+      expect(removeNullCharacters("\x00report.pdf")).toEqual("report.pdf");
+    });
   });
 
   describe("getPageSizeInches", function () {
