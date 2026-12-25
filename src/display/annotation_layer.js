@@ -1129,7 +1129,7 @@ class LinkAnnotationElement extends AnnotationElement {
     } else if (data.attachment) {
       this.#bindAttachment(
         link,
-        data.attachmentId,
+        data.attachmentIds,
         data.attachment,
         data.overlaidText,
         data.attachmentDest
@@ -1225,14 +1225,14 @@ class LinkAnnotationElement extends AnnotationElement {
   /**
    * Bind attachments to the link element.
    * @param {object} link
-   * @param {string} attachmentId
+   * @param {Array<string>} attachmentIds
    * @param {CatalogAttachment} attachment
    * @param {string} [overlaidText]
    * @param {string} [dest]
    */
   #bindAttachment(
     link,
-    attachmentId,
+    attachmentIds,
     attachment,
     overlaidText = "",
     dest = null
@@ -1246,7 +1246,8 @@ class LinkAnnotationElement extends AnnotationElement {
 
     const openAttachment = async () => {
       /** @type {CatalogAttachmentContent} */
-      const content = await this.linkService.getAttachmentContent(attachmentId);
+      const content =
+        await this.linkService.getAttachmentContent(attachmentIds);
 
       if (content) {
         this.downloadManager?.openOrDownloadData(
@@ -3845,14 +3846,14 @@ class FileAttachmentAnnotationElement extends AnnotationElement {
   constructor(parameters) {
     super(parameters, { isRenderable: true });
 
-    const { fileId, file } = this.data;
+    const { fileIds, file } = this.data;
     this.filename = file.filename;
     this.content = file.content;
-    this.fileId = fileId;
+    this.fileIds = fileIds;
 
     this.linkService.eventBus?.dispatch("fileattachmentannotation", {
       source: this,
-      attachmentId: this.fileId,
+      attachmentIds: fileIds,
       ...file,
     });
   }
@@ -3922,10 +3923,10 @@ class FileAttachmentAnnotationElement extends AnnotationElement {
     if (!this._isUserActivation(event)) {
       return;
     }
-    const { fileId, filename, content: fallbackContent } = this;
+    const { fileIds, filename, content: fallbackContent } = this;
     /** @type {CatalogAttachmentContent} */
     const content =
-      (await this.linkService.getAttachmentContent(fileId)) || fallbackContent;
+      (await this.linkService.getAttachmentContent(fileIds)) || fallbackContent;
 
     if (content) {
       this.downloadManager?.openOrDownloadData(content, filename);
@@ -3964,12 +3965,12 @@ class MediaAnnotationElement extends AnnotationElement {
   }
 
   async #load(button) {
-    const { fileId, filename, contentType } = this.data.richMedia;
+    const { fileIds, filename, contentType } = this.data.richMedia;
     button.disabled = true;
 
     let content;
     try {
-      content = await this.linkService.getAttachmentContent(fileId);
+      content = await this.linkService.getAttachmentContent(fileIds);
     } catch {
       // Leave the play button in place so the load can be retried.
       return;

@@ -426,8 +426,9 @@ class Catalog {
 
       const outlineItem = {
         action: data.action,
-        attachmentId: data.attachmentId,
+        attachmentIds: data.attachmentIds,
         attachment: data.attachment,
+        attachmentDest: data.attachmentDest,
         dest: data.dest,
         url: data.url,
         unsafeUrl: data.unsafeUrl,
@@ -1903,22 +1904,43 @@ class Catalog {
           break;
 
         case "GoToE":
-          const target = action.get("T");
-          /** @type {string | null} */
-          let id = null;
+          const MAX_TARGETS = 10;
+          const targetRefs = new RefSet();
+          const ids = [];
+          let currDict = action;
 
-          if (target instanceof Dict) {
+          while (true) {
+            const target = currDict.get("T");
+
+            if (!(target instanceof Dict)) {
+              break;
+            }
+            const { objId } = target;
+
+            if (objId) {
+              if (targetRefs.has(objId)) {
+                break;
+              }
+              targetRefs.put(objId);
+            }
             const relationship = target.get("R");
             const name = target.get("N");
 
-            if (isName(relationship, "C") && typeof name === "string") {
-              id = stringToPDFString(name, /* keepEscapeSequence = */ true);
+            if (!isName(relationship, "C") || typeof name !== "string") {
+              break;
             }
+            if (ids.length > MAX_TARGETS) {
+              warn(`Max /GoToE target depth limit reached.`);
+              break;
+            }
+            ids.push(stringToPDFString(name, /* keepEscapeSequence = */ true));
+
+            currDict = target;
           }
 
-          if (docAttachments && id) {
-            resultObj.attachmentId = id;
-            resultObj.attachment = docAttachments.get(id);
+          if (docAttachments && ids.length) {
+            resultObj.attachmentIds = ids;
+            resultObj.attachment = docAttachments.get(ids[0]);
 
             // NOTE: the destination is relative to the *attachment*.
             const attachmentDest = fetchRemoteDest(action);

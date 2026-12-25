@@ -139,7 +139,16 @@ class PDFOutlineViewer extends BaseTreeViewer {
    */
   _bindLink(
     element,
-    { url, newWindow, action, attachmentId, attachment, dest, setOCGState }
+    {
+      url,
+      newWindow,
+      action,
+      attachmentIds,
+      attachment,
+      attachmentDest,
+      dest,
+      setOCGState,
+    }
   ) {
     const { linkService } = this;
 
@@ -155,17 +164,18 @@ class PDFOutlineViewer extends BaseTreeViewer {
       };
       return;
     }
-    if (attachmentId && attachment) {
+    if (attachmentIds && attachment) {
       element.href = linkService.getAnchorUrl("");
 
       const openAttachment = async () => {
         /** @type {CatalogAttachmentContent} */
-        const content = await linkService.getAttachmentContent(attachmentId);
+        const content = await linkService.getAttachmentContent(attachmentIds);
 
         if (content) {
           this.downloadManager?.openOrDownloadData(
             content,
-            attachment.filename
+            attachment.filename,
+            attachmentDest
           );
         }
       };

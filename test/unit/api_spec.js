@@ -2376,7 +2376,7 @@ describe("api", function () {
         description: "",
       });
 
-      const content = await pdfDoc.getAttachmentContent("foo.txt");
+      const content = await pdfDoc.getAttachmentContent(["foo.txt"]);
       expect(content).toEqual(
         new Uint8Array([98, 97, 114, 32, 98, 97, 122, 32, 10])
       );
@@ -2397,7 +2397,7 @@ describe("api", function () {
         "SHA512: 06bec56808f93846f1d41ff0be4e54079c1291b860378c801c0f35f1d127a8680923ff6de59bd5a9692f01f0d97ca4f26da178ed03635fa4813d86c58a6c981a"
       );
 
-      const content = await pdfDoc.getAttachmentContent("empty.pdf");
+      const content = await pdfDoc.getAttachmentContent(["empty.pdf"]);
       expect(content).toBeInstanceOf(Uint8Array);
       expect(content.length).toEqual(2357);
 
@@ -2425,7 +2425,7 @@ describe("api", function () {
       expect(description).toEqual("");
       expect(attachments.get("attachment.pdf").content).toBeUndefined();
 
-      const content = await pdfDoc.getAttachmentContent("attachment.pdf");
+      const content = await pdfDoc.getAttachmentContent(["attachment.pdf"]);
       expect(passwordRequests).toEqual(1);
       expect(content).toBeInstanceOf(Uint8Array);
 
@@ -2458,7 +2458,7 @@ describe("api", function () {
       expect(description).toEqual("");
       expect(attachments.get("attachment.pdf").content).toBeUndefined();
 
-      const content = await pdfDoc.getAttachmentContent("attachment.pdf");
+      const content = await pdfDoc.getAttachmentContent(["attachment.pdf"]);
       expect(reasons).toEqual([
         PasswordResponses.NEED_PASSWORD,
         PasswordResponses.INCORRECT_PASSWORD,
@@ -2483,7 +2483,7 @@ describe("api", function () {
       expect(attachment).toBeDefined();
       expect(attachment.filename).toEqual("attachment.pdf");
 
-      const content = await pdfDoc.getAttachmentContent("attachment.pdf");
+      const content = await pdfDoc.getAttachmentContent(["attachment.pdf"]);
       expect(content).toBeInstanceOf(Uint8Array);
 
       embeddedLoadingTask = getDocument({ data: content });
@@ -2945,8 +2945,9 @@ describe("api", function () {
 
       expect(outline[0]).toEqual({
         action: null,
-        attachmentId: undefined,
+        attachmentIds: undefined,
         attachment: undefined,
+        attachmentDest: undefined,
         dest: "section.1",
         url: null,
         unsafeUrl: undefined,
@@ -2973,8 +2974,9 @@ describe("api", function () {
 
       expect(outline[4]).toEqual({
         action: null,
-        attachmentId: undefined,
+        attachmentIds: undefined,
         attachment: undefined,
+        attachmentDest: undefined,
         dest: "Händel -- Halle🎆lujah",
         url: null,
         unsafeUrl: undefined,
@@ -3001,8 +3003,9 @@ describe("api", function () {
 
       expect(outline[1]).toEqual({
         action: "PrevPage",
-        attachmentId: undefined,
+        attachmentIds: undefined,
         attachment: undefined,
+        attachmentDest: undefined,
         dest: null,
         url: null,
         unsafeUrl: undefined,
@@ -3029,8 +3032,9 @@ describe("api", function () {
 
       expect(outline[0]).toEqual({
         action: null,
-        attachmentId: undefined,
+        attachmentIds: undefined,
         attachment: undefined,
+        attachmentDest: undefined,
         dest: null,
         url: null,
         unsafeUrl: undefined,
@@ -3070,8 +3074,9 @@ describe("api", function () {
       expect(outline).toEqual([
         {
           action: null,
-          attachmentId: undefined,
+          attachmentIds: undefined,
           attachment: undefined,
+          attachmentDest: undefined,
           dest: [{ num: 14, gen: 0 }, { name: "XYZ" }, 65, 705],
           url: null,
           unsafeUrl: undefined,
@@ -3086,8 +3091,9 @@ describe("api", function () {
         },
         {
           action: null,
-          attachmentId: undefined,
+          attachmentIds: undefined,
           attachment: undefined,
+          attachmentDest: undefined,
           dest: [{ num: 13, gen: 0 }, { name: "XYZ" }, 60, 710],
           url: null,
           unsafeUrl: undefined,
@@ -3115,8 +3121,9 @@ describe("api", function () {
       expect(outline).toEqual([
         {
           action: null,
-          attachmentId: undefined,
+          attachmentIds: undefined,
           attachment: undefined,
+          attachmentDest: undefined,
           dest: [{ num: 14, gen: 0 }, { name: "FitH" }],
           url: null,
           unsafeUrl: undefined,
@@ -3131,8 +3138,9 @@ describe("api", function () {
         },
         {
           action: null,
-          attachmentId: undefined,
+          attachmentIds: undefined,
           attachment: undefined,
+          attachmentDest: undefined,
           dest: [{ num: 13, gen: 0 }, { name: "FitH" }],
           url: null,
           unsafeUrl: undefined,
@@ -3160,8 +3168,9 @@ describe("api", function () {
       expect(outline).toEqual([
         {
           action: null,
-          attachmentId: undefined,
+          attachmentIds: undefined,
           attachment: undefined,
+          attachmentDest: undefined,
           dest: null,
           url: null,
           unsafeUrl: undefined,
@@ -3175,8 +3184,9 @@ describe("api", function () {
           items: [
             {
               action: null,
-              attachmentId: undefined,
+              attachmentIds: undefined,
               attachment: undefined,
+              attachmentDest: undefined,
               dest: [{ num: 37, gen: 0 }, { name: "XYZ" }, null, null, null],
               url: null,
               unsafeUrl: undefined,
@@ -3191,8 +3201,9 @@ describe("api", function () {
             },
             {
               action: null,
-              attachmentId: undefined,
+              attachmentIds: undefined,
               attachment: undefined,
+              attachmentDest: undefined,
               dest: [{ num: 36, gen: 0 }, { name: "XYZ" }, null, null, null],
               url: null,
               unsafeUrl: undefined,
@@ -5122,15 +5133,15 @@ describe("api", function () {
       expect(annotations.length).toEqual(1);
       expect(annotations[0].annotationType).toEqual(AnnotationType.LINK);
 
-      const { attachmentDest, attachmentId, attachment } = annotations[0];
+      const { attachmentDest, attachmentIds, attachment } = annotations[0];
       expect(attachment).toEqual({
         description: "",
         filename: "man.pdf",
         rawFilename: "man.pdf",
       });
 
-      expect(attachmentId).toEqual("man.pdf");
-      const content = await pdfDoc.getAttachmentContent(attachmentId);
+      expect(attachmentIds).toEqual(["man.pdf"]);
+      const content = await pdfDoc.getAttachmentContent(attachmentIds);
       expect(content).toBeInstanceOf(Uint8Array);
       expect(content.length).toEqual(4508);
 
@@ -5147,7 +5158,7 @@ describe("api", function () {
       const annotations = await pdfPage.getAnnotations();
       expect(annotations.length).toEqual(30);
 
-      const { annotationType, attachmentDest, attachmentId, attachment } =
+      const { annotationType, attachmentDest, attachmentIds, attachment } =
         annotations[0];
       expect(annotationType).toEqual(AnnotationType.LINK);
 
@@ -5157,8 +5168,8 @@ describe("api", function () {
         rawFilename: "destination-doc.pdf",
       });
 
-      expect(attachmentId).toEqual("destination-doc.pdf");
-      const content = await pdfDoc.getAttachmentContent(attachmentId);
+      expect(attachmentIds).toEqual(["destination-doc.pdf"]);
+      const content = await pdfDoc.getAttachmentContent(attachmentIds);
       expect(content).toBeInstanceOf(Uint8Array);
       expect(content.length).toEqual(10305);
 
@@ -5167,6 +5178,39 @@ describe("api", function () {
       // Check that the attachments, which are identical, aren't duplicated.
       for (let i = 1, ii = annotations.length; i < ii; i++) {
         expect(annotations[i].attachment).toBe(attachment);
+      }
+
+      await loadingTask.destroy();
+    });
+
+    it("gets annotations containing nested GoToE actions (issue 21959)", async function () {
+      const loadingTask = getDocument(buildGetDocumentParams("issue21959.pdf"));
+      const pdfDoc = await loadingTask.promise;
+      const pdfPage = await pdfDoc.getPage(1);
+
+      const annotations = await pdfPage.getAnnotations();
+      expect(annotations.length).toEqual(3);
+
+      for (let i = 0, ii = annotations.length; i < ii; i++) {
+        const { annotationType, attachmentDest, attachmentIds, attachment } =
+          annotations[i];
+        expect(annotationType).toEqual(AnnotationType.LINK);
+
+        expect(attachment).toEqual({
+          description: "",
+          filename: "green.pdf",
+          rawFilename: "green.pdf",
+        });
+        expect(attachmentDest).toEqual('[0,{"name":"Fit"}]');
+
+        const isLastAnnot = i + 1 === ii;
+        expect(attachmentIds).toEqual(
+          isLastAnnot ? ["green.pdf", "blue.pdf"] : ["green.pdf"]
+        );
+
+        const content = await pdfDoc.getAttachmentContent(attachmentIds);
+        expect(content).toBeInstanceOf(Uint8Array);
+        expect(content.length).toEqual(isLastAnnot ? 3117 : 5376);
       }
 
       await loadingTask.destroy();
@@ -5184,16 +5228,18 @@ describe("api", function () {
       const fileAnnotation = annotations.find(
         a => a.annotationType === AnnotationType.FILEATTACHMENT
       );
-      const { fileId } = fileAnnotation;
-      expect(fileId.startsWith("attachmentRef:")).toBeTrue();
+      const { fileIds } = fileAnnotation;
+      expect(
+        fileIds.length === 1 && fileIds[0].startsWith("attachmentRef:")
+      ).toBeTrue();
 
-      const before = await pdfDoc.getAttachmentContent(fileId);
+      const before = await pdfDoc.getAttachmentContent(fileIds);
       expect(before).toBeInstanceOf(Uint8Array);
       expect(before.length).toEqual(234414);
 
       await pdfDoc.cleanup();
 
-      const after = await pdfDoc.getAttachmentContent(fileId);
+      const after = await pdfDoc.getAttachmentContent(fileIds);
       expect(after).toBeInstanceOf(Uint8Array);
       expect(after.length).toEqual(234414);
 
@@ -12526,7 +12572,7 @@ small scripts as well as for`);
             ["a.txt", "Embedded file: /EFF /Identity"],
             ["b.txt", "Embedded file: /Crypt /StdCF"],
           ]) {
-            expect(bytesToString(await newPdfDoc.getAttachmentContent(id)))
+            expect(bytesToString(await newPdfDoc.getAttachmentContent([id])))
               .withContext(`${context}: ${id}`)
               .toEqual(content);
           }
@@ -14311,7 +14357,7 @@ small scripts as well as for`);
           description: "",
         });
 
-        const content = await pdfDoc.getAttachmentContent("foo.txt");
+        const content = await pdfDoc.getAttachmentContent(["foo.txt"]);
         expect(content).toEqual(
           new Uint8Array([98, 97, 114, 32, 98, 97, 122, 32, 10])
         );
@@ -14351,9 +14397,9 @@ small scripts as well as for`);
           description: "",
         });
 
-        const content = await pdfDoc.getAttachmentContent("foo.txt");
+        const content = await pdfDoc.getAttachmentContent(["foo.txt"]);
         expect(content).toEqual(expectedContent);
-        const dedupedContent = await pdfDoc.getAttachmentContent("foo.txt_1");
+        const dedupedContent = await pdfDoc.getAttachmentContent(["foo.txt_1"]);
         expect(dedupedContent).toEqual(expectedContent);
 
         await loadingTask.destroy();
