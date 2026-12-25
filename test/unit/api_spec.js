@@ -6178,32 +6178,41 @@ Each glyph shifted up and right
         expect(b.textLayerAdvance).toBeCloseTo(0.55, 3);
       });
 
-      it("preserves glyph origins and spaces around a mapped ligature", async function () {
-        const pdfPage = await loadPage({
-          data: buildToUnicodeTextPdf("BT /F1 20 Tf 10 150 Td (A X B) Tj ET", [
-            ["X", "fi"],
-          ]),
-        });
-        const { items } = await pdfPage.getTextContent(textLayerOptions);
-        expect(mergeText(items)).toEqual("A fi B");
-        const ligature = items.find(
-          ({ textLayerLigature }) => textLayerLigature
+      async function getLigatureTextContent(operators) {
+        const pdfPage = await loadToUnicodeTextPage(
+          `BT /F1 20 Tf 10 150 Td ${operators} ET`,
+          [["X", "fi"]]
         );
+        return pdfPage.getTextContent(textLayerOptions);
+      }
+
+      it("keeps a mapped ligature in the same span as its line", async function () {
+        const { items } = await getLigatureTextContent("(PDF Xles) Tj");
+        expect(items.map(item => item.str)).toEqual(["PDF files"]);
+        expect(items[0].textLayerLigature).toBeDefined();
+        expect(items[0].letterSpacing).toBe(0);
+      });
+
+      it("isolates a mapped ligature when the same letters occur separately", async function () {
+        const { items } = await getLigatureTextContent("(A X Bfi) Tj");
+        expect(mergeText(items)).toBe("A fi Bfi");
+        const ligature = items.find(item => item.textLayerLigature);
         expect(ligature.str).toBe("fi");
         expect(ligature.transform[4]).toBeCloseTo(28.9, 2);
         expect(ligature.textLayerAdvance * 20).toBeCloseTo(ligature.width, 2);
       });
 
+      it("isolates a mapped ligature when the line needs letter spacing", async function () {
+        const { items } = await getLigatureTextContent("1 Tc (ABCX) Tj");
+        expect(items.map(item => item.str)).toEqual(["ABC", "fi"]);
+        expect(items[1].textLayerLigature).toBeDefined();
+      });
+
       it("keeps gaps beside a mapped ligature out of kerning pairs", async function () {
         // Different adjustments keep the gaps from being inferred as tracking.
-        const pdfPage = await loadPage({
-          data: buildToUnicodeTextPdf(
-            "BT /F1 20 Tf 10 150 Td [(B) 100 (X) 150 (A)] TJ ET",
-            [["X", "fi"]]
-          ),
-        });
-        const { items, styles } =
-          await pdfPage.getTextContent(textLayerOptions);
+        const { items, styles } = await getLigatureTextContent(
+          "[(B) 100 (X) 150 (A)] TJ"
+        );
         const font = new FontTestData(
           styles[items[0].fontName].textLayerFont.data
         );

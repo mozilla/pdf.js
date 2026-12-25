@@ -1867,29 +1867,41 @@ function getVisualJoinedAdvances(glyphs, first, last, font) {
 
 // Compute the spacing the browser needs on top of the generated font's
 // advances to reach each glyph's position in the PDF.
-function measureGlyphGaps(glyphs, first, last, font, tolerance, joinedWidths) {
+function measureGlyphGaps(
+  glyphs,
+  first,
+  last,
+  font,
+  tolerance,
+  joinedWidths,
+  rule
+) {
   const { kerning } = font;
   const codePoints = [];
   let previousWidth, previousLastCodePoint, previousLength;
   for (let i = first; i <= last; i++) {
     const glyph = glyphs[i];
     const { space, unicode } = glyph;
+    // Joined forms and ligatures have their own advances. Leave codePoints
+    // empty to skip kerning on both sides of those glyphs.
     codePoints.length = 0;
-    const width = joinedWidths
-      ? joinedWidths[i - first]
-      : getTextAdvance(unicode, font, codePoints);
-    if (
-      (!joinedWidths && !codePoints.length) ||
-      !Number.isFinite(width) ||
-      unicode.includes(" ")
-    ) {
+    let width;
+    if (joinedWidths) {
+      width = joinedWidths[i - first];
+    } else if (rule && glyph.ligature) {
+      width = rule.advance * 1000;
+    } else {
+      width = getTextAdvance(unicode, font, codePoints);
+      if (!codePoints.length) {
+        return false;
+      }
+    }
+    if (!Number.isFinite(width) || unicode.includes(" ")) {
       return false;
     }
     // A PDF font may draw the same character with two different widths.
     // Letter spacing can fit the next origin but cannot size the glyph itself.
-    // A cursive glyph alone in its span would lose its contextual form.
     if (
-      !joinedWidths &&
       codePoints.length === 1 &&
       width > 0 &&
       Math.abs(width - glyph.advance) > tolerance
@@ -1898,7 +1910,7 @@ function measureGlyphGaps(glyphs, first, last, font, tolerance, joinedWidths) {
     }
     if (i > first) {
       const kern =
-        space || joinedWidths
+        space || !previousLength || !codePoints.length
           ? 0
           : (kerning.get(getKerningKey(previousLastCodePoint, codePoints[0])) ??
             0);
@@ -2123,19 +2135,28 @@ function layoutRun(entry, font, items) {
     }
   }
 
-  // Keep the feature local to the PDF glyph. The same text can also be
-  // drawn by other glyphs with different advances.
   let first = 0;
   for (let i = 0; i <= last; i++) {
-    const glyph = glyphs[i];
-    if (!glyph.ligature) {
+    const { ligature, unicode, advance } = glyphs[i];
+    if (!ligature) {
       continue;
+    }
+    const rule = addLigature(font, unicode, advance);
+    // Enable the feature across the run only if it matches this glyph alone.
+    const canInline =
+      first === 0 &&
+      last > 0 &&
+      rule &&
+      SIMPLE_ASCII.test(item.str) &&
+      glyphs.findLastIndex(glyph => glyph.ligature) === i &&
+      item.str.indexOf(unicode) === item.str.lastIndexOf(unicode);
+    if (canInline && fitSpan(run, item, font, items, 0, last, { rule })) {
+      return;
     }
     if (first < i) {
       layoutPlainSpan(first, i - 1);
     }
-    const span = last === 0 ? item : makeTextItem(run, i, i, glyph.unicode);
-    const rule = addLigature(font, span.str, glyph.advance);
+    const span = last === 0 ? item : makeTextItem(run, i, i, unicode);
     if (rule) {
       span.textLayerLigature = rule.feature;
       span.textLayerAdvance = rule.advance;
@@ -2219,14 +2240,14 @@ function layoutSpan(
             getSpanText(glyphs, first, end, rtl),
             dir
           );
-    fitSpan(run, item, font, items, first, end, cursive);
+    fitSpan(run, item, font, items, first, end, { cursive });
   }
   if (rtl) {
     reverseRange(items, firstItem);
   }
 }
 
-function fitSpan(run, fullItem, font, items, start, last, cursive) {
+function fitSpan(run, fullItem, font, items, start, last, { cursive, rule }) {
   const { glyphs, scale, vertical } = run;
   const { dir } = fullItem;
   const rtl = dir === "rtl";
@@ -2242,7 +2263,8 @@ function fitSpan(run, fullItem, font, items, start, last, cursive) {
     last,
     font,
     tolerance,
-    joinedWidths
+    joinedWidths,
+    rule
   );
 
   const getSpacing = (first, end) => {
@@ -2307,11 +2329,19 @@ function fitSpan(run, fullItem, font, items, start, last, cursive) {
   function append(first, end) {
     const advance = fit && first === end && glyphs[first].textLayerAdvance;
     const spacing = fit && !advance ? getSpacing(first, end) : undefined;
+    if (rule) {
+      // Letter spacing inside a ligature depends on the shaping engine.
+      if (spacing?.letterSpacing !== 0) {
+        return false;
+      }
+      fullItem.textLayerLigature = rule.feature;
+    }
     if (spacing === null) {
       appendFitted(first, end);
     } else {
       emit(first, end, spacing, advance);
     }
+    return true;
   }
 
   function emit(first, end, spacing, advance) {
@@ -2351,11 +2381,14 @@ function fitSpan(run, fullItem, font, items, start, last, cursive) {
       (fit && (left.textLayerAdvance || right.textLayerAdvance)) ||
       (right.space && getGap(left, right) > MAX_INLINE_SPACE)
     ) {
+      if (rule) {
+        return false;
+      }
       append(first, i - 1);
       first = i;
     }
   }
-  append(first, last);
+  return append(first, last);
 }
 
 // Intersect glyphs in line order using their original positions.
