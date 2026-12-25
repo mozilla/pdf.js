@@ -23,6 +23,8 @@ class Util {
 
   #scandCache = null;
 
+  #monthNamesRegex = null;
+
   #months = [
     "January",
     "February",
@@ -345,11 +347,36 @@ class Util {
     return year;
   }
 
+  static #setMonth(n, data) {
+    if (n >= 1 && n <= 12) {
+      data.month = n - 1;
+      return true;
+    }
+    return false;
+  }
+
+  #findMonthName(cDate) {
+    // Match either the full name or its three-letter abbreviation.
+    this.#monthNamesRegex ??= new RegExp(
+      `\\b(?:${this.#months
+        .map(month => `${month.substring(0, 3)}(?:${month.substring(3)})?`)
+        .join("|")})\\b`,
+      "i"
+    );
+    const name = this.#monthNamesRegex
+      .exec(cDate)?.[0]
+      .substring(0, 3)
+      .toLowerCase();
+    return name
+      ? this.#months.findIndex(month => month.toLowerCase().startsWith(name))
+      : -1;
+  }
+
   #createDateActions(cFormat) {
     const actions = [];
 
     cFormat.replaceAll(
-      /(d+)|(m+)|(y+)|(H+)|(M+)|(s+)/g,
+      /(d+)|(m+)|(y+)|([Hh]+)|(M+)|(s+)/g,
       function (_, d, m, y, H, M, s) {
         if (d) {
           actions.push((n, data) => {
@@ -360,13 +387,7 @@ class Util {
             return false;
           });
         } else if (m) {
-          actions.push((n, data) => {
-            if (n >= 1 && n <= 12) {
-              data.month = n - 1;
-              return true;
-            }
-            return false;
-          });
+          actions.push(Util.#setMonth);
         } else if (y) {
           actions.push((n, data) => {
             data.year = Util.#normalizeYear(n);
@@ -407,7 +428,7 @@ class Util {
   #tryToGuessDate(cFormat, cDate) {
     // We use the format to know the order of day, month, year, ...
 
-    const actions = (this.#dateActionsCache ??= new Map()).getOrInsertComputed(
+    let actions = (this.#dateActionsCache ??= new Map()).getOrInsertComputed(
       cFormat,
       this.#createDateActionsBound
     );
@@ -423,6 +444,14 @@ class Util {
       minutes: 0,
       seconds: 0,
     };
+
+    const month = this.#findMonthName(cDate);
+    if (month !== -1 && actions.includes(Util.#setMonth)) {
+      // The month is known, hence none of the numbers is the month.
+      data.month = month;
+      actions = actions.filter(action => action !== Util.#setMonth);
+    }
+
     while ((array = number.exec(cDate)) !== null) {
       if (i < actions.length) {
         if (!actions[i++](parseInt(array[0]), data)) {
@@ -435,6 +464,13 @@ class Util {
 
     if (i === 0) {
       return null;
+    }
+
+    const period = cFormat.includes("t")
+      ? /\d\s*([ap])(?:\.?m)?\b/i.exec(cDate)?.[1].toLowerCase()
+      : null;
+    if (period) {
+      data.hours = (data.hours % 12) + (period === "a" ? 0 : 12);
     }
 
     return new Date(
