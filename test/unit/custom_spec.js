@@ -241,6 +241,27 @@ describe("custom ownerDocument", function () {
 });
 
 describe("tiling pattern rendering", function () {
+  it("preserves fine detail in an oversized isolated pattern (issue 22029)", async function () {
+    const loadingTask = getDocument(buildGetDocumentParams("issue22029.pdf"));
+    const doc = await loadingTask.promise;
+    const page = await doc.getPage(1);
+    const viewport = page.getViewport({ scale: 1 });
+    const { canvasFactory } = doc;
+    const canvasAndCtx = canvasFactory.create(viewport.width, viewport.height);
+
+    await page.render({
+      canvas: canvasAndCtx.canvas,
+      viewport,
+    }).promise;
+
+    // The black stripe in the second cell spans x = 99 to 101 on the page.
+    const { data } = canvasAndCtx.context.getImageData(100, 50, 1, 1);
+    expect(Array.from(data)).toEqual([0, 0, 0, 255]);
+
+    canvasFactory.destroy(canvasAndCtx);
+    await loadingTask.destroy();
+  });
+
   // The old folding loops required (10 / 0.001 + 1)^2 = 100,020,001 draws.
   it("does not hang on tiny XStep/YStep steps", async function () {
     const loadingTask = getDocument(
