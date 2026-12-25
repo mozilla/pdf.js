@@ -5216,7 +5216,7 @@ describe("annotation", function () {
       expect(data.annotationType).toEqual(AnnotationType.FILEATTACHMENT);
       // The file-spec is an indirect object, so its reference is encoded in the
       // id and re-fetched on demand.
-      expect(data.fileId).toEqual("attachmentRef:19R");
+      expect(data.fileIds).toEqual(["attachmentRef:19R"]);
       expect(data.file).toEqual({
         rawFilename: "Test.txt",
         filename: "Test.txt",
@@ -5277,7 +5277,7 @@ describe("annotation", function () {
         idFactoryMock
       );
       expect(data.annotationType).toEqual(AnnotationType.FILEATTACHMENT);
-      expect(data.fileId).toEqual("attachmentRef:18R");
+      expect(data.fileIds).toEqual(["attachmentRef:18R"]);
       expect(data.file).toEqual({
         rawFilename: "Test.txt",
         filename: "Test.txt",
@@ -5398,7 +5398,7 @@ describe("annotation", function () {
       expect(data.annotationType).toEqual(AnnotationType.RICHMEDIA);
       expect(data.noHTML).toBeFalse();
       expect(data.richMedia).toEqual({
-        fileId: "attachmentRef:100R",
+        fileIds: ["attachmentRef:100R"],
         filename: "demo.mp4",
         contentType: "video/mp4",
       });
@@ -5433,7 +5433,7 @@ describe("annotation", function () {
         idFactoryMock
       );
       expect(data.richMedia).toEqual({
-        fileId: "attachmentRef:110R",
+        fileIds: ["attachmentRef:110R"],
         filename: "clip.mp3",
         contentType: "audio/mpeg",
       });
@@ -5711,8 +5711,10 @@ describe("annotation", function () {
 
       // The id is derived from the asset reference, so parsing twice reuses it
       // rather than registering the asset under a second id.
-      expect(first.data.richMedia.fileId).toEqual("attachmentRef:160R");
-      expect(second.data.richMedia.fileId).toEqual(first.data.richMedia.fileId);
+      expect(first.data.richMedia.fileIds).toEqual(["attachmentRef:160R"]);
+      expect(second.data.richMedia.fileIds).toEqual(
+        first.data.richMedia.fileIds
+      );
     });
 
     it("should not create media data for an unsupported asset type", async function () {
@@ -5856,7 +5858,7 @@ describe("annotation", function () {
       expect(data.annotationType).toEqual(AnnotationType.SCREEN);
       expect(data.noHTML).toBeFalse();
       expect(data.richMedia).toEqual({
-        fileId: "attachmentRef:200R",
+        fileIds: ["attachmentRef:200R"],
         filename: "demo.mp3",
         contentType: "audio/mpeg",
       });
@@ -5915,7 +5917,7 @@ describe("annotation", function () {
         idFactoryMock
       );
       expect(data.richMedia).toEqual({
-        fileId: "attachmentRef:210R",
+        fileIds: ["attachmentRef:210R"],
         filename: "demo.mp4",
         contentType: "video/mp4",
       });
@@ -5953,7 +5955,7 @@ describe("annotation", function () {
         idFactoryMock
       );
       expect(data.richMedia).toEqual({
-        fileId: "attachmentRef:250R",
+        fileIds: ["attachmentRef:250R"],
         filename: "Intro clip",
         contentType: "video/mp4",
       });
@@ -6141,7 +6143,7 @@ describe("annotation", function () {
       expect(data.annotationType).toEqual(AnnotationType.SOUND);
       expect(data.noHTML).toBeFalse();
       expect(data.richMedia).toEqual({
-        fileId: "attachmentRef:300R",
+        fileIds: ["attachmentRef:300R"],
         filename: "sound.wav",
         contentType: "audio/wav",
       });
