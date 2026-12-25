@@ -2647,6 +2647,40 @@ describe("annotation", function () {
       );
     });
 
+    it("should save text with a font that isn't in the resources (issue 20457)", async function () {
+      textWidgetDict.set("DA", "/Helvetica 5 Tf");
+
+      const textWidgetRef = Ref.get(123, 0);
+      const xref = new XRefMock([
+        { ref: textWidgetRef, data: textWidgetDict },
+        helvRefObj,
+      ]);
+      const evaluator = partialEvaluator.clone({ ignoreErrors: true });
+      evaluator.xref = xref;
+      const task = new WorkerTask("test save");
+
+      const annotation = await AnnotationFactory.create(
+        xref,
+        textWidgetRef,
+        annotationGlobalsMock,
+        idFactoryMock
+      );
+      const annotationStorage = new Map();
+      annotationStorage.set(annotation.data.id, { value: "Jürgen" });
+      const changes = new RefMap();
+
+      await annotation.save(evaluator, task, annotationStorage, changes);
+      const [newData] = await writeChanges(changes, xref);
+      expect(newData.data).toEqual(
+        "2 0 obj\n<< /Subtype /Form /Resources " +
+          "<< /Font << /Helvetica << /BaseFont /Helvetica /Type /Font " +
+          "/Subtype /Type1 /Encoding /WinAnsiEncoding>> /Helv 314 0 R>>>> " +
+          "/BBox [0 0 32 10] /Length 74>> stream\n" +
+          "/Tx BMC q BT /Helvetica 5 Tf 1 0 0 1 0 0 Tm 2 3.72 Td (J\xfcrgen) Tj " +
+          "ET Q EMC\nendstream\nendobj\n"
+      );
+    });
+
     it("should save the text in two fields with the same name", async function () {
       const textWidget1Ref = Ref.get(123, 0);
       const textWidget2Ref = Ref.get(124, 0);

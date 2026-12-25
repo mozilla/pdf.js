@@ -639,6 +639,15 @@ class AnnotationFactory {
   }
 }
 
+function createHelveticaFontDict() {
+  const font = new Dict();
+  font.setIfName("BaseFont", "Helvetica");
+  font.setIfName("Type", "Font");
+  font.setIfName("Subtype", "Type1");
+  font.setIfName("Encoding", "WinAnsiEncoding");
+  return font;
+}
+
 function getPdfColorArray(color, defaultValue = null) {
   return (color && Array.from(color, c => c / 255)) || defaultValue;
 }
@@ -2984,23 +2993,26 @@ class WidgetAnnotation extends Annotation {
         }
       }
     }
-    if (acroFormResources instanceof Dict) {
-      const acroFormFont = acroFormResources.get("Font");
-      if (acroFormFont instanceof Dict && acroFormFont.has(fontName)) {
-        const subFontDict = new Dict(xref);
-        subFontDict.set(fontName, acroFormFont.getRaw(fontName));
+    // The font isn't always defined, in which case the text has been encoded
+    // with the fallback font (see `PartialEvaluator.loadFont`).
+    const acroFormFont =
+      acroFormResources instanceof Dict && acroFormResources.get("Font");
+    const font =
+      acroFormFont instanceof Dict && acroFormFont.has(fontName)
+        ? acroFormFont.getRaw(fontName)
+        : createHelveticaFontDict();
 
-        const subResourcesDict = new Dict(xref);
-        subResourcesDict.set("Font", subFontDict);
+    const subFontDict = new Dict(xref);
+    subFontDict.set(fontName, font);
 
-        return Dict.merge({
-          xref,
-          dictArray: [subResourcesDict, localResources],
-          mergeSubDicts: true,
-        });
-      }
-    }
-    return localResources || Dict.empty;
+    const subResourcesDict = new Dict(xref);
+    subResourcesDict.set("Font", subFontDict);
+
+    return Dict.merge({
+      xref,
+      dictArray: [subResourcesDict, localResources],
+      mergeSubDicts: true,
+    });
   }
 
   getFieldObject() {
@@ -4661,14 +4673,10 @@ class FreeTextAnnotation extends MarkupAnnotation {
   }
 
   static #getHelveticaFontDict({ fontCache }) {
-    return this.#helveticaFonts.getOrInsertComputed(fontCache, () => {
-      const font = new Dict();
-      font.setIfName("BaseFont", "Helvetica");
-      font.setIfName("Type", "Font");
-      font.setIfName("Subtype", "Type1");
-      font.setIfName("Encoding", "WinAnsiEncoding");
-      return font;
-    });
+    return this.#helveticaFonts.getOrInsertComputed(
+      fontCache,
+      createHelveticaFontDict
+    );
   }
 
   static async createNewAppearanceStream(
