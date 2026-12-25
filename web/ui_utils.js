@@ -180,9 +180,6 @@ const InvisibleCharsRegExp = /[\x00-\x1F]/g;
  * @param {boolean} [replaceInvisible]
  */
 function removeNullCharacters(str, replaceInvisible = false) {
-  if (!InvisibleCharsRegExp.test(str)) {
-    return str;
-  }
   return replaceInvisible
     ? str.replaceAll(InvisibleCharsRegExp, m => (m === "\x00" ? "" : " "))
     : str.replaceAll("\x00", "");
