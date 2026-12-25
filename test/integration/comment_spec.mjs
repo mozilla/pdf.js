@@ -996,6 +996,8 @@ describe("Comment", () => {
 
           await page.waitForSelector("#commentPopup", { visible: true });
 
+          // Wait for Fluent to translate the popup.
+          await waitForBrowserTrip(page);
           // Capture the date before deletion
           const dateBefore = await page.evaluate(
             () =>
@@ -1020,6 +1022,8 @@ describe("Comment", () => {
             comment
           );
 
+          // Wait for Fluent to translate the popup.
+          await waitForBrowserTrip(page);
           // Check that the date is preserved
           const dateAfter = await page.evaluate(
             () =>
