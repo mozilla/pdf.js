@@ -15,7 +15,12 @@
 
 import { createIdFactory, XRefMock } from "./test_utils.js";
 import { Dict, Name, Ref, RefMap } from "../../src/core/primitives.js";
-import { FormatError, OPS } from "../../src/shared/util.js";
+import {
+  DrawOPS,
+  FormatError,
+  OPS,
+  RenderingIntentFlag,
+} from "../../src/shared/util.js";
 import { Stream, StringStream } from "../../src/core/stream.js";
 import { GlobalColorSpaceCache } from "../../src/core/image_utils.js";
 import { OperatorList } from "../../src/core/operator_list.js";
@@ -405,6 +410,55 @@ describe("evaluator", function () {
       operatorList.flush();
 
       expect(operatorList.length).toEqual(0);
+    });
+
+    it("should transfer path data and bounds in one buffer per chunk", async function () {
+      let chunk, transferCount;
+      const operatorList = new OperatorList(RenderingIntentFlag.OPLIST, {
+        enqueue(data, size, transfer) {
+          transferCount = transfer.length;
+          chunk = structuredClone(data, { transfer });
+        },
+      });
+      await partialEvaluator.getOperatorList({
+        stream: new StringStream("1 2 m 3 4 l S f 5 6 m 7 8 l 9 10 l f"),
+        task: new WorkerTask("OperatorListCheck"),
+        resources: Dict.empty,
+        operatorList,
+      });
+      operatorList.flush(/* lastChunk = */ true);
+
+      expect(transferCount).toEqual(1);
+      expect(chunk.fnArray).toEqual([
+        OPS.constructPath,
+        OPS.constructPath,
+        OPS.constructPath,
+      ]);
+      expect(chunk.argsArray).toEqual([
+        [
+          OPS.stroke,
+          [new Float32Array([DrawOPS.moveTo, 1, 2, DrawOPS.lineTo, 3, 4])],
+          new Float32Array([1, 2, 3, 4]),
+        ],
+        [OPS.fill, [null], null],
+        [
+          OPS.fill,
+          [
+            new Float32Array([
+              DrawOPS.moveTo,
+              5,
+              6,
+              DrawOPS.lineTo,
+              7,
+              8,
+              DrawOPS.lineTo,
+              9,
+              10,
+            ]),
+          ],
+          new Float32Array([5, 6, 9, 10]),
+        ],
+      ]);
     });
   });
 

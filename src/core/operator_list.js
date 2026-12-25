@@ -752,8 +752,10 @@ class OperatorList {
     };
   }
 
-  get _transfers() {
+  #getTransfers() {
     const transfers = [];
+    const paths = [];
+    let pathDataLength = 0;
     const { fnArray, argsArray, length } = this;
     for (let i = 0; i < length; i++) {
       switch (fnArray[i]) {
@@ -769,7 +771,8 @@ class OperatorList {
         case OPS.constructPath: {
           const [, [data], minMax] = argsArray[i];
           if (data) {
-            transfers.push(data.buffer, minMax.buffer);
+            paths.push(i);
+            pathDataLength += data.length + minMax.length;
           }
           break;
         }
@@ -787,6 +790,24 @@ class OperatorList {
           break;
       }
     }
+    if (paths.length > 0) {
+      const pathData = new Float32Array(pathDataLength);
+      let offset = 0;
+      for (const i of paths) {
+        const [op, [data], minMax] = argsArray[i];
+        const boundsOffset = offset + data.length;
+        const end = boundsOffset + minMax.length;
+        pathData.set(data, offset);
+        pathData.set(minMax, boundsOffset);
+        argsArray[i] = [
+          op,
+          [pathData.subarray(offset, boundsOffset)],
+          pathData.subarray(boundsOffset, end),
+        ];
+        offset = end;
+      }
+      transfers.push(pathData.buffer);
+    }
     return transfers;
   }
 
@@ -802,7 +823,7 @@ class OperatorList {
         length: this.length,
       },
       1,
-      this._transfers
+      this.#getTransfers()
     );
 
     this.dependencies.clear();
