@@ -148,7 +148,8 @@ class AForm {
     }
 
     if (negStyle === 1 || negStyle === 3) {
-      event.target.textColor = sign === 1 ? this.#color.black : this.#color.red;
+      event.target.textColor =
+        sign === -1 ? this.#color.red : this.#color.black;
     }
 
     if ((negStyle !== 0 || bCurrencyPrepend) && sign === -1) {
