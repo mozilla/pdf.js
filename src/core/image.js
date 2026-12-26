@@ -889,31 +889,32 @@ class PDFImage {
               return image;
             }
           }
-          let imageLength = originalHeight * rowBytes;
-
-          if (isOffscreenCanvasSupported && !mustBeResized) {
-            switch (this.colorSpace.name) {
-              case "DeviceGray":
-                // Account for the DeviceGray-to-RGBA expansion.
-                imageLength *= 4;
-                break;
-              case "DeviceRGB":
-                imageLength = (imageLength / 3) * 4;
-                break;
+          if (isOffscreenCanvasSupported) {
+            let width = drawWidth;
+            let height = drawHeight;
+            if (mustBeResized) {
+              // Downscale while decoding, to avoid full-size RGB and BMP
+              // buffers (see issue 22845).
+              const reducePower = imageResizer.getReducePower(width, height);
+              width = Math.max(1, width >> reducePower);
+              height = Math.max(1, height >> reducePower);
             }
-            const rgba = await this.getImageBytes(imageLength, {
-              drawWidth,
-              drawHeight,
-              forceRGBA: true,
-              internal: true,
-            });
-            return this.createBitmap(
-              ImageKind.RGBA_32BPP,
-              drawWidth,
-              drawHeight,
-              rgba
-            );
+            if (!imageResizer.needsToBeResized(width, height)) {
+              const rgba = await this.getImageBytes(width * height * 4, {
+                drawWidth: width,
+                drawHeight: height,
+                forceRGBA: true,
+                internal: true,
+              });
+              return this.createBitmap(
+                ImageKind.RGBA_32BPP,
+                width,
+                height,
+                rgba
+              );
+            }
           }
+          let imageLength = originalHeight * rowBytes;
           if (this.colorSpace.name === "DeviceGray") {
             imageLength *= 3;
           }
