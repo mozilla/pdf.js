@@ -2523,15 +2523,49 @@ describe("Scripting", function () {
           expect(await type(id, "1234", wrongDecimal))
             .withContext(`Typing "${wrongDecimal}" with style ${style}`)
             .toEqual("1234");
-          expect((await commit(id, `1234${wrongDecimal}5`))?.value)
-            .withContext(`Committing "${wrongDecimal}" with style ${style}`)
-            .toEqual("");
+          if (wrongDecimal === ",") {
+            // A dot is always accepted on commit (see the next test).
+            expect((await commit(id, "1234,5"))?.value)
+              .withContext(`Committing "," with style ${style}`)
+              .toEqual("");
+          }
 
           expect(await type(id, "1234", decimal))
             .withContext(`Typing "${decimal}" with style ${style}`)
             .toEqual(`1234${decimal}`);
           expect((await commit(id, `1234${decimal}5`))?.formattedValue)
             .withContext(`Formatting with style ${style}`)
+            .toEqual(expected);
+        }
+      });
+
+      it("should allow to edit again a committed value in a field using a decimal comma", async () => {
+        for (const [style, expected] of [
+          [2, "1.234,56"],
+          [3, "1234,56"],
+        ]) {
+          const id = createSandboxWithField({
+            Keystroke: [`AFNumber_Keystroke(2, ${style});`],
+            Format: [`AFNumber_Format(2, ${style}, 0, 0, "", true);`],
+          });
+          // This is what is displayed when the field is focused again.
+          const value = (await commit(id, "1234,5"))?.value.toString();
+          expect(value)
+            .withContext(`Value with style ${style}`)
+            .toEqual("1234.5");
+
+          for (const change of [",", "."]) {
+            expect(await type(id, value, change))
+              .withContext(`Adding "${change}" with style ${style}`)
+              .toEqual(value);
+          }
+
+          const editedValue = await type(id, value, "6");
+          expect(editedValue)
+            .withContext(`Adding a digit with style ${style}`)
+            .toEqual("1234.56");
+          expect((await commit(id, editedValue))?.formattedValue)
+            .withContext(`Committing with style ${style}`)
             .toEqual(expected);
         }
       });

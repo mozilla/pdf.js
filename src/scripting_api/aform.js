@@ -177,12 +177,15 @@ class AForm {
 
     const { decimalSep } = NumberSeparators[sepStyle] ?? NumberSeparators[0];
     const match = /^[+-]?\d*(?:([.,])\d*)?$/.exec(value);
+    const sep = match?.[1];
+    // Committed values are stored with a dot, whatever the style is, so a dot
+    // already in the field must be accepted when the value is edited again.
+    const isValidSep =
+      !sep ||
+      sep === decimalSep ||
+      (sep === "." && !event.change.includes("."));
     // A sign or decimal separator alone is valid only while typing.
-    if (
-      !match ||
-      (match[1] && match[1] !== decimalSep) ||
-      (event.willCommit && !/\d/.test(value))
-    ) {
+    if (!match || !isValidSep || (event.willCommit && !/\d/.test(value))) {
       if (event.willCommit) {
         const err = `${GlobalConstants.IDS_INVALID_VALUE} ${this.#mkTargetName(event)}`;
         this.#app.alert(err);
