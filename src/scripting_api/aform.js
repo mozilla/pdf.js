@@ -17,6 +17,7 @@ import { DateFormats, TimeFormats } from "../shared/scripting_utils.js";
 import { GlobalConstants } from "./constants.js";
 import { MathClamp } from "../shared/proposals.js";
 import { mergeChange } from "./event.js";
+import { NumberSeparators } from "./util.js";
 
 class AForm {
   #document;
@@ -174,28 +175,20 @@ class AForm {
     }
     value = value.trim();
 
-    let pattern;
-    if (sepStyle > 1) {
-      // comma sep
-      pattern = event.willCommit
-        ? /^[+-]?(\d+(,\d*)?|,\d+)$/
-        : /^[+-]?\d*(?:,\d*)?$/;
-    } else {
-      // dot sep
-      pattern = event.willCommit
-        ? /^[+-]?(\d+(\.\d*)?|\.\d+)$/
-        : /^[+-]?\d*(?:\.\d*)?$/;
-    }
-
-    if (!pattern.test(value)) {
+    const { decimalSep } = NumberSeparators[sepStyle] ?? NumberSeparators[0];
+    const match = /^[+-]?\d*(?:([.,])\d*)?$/.exec(value);
+    // A sign or decimal separator alone is valid only while typing.
+    if (
+      !match ||
+      (match[1] && match[1] !== decimalSep) ||
+      (event.willCommit && !/\d/.test(value))
+    ) {
       if (event.willCommit) {
         const err = `${GlobalConstants.IDS_INVALID_VALUE} ${this.#mkTargetName(event)}`;
         this.#app.alert(err);
       }
       event.rc = false;
-    }
-
-    if (event.willCommit && sepStyle > 1) {
+    } else if (event.willCommit && decimalSep === ",") {
       event.value = parseFloat(value.replace(",", "."));
     }
   }

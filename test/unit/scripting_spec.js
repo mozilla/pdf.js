@@ -23,6 +23,18 @@ describe("Scripting", function () {
     return id;
   }
 
+  function createSandboxWithField(actions, name) {
+    const refId = getId();
+    sandbox.createSandbox({
+      appInfo: { language: "en-US", platform: "Linux x86_64" },
+      objects: {
+        field: [{ id: refId, value: "", actions, name, type: "text" }],
+      },
+      calculationOrder: [],
+    });
+    return refId;
+  }
+
   function myeval(code) {
     const key = (test_id++).toString();
     return sandbox.eval(code, key).then(() => {
@@ -1541,6 +1553,12 @@ describe("Scripting", function () {
         );
         expect(value).toEqual("Decimal number: -12.35");
 
+        value = await myeval(`util.printf("Decimal number: %,0#.0f", 12)`);
+        expect(value).toEqual("Decimal number: 12.");
+
+        value = await myeval(`util.printf("Decimal number: %,2#.0f", 12)`);
+        expect(value).toEqual("Decimal number: 12,");
+
         value = await myeval(`util.printf("Decimal number: %,0.0f", 4.95)`);
         expect(value).toEqual("Decimal number: 5");
 
@@ -2146,18 +2164,6 @@ describe("Scripting", function () {
   });
 
   describe("User activation", function () {
-    function createSandboxWithField(actions) {
-      const refId = getId();
-      sandbox.createSandbox({
-        appInfo: { language: "en-US", platform: "Linux x86_64" },
-        objects: {
-          field: [{ id: refId, value: "", actions, type: "text" }],
-        },
-        calculationOrder: [],
-      });
-      return refId;
-    }
-
     // Other tests may leave these commands in the queue.
     const clearCommands = () => {
       for (const command of ["alert", "print", "SaveAs"]) {
@@ -2472,30 +2478,86 @@ describe("Scripting", function () {
     });
 
     describe("AFNumber_Keystroke", function () {
-      it("should validate a number on a keystroke event", async () => {
-        const refId = getId();
-        const data = {
-          objects: {
-            field: [
-              {
-                id: refId,
-                value: "",
-                actions: {
-                  Validate: [
-                    `AFNumber_Keystroke(null, 0, null, null, null, null);`,
-                  ],
-                },
-                type: "text",
-                name: "MyField",
-              },
-            ],
-          },
-          appInfo: { language: "en-US", platform: "Linux x86_64" },
-          calculationOrder: [],
-          dispatchEventName: "_dispatchMe",
-        };
+      const validationActions = {
+        Validate: [`AFNumber_Keystroke(2, 0);`],
+      };
 
-        sandbox.createSandbox(data);
+      async function type(id, value, change) {
+        send_queue.delete(id);
+        await sandbox.dispatchEventInSandbox({
+          id,
+          name: "Keystroke",
+          value,
+          change,
+          selStart: value.length,
+          selEnd: value.length,
+        });
+        return send_queue.get(id)?.value;
+      }
+
+      async function commit(id, value) {
+        send_queue.delete(id);
+        await sandbox.dispatchEventInSandbox({
+          id,
+          name: "Keystroke",
+          value,
+          willCommit: true,
+        });
+        return send_queue.get(id);
+      }
+
+      it("should accept only the decimal separator used by each number format (issue 22837)", async () => {
+        for (const [style, decimal, expected] of [
+          [0, ".", "1,234.50"],
+          [1, ".", "1234.50"],
+          [2, ",", "1.234,50"],
+          [3, ",", "1234,50"],
+          [4, ".", "1'234.50"],
+        ]) {
+          const id = createSandboxWithField({
+            Keystroke: [`AFNumber_Keystroke(2, ${style});`],
+            Format: [`AFNumber_Format(2, ${style}, 0, 0, "", true);`],
+          });
+          const wrongDecimal = decimal === "." ? "," : ".";
+
+          expect(await type(id, "1234", wrongDecimal))
+            .withContext(`Typing "${wrongDecimal}" with style ${style}`)
+            .toEqual("1234");
+          expect((await commit(id, `1234${wrongDecimal}5`))?.value)
+            .withContext(`Committing "${wrongDecimal}" with style ${style}`)
+            .toEqual("");
+
+          expect(await type(id, "1234", decimal))
+            .withContext(`Typing "${decimal}" with style ${style}`)
+            .toEqual(`1234${decimal}`);
+          expect((await commit(id, `1234${decimal}5`))?.formattedValue)
+            .withContext(`Formatting with style ${style}`)
+            .toEqual(expected);
+        }
+      });
+
+      it("should accept a lone sign or decimal separator only while typing", async () => {
+        for (const [style, change] of [
+          [0, "-"],
+          [0, "+"],
+          [0, "."],
+          [2, "-"],
+          [2, ","],
+        ]) {
+          const id = createSandboxWithField({
+            Keystroke: [`AFNumber_Keystroke(2, ${style});`],
+          });
+          expect(await type(id, "", change))
+            .withContext(`Typing "${change}" with style ${style}`)
+            .toEqual(change);
+          expect((await commit(id, change))?.value)
+            .withContext(`Committing "${change}" with style ${style}`)
+            .toEqual("");
+        }
+      });
+
+      it("should validate a number on a keystroke event", async () => {
+        const refId = createSandboxWithField(validationActions, "MyField");
         await sandbox.dispatchEventInSandbox({
           id: refId,
           value: "123456.789",
@@ -2511,29 +2573,7 @@ describe("Scripting", function () {
       });
 
       it("should not validate a number on a keystroke event", async () => {
-        const refId = getId();
-        const data = {
-          objects: {
-            field: [
-              {
-                id: refId,
-                value: "",
-                actions: {
-                  Validate: [
-                    `AFNumber_Keystroke(null, 0, null, null, null, null);`,
-                  ],
-                },
-                type: "text",
-                name: "MyField",
-              },
-            ],
-          },
-          appInfo: { language: "en-US", platform: "Linux x86_64" },
-          calculationOrder: [],
-          dispatchEventName: "_dispatchMe",
-        };
-
-        sandbox.createSandbox(data);
+        const refId = createSandboxWithField(validationActions, "MyField");
         await sandbox.dispatchEventInSandbox({
           id: refId,
           value: "123s456.789",
