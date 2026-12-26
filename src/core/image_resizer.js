@@ -38,16 +38,20 @@ class ImageResizer {
 
   #isImageDecoderSupported;
 
+  #isOffscreenCanvasSupported;
+
   #maxArea;
 
   constructor({
     canvasMaxAreaInBytes = -1,
     isImageDecoderSupported = false,
+    isOffscreenCanvasSupported = true,
   } = {}) {
     // Convert the byte limit to RGBA pixels.
     this.#maxArea =
       canvasMaxAreaInBytes < 0 ? null : Math.floor(canvasMaxAreaInBytes / 4);
     this.#isImageDecoderSupported = isImageDecoderSupported;
+    this.#isOffscreenCanvasSupported = isOffscreenCanvasSupported;
   }
 
   static get canUseImageDecoder() {
@@ -59,6 +63,10 @@ class ImageResizer {
   }
 
   needsToBeResized(width, height) {
+    // JPX can decode directly to a typed array, without a canvas.
+    if (!this.#isOffscreenCanvasSupported) {
+      return false;
+    }
     if (this.#maxArea === null) {
       return ImageResizer.#needsToBeResized(width, height);
     }

@@ -125,6 +125,33 @@ describe("image_resizer", function () {
     });
   });
 
+  describe("getReducePowerForJPX", function () {
+    it("should only apply canvas limits when using OffscreenCanvas (issue 22853)", function () {
+      const options = { canvasMaxAreaInBytes: 4 * 2048 ** 2 };
+      const withCanvas = new ImageResizer({
+        ...options,
+        isOffscreenCanvasSupported: true,
+      });
+      const withoutCanvas = new ImageResizer({
+        ...options,
+        isOffscreenCanvasSupported: false,
+      });
+
+      expect(withoutCanvas.getReducePowerForJPX(4096, 4096, 3)).toEqual(0);
+      expect(withCanvas.getReducePowerForJPX(4096, 4096, 3)).toEqual(1);
+    });
+
+    it("should still limit OpenJPEG memory without OffscreenCanvas", function () {
+      const withoutCanvas = new ImageResizer({
+        isOffscreenCanvasSupported: false,
+      });
+
+      // Four components with four bytes per sample fit exactly at 8192².
+      expect(withoutCanvas.getReducePowerForJPX(8192, 8192, 4)).toEqual(0);
+      expect(withoutCanvas.getReducePowerForJPX(8193, 8192, 4)).toEqual(1);
+    });
+  });
+
   describe("getReducePower", function () {
     // Canvas limits depend on the runtime, so derive expectations from them.
 
