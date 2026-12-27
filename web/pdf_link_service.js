@@ -255,14 +255,12 @@ class PDFLinkService {
   }
 
   /**
-   * @param {string} id
-   *   Unique attachment identifier (required).
-   * @returns {Promise<CatalogAttachmentContent>}
-   *   Content.
+   * @param {Array<string>} ids - Unique attachment identifiers (required).
+   * @returns {Promise<CatalogAttachmentContent>} Content.
    */
-  async getAttachmentContent(id) {
+  async getAttachmentContent(ids) {
     try {
-      return await this.pdfDocument?.getAttachmentContent(id);
+      return await this.pdfDocument?.getAttachmentContent(ids);
     } catch (error) {
       if (!(error instanceof PasswordException)) {
         console.warn(`Unable to load attachment content: ${error}`);

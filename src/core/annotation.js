@@ -1584,10 +1584,14 @@ class Annotation {
     }
     if (!(fsRef instanceof Ref)) {
       fsRef = FileSpec.pickPlatformItem(fsDict.get("EF"), /* raw = */ true);
+
+      if (!(fsRef instanceof Ref)) {
+        return undefined;
+      }
     }
-    return fsRef instanceof Ref
-      ? annotationGlobals.catalog.getAttachmentIdForAnnotation(fsRef, isSound)
-      : undefined;
+    return [
+      annotationGlobals.catalog.getAttachmentIdForAnnotation(fsRef, isSound),
+    ];
   }
 
   get width() {
@@ -5678,7 +5682,7 @@ class FileAttachmentAnnotation extends MarkupAnnotation {
 
     this.data.hasOwnCanvas = this.data.noRotate;
     this.data.noHTML = false;
-    this.data.fileId = this._getAttachmentId(
+    this.data.fileIds = this._getAttachmentId(
       fsDict,
       dict.getRaw("FS"),
       annotationGlobals
@@ -5741,7 +5745,7 @@ class MediaAnnotation extends Annotation {
   ) {
     this.data.noHTML = false;
     this.data.richMedia = {
-      fileId: this._getAttachmentId(
+      fileIds: this._getAttachmentId(
         assetDict,
         assetRef,
         annotationGlobals,

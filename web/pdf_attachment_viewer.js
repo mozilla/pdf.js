@@ -106,13 +106,13 @@ class PDFAttachmentViewer extends BaseTreeViewer {
 
   /**
    * @param {HTMLAnchorElement} element
-   * @param {CatalogAttachment & { attachmentId?: string }} item
+   * @param {CatalogAttachment & { attachmentIds?: Array<string> }} item
    * @returns {undefined}
    * @protected
    */
   _bindLink(
     element,
-    { attachmentId, content: fallbackContent, description, filename }
+    { attachmentIds, content: fallbackContent, description, filename }
   ) {
     if (description) {
       element.title = description;
@@ -122,8 +122,8 @@ class PDFAttachmentViewer extends BaseTreeViewer {
       /** @type {CatalogAttachmentContent | undefined} */
       // Prefer lazy loading when we have an attachment id; fallbackContent is
       // only for the annotation-append path where bytes may already be present.
-      const content = attachmentId
-        ? await this.linkService.getAttachmentContent(attachmentId)
+      const content = attachmentIds
+        ? await this.linkService.getAttachmentContent(attachmentIds)
         : fallbackContent;
 
       if (content) {
@@ -162,7 +162,7 @@ class PDFAttachmentViewer extends BaseTreeViewer {
       li.append(element);
       this._bindLink(element, {
         ...item,
-        attachmentId: item.attachmentId ?? name,
+        attachmentIds: item.attachmentIds ?? [name],
       });
       element.textContent = this._normalizeTextContent(item.filename);
 
