@@ -173,7 +173,7 @@ class PDFFunction {
     if (fnArray.some(fn => fn.numInputs !== numInputs || fn.numOutputs !== 1)) {
       throw new FormatError("Invalid array of functions.");
     }
-    return setArity(
+    const combined = setArity(
       function (src, srcOffset, dest, destOffset) {
         for (let i = 0, ii = fnArray.length; i < ii; i++) {
           fnArray[i](src, srcOffset, dest, destOffset + i);
@@ -182,6 +182,14 @@ class PDFFunction {
       numInputs,
       fnArray.length
     );
+    if (numInputs === 2) {
+      // A component with unknown dependencies can use either input.
+      combined.inputMask = fnArray.reduce(
+        (mask, fn) => mask | (fn.inputMask ?? 3),
+        0
+      );
+    }
+    return combined;
   }
 
   static constructSampled(factory, fn, dict) {

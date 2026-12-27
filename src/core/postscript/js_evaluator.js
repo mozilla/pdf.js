@@ -81,6 +81,7 @@ class PsJsCompiler {
   constructor(domain, range) {
     this.nIn = domain.length >> 1;
     this.nOut = range.length >> 1;
+    this.inputMask = 0;
     this.range = range;
     this.ir = [];
     this._tmpMap = new Map(); // node → tmp slot index (CSE)
@@ -108,6 +109,7 @@ class PsJsCompiler {
   _compileNodeImpl(node) {
     switch (node.type) {
       case PS_NODE.arg:
+        this.inputMask |= 1 << node.index;
         this.ir.push(OP.ARG, node.index);
         return true;
 
@@ -826,12 +828,16 @@ function buildPostScriptJsFunction(
   forceInterpreter = false
 ) {
   const program = parsePostScriptFunction(source);
-  const ir =
-    !forceInterpreter && new PsJsCompiler(domain, range).compile(program);
+  const compiler = !forceInterpreter && new PsJsCompiler(domain, range);
+  const ir = compiler && compiler.compile(program);
   if (ir) {
-    return (src, srcOffset, dest, destOffset) => {
+    const fn = (src, srcOffset, dest, destOffset) => {
       PsJsCompiler.execute(ir, src, srcOffset, dest, destOffset);
     };
+    if (compiler.nIn === 2) {
+      fn.inputMask = compiler.inputMask;
+    }
+    return fn;
   }
   // Fall back to direct interpreter.
   return PSStackBasedInterpreter.build(program, domain, range);

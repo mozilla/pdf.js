@@ -259,6 +259,7 @@ class PsWasmCompiler {
     }
     this._nIn = domain.length >> 1;
     this._nOut = range.length >> 1;
+    this.inputMask = 0;
     this._range = range;
     this._code = [];
 
@@ -372,6 +373,7 @@ class PsWasmCompiler {
   _compileNodeImpl(node) {
     switch (node.type) {
       case PS_NODE.arg:
+        this.inputMask |= 1 << node.index;
         this._emitLocalGet(node.index);
         return true;
 
@@ -1076,7 +1078,8 @@ function _makeWrapper(exports, nIn, nOut) {
  *   failed.
  */
 function buildPostScriptWasmFunction(source, domain, range) {
-  const bytes = compilePostScriptToWasm(source, domain, range);
+  const compiler = new PsWasmCompiler(domain, range);
+  const bytes = compiler.compile(parsePostScriptFunction(source));
   if (!bytes) {
     return null;
   }
@@ -1085,11 +1088,15 @@ function buildPostScriptWasmFunction(source, domain, range) {
       new WebAssembly.Module(bytes),
       _mathImportObject
     );
-    return _makeWrapper(
+    const fn = _makeWrapper(
       instance.exports,
       domain.length >> 1,
       range.length >> 1
     );
+    if (domain.length === 4) {
+      fn.inputMask = compiler.inputMask;
+    }
+    return fn;
   } catch {
     return null;
   }

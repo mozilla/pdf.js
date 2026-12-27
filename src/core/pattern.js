@@ -432,6 +432,8 @@ class FunctionBasedShading extends BaseShading {
   // Maximum grid steps per axis to avoid huge meshes.
   static MAX_STEP_COUNT = 512;
 
+  static MAX_STRIP_STEPS = 4096;
+
   constructor(dict, cs, fn) {
     super();
     this.bbox = lookupNormalRect(dict.getArray("BBox"), null);
@@ -457,23 +459,29 @@ class FunctionBasedShading extends BaseShading {
   getSamplingGrid(transform) {
     const [x0, x1, y0, y1] = this.domain;
     const [a, b, c, d] = Util.transform(transform, this.matrix);
-    // Sample at roughly one step per page unit along each domain axis, capped
-    // for performance. The mesh vertices themselves stay in user space.
-    const steps = (span, scale) =>
-      MathClamp(
-        Math.ceil(Math.abs(span) * scale),
-        1,
-        FunctionBasedShading.MAX_STEP_COUNT
-      );
-    return [steps(x1 - x0, Math.hypot(a, b)), steps(y1 - y0, Math.hypot(c, d))];
+    // Sample at roughly one step per page unit along each domain axis.
+    const stepsX = Math.ceil(Math.abs(x1 - x0) * Math.hypot(a, b));
+    const stepsY = Math.ceil(Math.abs(y1 - y0) * Math.hypot(c, d));
+    const { MAX_STEP_COUNT, MAX_STRIP_STEPS } = FunctionBasedShading;
+    // When a calculator only reads x (bit 0) or y (bit 1), use a strip
+    // instead of dropping samples to fit a large two-dimensional lattice.
+    const { inputMask } = this.fn;
+    if (inputMask === 1 && stepsX > MAX_STEP_COUNT) {
+      return [Math.min(stepsX, MAX_STRIP_STEPS), 1];
+    }
+    if (inputMask === 2 && stepsY > MAX_STEP_COUNT) {
+      return [1, Math.min(stepsY, MAX_STRIP_STEPS)];
+    }
+    return [
+      MathClamp(stepsX, 1, MAX_STEP_COUNT),
+      MathClamp(stepsY, 1, MAX_STEP_COUNT),
+    ];
   }
 
-  getIR([stepsX, stepsY]) {
-    const { cs, fn, matrix } = this;
+  #sampleGrid(stepsX, stepsY) {
+    const { cs, fn } = this;
     const [x0, x1, y0, y1] = this.domain;
-    const verticesPerRow = stepsX + 1;
-    const totalVertices = (stepsY + 1) * verticesPerRow;
-    const coords = new Float32Array(totalVertices * 2);
+    const totalVertices = (stepsY + 1) * (stepsX + 1);
     const colors = new Uint8ClampedArray(totalVertices * 4);
 
     const { numComps } = cs;
@@ -485,7 +493,6 @@ class FunctionBasedShading extends BaseShading {
     const rangeY = (y1 - y0) / stepsY;
     const halfStepX = rangeX / 2;
     const halfStepY = rangeY / 2;
-    let coordOffset = 0;
     let batchCount = 0;
     let colorOffset = 0;
     for (let row = 0; row <= stepsY; row++) {
@@ -499,12 +506,7 @@ class FunctionBasedShading extends BaseShading {
         fn(xyBuf, 0, comps, batchCount * numComps);
         batchCount++;
 
-        coords[coordOffset] = xDomain;
-        coords[coordOffset + 1] = yDomain;
-        Util.applyTransform(coords, matrix, coordOffset);
-        coordOffset += 2;
-
-        if (batchCount === batchSize || coordOffset === coords.length) {
+        if (batchCount === batchSize || (row === stepsY && col === stepsX)) {
           cs.getRgbItems(
             comps,
             batchCount,
@@ -517,9 +519,74 @@ class FunctionBasedShading extends BaseShading {
         }
       }
     }
+    return colors;
+  }
+
+  #sampleStrip(axis, steps) {
+    const { cs, fn, domain } = this;
+    const { numComps } = cs;
+    const xy = new Float32Array([domain[0], domain[2]]);
+    const start = domain[2 * axis];
+    // Average RGB on both sides of each vertex to capture stripes falling
+    // between vertices. An odd sample count keeps the center sample, too.
+    const radius = 4;
+    const samplesPerStep = 2 * radius + 1;
+    const count = steps * samplesPerStep;
+    const delta = (domain[2 * axis + 1] - start) / count;
+    const batchSize = getColorConversionBatchSize(count, numComps);
+    const comps = new Float32Array(batchSize * numComps);
+    const rgb = new Uint8ClampedArray(count * 3);
+    for (let i = 0; i < count; i += batchSize) {
+      const n = Math.min(batchSize, count - i);
+      for (let j = 0; j < n; j++) {
+        xy[axis] = start + (i + j) * delta;
+        fn(xy, 0, comps, j * numComps);
+      }
+      cs.getRgbItems(comps, n, rgb, i * 3, /* alpha01 = */ 0);
+    }
+    const colors = new Uint8ClampedArray((steps + 1) * 4);
+    for (let i = 0; i <= steps; i++) {
+      const lo = Math.max(0, i * samplesPerStep - radius);
+      const hi = Math.min(count, i * samplesPerStep + radius + 1);
+      for (let channel = 0; channel < 3; channel++) {
+        let sum = 0;
+        for (let j = lo; j < hi; j++) {
+          sum += rgb[3 * j + channel];
+        }
+        colors[4 * i + channel] = sum / (hi - lo);
+      }
+    }
+    return colors;
+  }
+
+  getIR([stepsX, stepsY]) {
+    const { matrix } = this;
+    const [x0, x1, y0, y1] = this.domain;
+    const verticesPerRow = stepsX + 1;
+    const totalVertices = (stepsY + 1) * verticesPerRow;
+    const coords = new Float32Array(totalVertices * 2);
     const indices = new Uint32Array(totalVertices);
-    for (let i = 0; i < totalVertices; i++) {
-      indices[i] = i;
+    const steps = Math.max(stepsX, stepsY);
+    const strip = steps > FunctionBasedShading.MAX_STEP_COUNT;
+    const axis = stepsX > stepsY ? 0 : 1;
+    const colors = strip
+      ? this.#sampleStrip(axis, steps)
+      : this.#sampleGrid(stepsX, stepsY);
+    const colorIndices = strip ? new Uint32Array(totalVertices) : indices;
+    const rangeX = (x1 - x0) / stepsX;
+    const rangeY = (y1 - y0) / stepsY;
+    let i = 0;
+    for (let row = 0; row <= stepsY; row++) {
+      const y = y0 + rangeY * row;
+      for (let col = 0; col <= stepsX; col++, i++) {
+        coords[2 * i] = x0 + rangeX * col;
+        coords[2 * i + 1] = y;
+        Util.applyTransform(coords, matrix, 2 * i);
+        indices[i] = i;
+        if (strip) {
+          colorIndices[i] = axis === 0 ? col : row;
+        }
+      }
     }
     const { posData, colData, vertexCount } = buildMeshVertexData(
       coords,
@@ -528,7 +595,7 @@ class FunctionBasedShading extends BaseShading {
         {
           type: MeshFigureType.LATTICE,
           coords: indices,
-          colors: indices,
+          colors: colorIndices,
           verticesPerRow,
         },
       ]

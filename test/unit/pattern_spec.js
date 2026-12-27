@@ -18,10 +18,14 @@ import {
   GlobalColorSpaceCache,
   LocalColorSpaceCache,
 } from "../../src/core/image_utils.js";
+import { buildPostScriptJsFunction } from "../../src/core/postscript/js_evaluator.js";
 import { compilePatternInfo } from "../../src/core/obj_bin_transform_core.js";
 import { IDENTITY_MATRIX } from "../../src/core/core_utils.js";
 import { Pattern } from "../../src/core/pattern.js";
 import { PatternInfo } from "../../src/display/obj_bin_transform_display.js";
+import { PDFFunctionFactory } from "../../src/core/function.js";
+import { StringStream } from "../../src/core/stream.js";
+import { XRefMock } from "./test_utils.js";
 
 describe("pattern", function () {
   describe("FunctionBasedShading", function () {
@@ -75,6 +79,89 @@ describe("pattern", function () {
     function getMeshIR(shading) {
       return shading.getIR(shading.getSamplingGrid(IDENTITY_MATRIX));
     }
+
+    function createCalculator(...codes) {
+      const dict = new Dict();
+      dict.set("FunctionType", 4);
+      dict.set("Domain", [0, 1, 0, 1]);
+      dict.set("Range", [0, 1]);
+      return new PDFFunctionFactory({ xref: new XRefMock() }).create(
+        codes.map(code => new StringStream(code, dict)),
+        /* parseArray = */ true
+      );
+    }
+
+    it("must preserve sub-unit stripes between mesh vertices (issue 22814)", async function () {
+      const shading = await createFunctionBasedShading({
+        colorSpace: "DeviceGray",
+        matrix: [534, 0, 0, 775, 0, 0],
+        // One 0.75-unit stripe in each 23.25-unit period.
+        fn: await createCalculator(
+          "{ exch pop 775 mul 23.25 div dup floor sub 0.5 sub abs 1 62 div lt { 1 } { 0 } ifelse }"
+        ),
+        numOutputs: 1,
+      });
+      const grid = shading.getSamplingGrid(IDENTITY_MATRIX);
+      expect(grid).toEqual([1, 775]);
+      const [, , , colors] = shading.getIR(grid);
+      // Each row of the strip starts with the color of its lower edge.
+      let stripes = 0,
+        inStripe = false;
+      for (let i = 0; i < colors.length; i += 6 * 4) {
+        const painted = colors[i] > 0;
+        if (painted && !inStripe) {
+          stripes++;
+        }
+        inStripe = painted;
+      }
+      expect(stripes).toEqual(33);
+    });
+
+    it("must also sample the strip vertices with the JS evaluator", async function () {
+      const shading = await createFunctionBasedShading({
+        colorSpace: "DeviceGray",
+        matrix: [1024, 0, 0, 1024, 0, 0],
+        fn: buildPostScriptJsFunction(
+          "{ pop 0.5 sub abs 0.00005 lt { 1 } { 0 } ifelse }",
+          [0, 1, 0, 1],
+          [0, 1]
+        ),
+        numOutputs: 1,
+      });
+      const grid = shading.getSamplingGrid(IDENTITY_MATRIX);
+      expect(grid).toEqual([1024, 1]);
+      const [, , , colors] = shading.getIR(grid);
+      expect(colors[512 * 6 * 4]).toBeGreaterThan(0);
+    });
+
+    it("must use the transformed length of the varying axis", async function () {
+      const shading = await createFunctionBasedShading({
+        matrix: [0, 300, -200, 0, 0, 0],
+        fn: await createCalculator(
+          "{ pop }",
+          "{ pop dup mul }",
+          "{ pop pop 0 }"
+        ),
+      });
+      expect(shading.getSamplingGrid(IDENTITY_MATRIX)).toEqual([300, 200]);
+      expect(shading.getSamplingGrid([2, 0, 0, 3, 0, 0])).toEqual([900, 1]);
+      // At the strip limit RGB conversion spans multiple batches.
+      const grid = shading.getSamplingGrid([1, 0, 0, 100, 0, 0]);
+      expect(grid).toEqual([4096, 1]);
+      const [, , , colors] = shading.getIR(grid);
+      expect(Array.from(colors.subarray(0, 3))).toEqual([0, 0, 0]);
+      expect(Array.from(colors.subarray(-8, -5))).toEqual([255, 255, 0]);
+    });
+
+    it("must keep both axes if one only occurs in a condition", async function () {
+      const shading = await createFunctionBasedShading({
+        colorSpace: "DeviceGray",
+        matrix: [900, 0, 0, 700, 0, 0],
+        fn: await createCalculator("{ 0.5 lt { 1 exch sub } if }"),
+        numOutputs: 1,
+      });
+      expect(shading.getSamplingGrid(IDENTITY_MATRIX)).toEqual([512, 512]);
+    });
 
     it("must convert Type 1 shading into packed mesh IR", async function () {
       const shading = await createFunctionBasedShading();
