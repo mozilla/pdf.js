@@ -157,6 +157,12 @@ describe("ui_utils", function () {
       expect(removeNullCharacters(str)).toEqual("stringWithNullChars");
     });
 
+    it("should modify the same string consistently in successive calls", function () {
+      const str = "string\x00";
+      expect(removeNullCharacters(str)).toEqual("string");
+      expect(removeNullCharacters(str)).toEqual("string");
+    });
+
     it("should modify string with non-displayable characters", function () {
       const str = Array.from(
         Array(32).keys(),
