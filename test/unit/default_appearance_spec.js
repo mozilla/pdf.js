@@ -15,15 +15,33 @@
 
 import {
   createDefaultAppearance,
+  FakeUnicodeFont,
   parseAppearanceStream,
   parseDefaultAppearance,
 } from "../../src/core/default_appearance.js";
 import { Dict, Name } from "../../src/core/primitives.js";
 import { GlobalColorSpaceCache } from "../../src/core/image_utils.js";
+import { isNodeJS } from "../../src/shared/util.js";
 import { StringStream } from "../../src/core/stream.js";
 import { XRefMock } from "./test_utils.js";
 
 describe("Default appearance", function () {
+  describe("FakeUnicodeFont", function () {
+    it("should create a font descriptor in each document", function () {
+      if (isNodeJS) {
+        pending("OffscreenCanvas is not supported in Node.js.");
+      }
+      for (let i = 0; i < 2; i++) {
+        const refs = [];
+        const xref = { getNewPersistentRef: obj => refs.push(obj) };
+        const font = new FakeUnicodeFont(xref, "sans-serif");
+        expect(refs[font.fontDescriptorRef - 1].get("FontName")).toEqual(
+          font.fontName
+        );
+      }
+    });
+  });
+
   describe("parseDefaultAppearance and createDefaultAppearance", function () {
     it("should parse and create default appearance", async function () {
       const da = "/F1 12 Tf 0.1 0.2 0.3 rg";
