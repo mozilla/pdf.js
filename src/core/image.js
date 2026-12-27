@@ -758,15 +758,6 @@ class PDFImage {
     const imageResizer = this.#imageResizer;
     const drawWidth = this.drawWidth;
     const drawHeight = this.drawHeight;
-    const imgData = {
-      width: drawWidth,
-      height: drawHeight,
-      interpolate: this.interpolate,
-      kind: 0,
-      data: null,
-      // Other fields are filled in below.
-    };
-
     const numComps = this.numComps;
     const originalWidth = this.width;
     const originalHeight = this.height;
@@ -778,12 +769,38 @@ class PDFImage {
       isOffscreenCanvasSupported &&
       imageResizer.needsToBeResized(drawWidth, drawHeight);
 
-    if (!this.smask && !this.mask && this.colorSpace.name === "DeviceRGBA") {
-      imgData.kind = ImageKind.RGBA_32BPP;
-      const imgArray = (imgData.data = await this.getImageBytes(
+    const useBitmap = isOffscreenCanvasSupported && !mustBeResized;
+    const hasMask = !!(this.smask || this.mask);
+    const needsOpacity = forceRGBA || hasMask;
+
+    const finishImage = (kind, data) => {
+      if (useBitmap) {
+        return this.createBitmap(kind, drawWidth, drawHeight, data);
+      }
+      const imgData = {
+        width: drawWidth,
+        height: drawHeight,
+        interpolate: this.interpolate,
+        kind,
+        data,
+      };
+      const invert = kind === ImageKind.GRAYSCALE_1BPP && this.needsDecode;
+      if (mustBeResized) {
+        return imageResizer.createImage(imgData, invert);
+      }
+      if (invert) {
+        for (let i = 0, ii = data.length; i < ii; i++) {
+          data[i] ^= 0xff;
+        }
+      }
+      return imgData;
+    };
+
+    if (!hasMask && this.colorSpace.name === "DeviceRGBA") {
+      const imgArray = await this.getImageBytes(
         originalHeight * originalWidth * 4,
-        { internal: isOffscreenCanvasSupported && mustBeResized }
-      ));
+        { internal: mustBeResized }
+      );
 
       if (this.jpxPremultiplied) {
         const matteRgb = this.preblendMatte;
@@ -796,22 +813,10 @@ class PDFImage {
         );
       }
 
-      if (isOffscreenCanvasSupported) {
-        if (!mustBeResized) {
-          return this.createBitmap(
-            ImageKind.RGBA_32BPP,
-            drawWidth,
-            drawHeight,
-            imgArray
-          );
-        }
-        return imageResizer.createImage(imgData);
-      }
-
-      return imgData;
+      return finishImage(ImageKind.RGBA_32BPP, imgArray);
     }
 
-    if (!forceRGBA && !this.smask && !this.mask) {
+    if (!needsOpacity) {
       // If it is a 1-bit-per-pixel grayscale (i.e. black-and-white) image
       // without any complications, we pass a same-sized copy to the main
       // thread rather than expanding by 32x to RGBA form. This saves *lots*
@@ -829,48 +834,16 @@ class PDFImage {
       ) {
         kind = ImageKind.RGB_24BPP;
       }
-      if (
-        kind &&
-        drawWidth === originalWidth &&
-        drawHeight === originalHeight
-      ) {
-        const image = await this.#getImage(originalWidth, originalHeight);
+      if (kind) {
+        // With no mask, the draw dimensions match the original image.
+        const image = await this.#getImage(drawWidth, drawHeight);
         if (image) {
           return image;
         }
         const data = await this.getImageBytes(originalHeight * rowBytes, {
-          internal: isOffscreenCanvasSupported && mustBeResized,
+          internal: mustBeResized,
         });
-        if (isOffscreenCanvasSupported) {
-          if (mustBeResized) {
-            return imageResizer.createImage(
-              {
-                data,
-                kind,
-                width: drawWidth,
-                height: drawHeight,
-                interpolate: this.interpolate,
-              },
-              this.needsDecode
-            );
-          }
-          return this.createBitmap(kind, originalWidth, originalHeight, data);
-        }
-        imgData.kind = kind;
-        imgData.data = data;
-
-        if (this.needsDecode) {
-          // Invert the buffer (which must be grayscale if we reached here).
-          assert(
-            kind === ImageKind.GRAYSCALE_1BPP,
-            "PDFImage.createImageData: The image must be grayscale."
-          );
-          const buffer = imgData.data;
-          for (let i = 0, ii = buffer.length; i < ii; i++) {
-            buffer[i] ^= 0xff;
-          }
-        }
-        return imgData;
+        return finishImage(kind, data);
       }
       if (this.image instanceof JpegStream && !this.needsDecode) {
         let isHandled = false;
@@ -891,7 +864,7 @@ class PDFImage {
           }
           let imageLength = originalHeight * rowBytes;
 
-          if (isOffscreenCanvasSupported && !mustBeResized) {
+          if (useBitmap) {
             switch (this.colorSpace.name) {
               case "DeviceGray":
                 // Account for the DeviceGray-to-RGBA expansion.
@@ -907,24 +880,18 @@ class PDFImage {
               forceRGBA: true,
               internal: true,
             });
-            return this.createBitmap(
-              ImageKind.RGBA_32BPP,
-              drawWidth,
-              drawHeight,
-              rgba
-            );
+            return finishImage(ImageKind.RGBA_32BPP, rgba);
           }
           if (this.colorSpace.name === "DeviceGray") {
             imageLength *= 3;
           }
-          imgData.kind = ImageKind.RGB_24BPP;
-          imgData.data = await this.getImageBytes(imageLength, {
+          const rgb = await this.getImageBytes(imageLength, {
             drawWidth,
             drawHeight,
             forceRGB: true,
             internal: mustBeResized,
           });
-          return mustBeResized ? imageResizer.createImage(imgData) : imgData;
+          return finishImage(ImageKind.RGB_24BPP, rgb);
         }
       }
     }
@@ -951,46 +918,24 @@ class PDFImage {
 
     const comps = this.getComponents(imgArray);
 
-    // If opacity data is present, use RGBA_32BPP form. Otherwise, use the
-    // more compact RGB_24BPP form if allowable.
-    let alpha01, maybeUndoPreblend;
+    const alpha01 = useBitmap || needsOpacity ? 1 : 0;
+    const kind = alpha01 ? ImageKind.RGBA_32BPP : ImageKind.RGB_24BPP;
+    const data = new Uint8ClampedArray(drawWidth * drawHeight * (3 + alpha01));
 
-    let canvas, ctx, canvasImgData, data;
-    if (isOffscreenCanvasSupported && !mustBeResized) {
-      canvas = new OffscreenCanvas(drawWidth, drawHeight);
-      ctx = canvas.getContext("2d");
-      canvasImgData = ctx.createImageData(drawWidth, drawHeight);
-      data = canvasImgData.data;
-    }
-
-    imgData.kind = ImageKind.RGBA_32BPP;
-
-    if (!forceRGBA && !this.smask && !this.mask) {
-      if (!isOffscreenCanvasSupported || mustBeResized) {
-        imgData.kind = ImageKind.RGB_24BPP;
-        data = new Uint8ClampedArray(drawWidth * drawHeight * 3);
-        alpha01 = 0;
-      } else {
-        const arr = new Uint32Array(data.buffer);
-        arr.fill(FeatureTest.isLittleEndian ? 0xff000000 : 0x000000ff);
-        alpha01 = 1;
-      }
-      maybeUndoPreblend = false;
-    } else {
-      if (!isOffscreenCanvasSupported || mustBeResized) {
-        data = new Uint8ClampedArray(drawWidth * drawHeight * 4);
-      }
-
-      alpha01 = 1;
-      maybeUndoPreblend = true;
-
-      // Color key masking (opacity) must be performed before decoding.
+    if (needsOpacity) {
+      // Color key masking must be performed before decoding.
       await this.fillOpacity(data, drawWidth, drawHeight, actualHeight, comps);
     }
-
     if (this.needsDecode) {
       this.decodeBuffer(comps);
     }
+
+    if (useBitmap && !needsOpacity) {
+      const pixels = new Uint32Array(data.buffer);
+      const black = FeatureTest.isLittleEndian ? 0xff000000 : 0x000000ff;
+      pixels.fill(black);
+    }
+
     this.colorSpace.fillRgb(
       data,
       originalWidth,
@@ -1002,25 +947,9 @@ class PDFImage {
       comps,
       alpha01
     );
-    if (maybeUndoPreblend) {
-      this.undoPreblend(data, drawWidth, actualHeight);
-    }
+    this.undoPreblend(data, drawWidth, actualHeight);
 
-    if (isOffscreenCanvasSupported && !mustBeResized) {
-      ctx.putImageData(canvasImgData, 0, 0);
-      const bitmap = canvas.transferToImageBitmap();
-
-      return {
-        data: null,
-        width: drawWidth,
-        height: drawHeight,
-        bitmap,
-        interpolate: this.interpolate,
-      };
-    }
-
-    imgData.data = data;
-    return mustBeResized ? imageResizer.createImage(imgData) : imgData;
+    return finishImage(kind, data);
   }
 
   /**
