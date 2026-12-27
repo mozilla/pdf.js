@@ -23,6 +23,7 @@ import {
 import {
   convertBlackAndWhiteToRGBA,
   convertToRGBA,
+  grayToRGBA,
 } from "../shared/image_utils.js";
 import { BaseStream } from "./base_stream.js";
 import { ColorSpace } from "./colorspace.js";
@@ -933,6 +934,13 @@ class PDFImage {
     if (useBitmap && !needsOpacity) {
       const pixels = new Uint32Array(data.buffer);
       const black = FeatureTest.isLittleEndian ? 0xff000000 : 0x000000ff;
+      if (bpc === 8 && this.colorSpace.name === "DeviceGray") {
+        // Write whole pixels and fill incomplete rows with opaque black.
+        const count = drawWidth * actualHeight;
+        grayToRGBA(comps.subarray(0, count), pixels);
+        pixels.fill(black, count);
+        return finishImage(kind, data);
+      }
       pixels.fill(black);
     }
 
