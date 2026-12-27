@@ -887,6 +887,59 @@ describe("annotation", function () {
       expect(data.stateModel).toEqual("Review");
       expect(data.state).toEqual("Rejected");
     });
+
+    it("should correctly parse the icon name", async function () {
+      const annotationRef = Ref.get(821, 0);
+      const annotationDict = new Dict();
+      annotationDict.set("Type", Name.get("Annot"));
+      annotationDict.set("Subtype", Name.get("Text"));
+      annotationDict.set("Rect", [12, 34, 56, 78]);
+      annotationDict.set("Name", Name.get("Comment"));
+
+      const xref = new XRefMock([{ ref: annotationRef, data: annotationDict }]);
+      annotationDict.assignXref(xref);
+
+      const { data } = await AnnotationFactory.create(
+        xref,
+        annotationRef,
+        annotationGlobalsMock,
+        idFactoryMock
+      );
+      expect(data.name).toEqual("Comment");
+    });
+
+    it("should ignore an icon name which isn't a plain `Name`", async function () {
+      // A `Name` token may contain any character, using "#"-escapes, and the
+      // icon name is interpolated into an image URL by the display layer.
+      for (const name of [
+        Name.get("/../../some/path#"),
+        Name.get("Comment?x=1"),
+        Name.get(""),
+        "Comment",
+        42,
+        null,
+      ]) {
+        const annotationRef = Ref.get(822, 0);
+        const annotationDict = new Dict();
+        annotationDict.set("Type", Name.get("Annot"));
+        annotationDict.set("Subtype", Name.get("Text"));
+        annotationDict.set("Rect", [12, 34, 56, 78]);
+        annotationDict.set("Name", name);
+
+        const xref = new XRefMock([
+          { ref: annotationRef, data: annotationDict },
+        ]);
+        annotationDict.assignXref(xref);
+
+        const { data } = await AnnotationFactory.create(
+          xref,
+          annotationRef,
+          annotationGlobalsMock,
+          idFactoryMock
+        );
+        expect(data.name).toEqual("Note");
+      }
+    });
   });
 
   describe("LinkAnnotation", function () {

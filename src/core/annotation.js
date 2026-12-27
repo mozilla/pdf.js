@@ -4368,6 +4368,12 @@ class SignatureWidgetAnnotation extends WidgetAnnotation {
   }
 }
 
+// The `Name` of a Text annotation is interpolated into an image URL by the
+// display layer, hence only a value which cannot change that URL may be used.
+// Both the standard icon names (see 12.5.6.4) and the files which the display
+// layer names with them consist of letters only.
+const ICON_NAME_REGEXP = /^[a-z]+$/i;
+
 class TextAnnotation extends MarkupAnnotation {
   constructor(params) {
     const DEFAULT_ICON_SIZE = 22; // px
@@ -4386,7 +4392,11 @@ class TextAnnotation extends MarkupAnnotation {
     } else {
       this.data.rect[1] = this.data.rect[3] - DEFAULT_ICON_SIZE;
       this.data.rect[2] = this.data.rect[0] + DEFAULT_ICON_SIZE;
-      this.data.name = dict.has("Name") ? dict.get("Name").name : "Note";
+      const name = dict.get("Name");
+      this.data.name =
+        name instanceof Name && ICON_NAME_REGEXP.test(name.name)
+          ? name.name
+          : "Note";
     }
 
     if (dict.has("State")) {
