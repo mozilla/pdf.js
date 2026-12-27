@@ -580,6 +580,8 @@ class CanvasGraphics {
 
   #knockoutElementAlpha = 1;
 
+  #knockoutElementClipBox = null;
+
   /**
    * Lazy alpha-scaling filter cache, populated on the first translucent
    * knockout element. One of:
@@ -1576,7 +1578,12 @@ class CanvasGraphics {
     this._clearPreparedSMask();
   }
 
-  #createKnockoutMaskCanvas(sourceCanvas, reuseEntry = null, alpha = 1) {
+  #createKnockoutMaskCanvas(
+    sourceCanvas,
+    reuseEntry = null,
+    alpha = 1,
+    clipPath = null
+  ) {
     const { width, height } = sourceCanvas;
     // reuseEntry is assumed to match sourceCanvas in size (all current call
     // sites guarantee this); the mask is rebuilt in-place.
@@ -1608,15 +1615,17 @@ class CanvasGraphics {
       // Reused entries may carry stale pixels. Avoid the
       // globalCompositeOperation = "copy" + filter combo: that pair is
       // browser-divergent.
+      maskCtx.save();
+      maskCtx.setTransform(1, 0, 0, 1, 0, 0);
+      if (clipPath) {
+        maskCtx.clip(clipPath);
+      }
       if (reuseEntry) {
-        maskCtx.save();
-        maskCtx.setTransform(1, 0, 0, 1, 0, 0);
         maskCtx.clearRect(0, 0, width, height);
-        maskCtx.restore();
       }
       maskCtx.filter = knockoutFilter;
       maskCtx.drawImage(sourceCanvas, 0, 0);
-      maskCtx.filter = "none";
+      maskCtx.restore();
       return maskEntry;
     }
 
@@ -1687,17 +1696,35 @@ class CanvasGraphics {
       sourceAlpha = 1,
       sourceFilter = "none",
       knockoutAlpha = 1,
+      // Device-space box containing everything painted on surfaceCanvas.
+      clipBox = null,
     } = options;
     const { width, height } = surfaceCanvas;
+    let clipPath = null;
+    if (clipBox) {
+      const x = Math.floor(clipBox[0]) - 1,
+        y = Math.floor(clipBox[1]) - 1;
+      clipPath = new Path2D();
+      clipPath.rect(
+        x,
+        y,
+        Math.ceil(clipBox[2]) + 1 - x,
+        Math.ceil(clipBox[3]) + 1 - y
+      );
+    }
     const knockoutMaskEntry = this.#createKnockoutMaskCanvas(
       surfaceCanvas,
       reuseMaskEntry,
-      knockoutAlpha
+      knockoutAlpha,
+      clipPath
     );
     const sourceCompositeOperation = destCtx.globalCompositeOperation;
 
     destCtx.save();
     destCtx.setTransform(...destTransform);
+    if (clipPath) {
+      destCtx.clip(clipPath);
+    }
     destCtx.globalAlpha = 1;
     if (FeatureTest.isCanvasFilterSupported) {
       destCtx.filter = "none";
@@ -1719,6 +1746,10 @@ class CanvasGraphics {
         height
       );
       const backdropCtx = backdropEntry.context;
+      backdropCtx.save();
+      if (clipPath) {
+        backdropCtx.clip(clipPath);
+      }
       backdropCtx.drawImage(
         backdropCanvas,
         bx,
@@ -1732,8 +1763,8 @@ class CanvasGraphics {
       );
       backdropCtx.globalCompositeOperation = "destination-in";
       backdropCtx.drawImage(knockoutMaskEntry.canvas, 0, 0);
-      // Reset the GCO so the pooled entry is in a known state for next use.
-      backdropCtx.globalCompositeOperation = "source-over";
+      // Reset the clip and GCO so the pooled entry is in a known state.
+      backdropCtx.restore();
 
       destCtx.globalCompositeOperation = "destination-over";
       destCtx.drawImage(backdropEntry.canvas, 0, 0);
@@ -1772,6 +1803,8 @@ class CanvasGraphics {
     }
     this.#knockoutElementDepth++;
     this.#knockoutElementAlpha = alpha;
+    // Painting operations can shrink the clip box once the element is painted.
+    this.#knockoutElementClipBox = this.current.clipBox.slice();
     const groupMeta = this.#groupStackMeta.at(-1);
     const { canvas } = this.ctx;
     const tempEntry = this.#getOrCreatePooledEntry(
@@ -1815,8 +1848,9 @@ class CanvasGraphics {
    * mask, restore the initial backdrop into the cleared footprint
    * (non-isolated only), then paint the element on top.
    * @param {boolean} started - the value returned by `#beginKnockoutElement`.
+   * @param {Array<number>} [clipBox] - device-space box of the element.
    */
-  #endKnockoutElement(started) {
+  #endKnockoutElement(started, clipBox = null) {
     if (!started) {
       return;
     }
@@ -1848,6 +1882,8 @@ class CanvasGraphics {
     this.#knockoutElementGroupMeta = null;
     const knockoutAlpha = this.#knockoutElementAlpha;
     this.#knockoutElementAlpha = 1;
+    clipBox ??= this.#knockoutElementClipBox;
+    this.#knockoutElementClipBox = null;
     try {
       this.#compositeKnockoutSurface(
         savedSMaskCtx ?? savedCtx,
@@ -1860,6 +1896,7 @@ class CanvasGraphics {
           reuseMaskEntry: groupMeta?.knockoutMaskEntry ?? null,
           poolMeta: groupMeta,
           knockoutAlpha,
+          clipBox,
         }
       );
     } finally {
@@ -2343,7 +2380,7 @@ class CanvasGraphics {
           this.consumePath(opIdx, path, intersect);
         }
         this.current.tilingPatternDims = null;
-        this.#endKnockoutElement(started);
+        this.#endKnockoutElement(started, intersect);
         return;
       }
       const baseTransform = fillColor.isModifyingCurrentTransform()
@@ -2385,7 +2422,7 @@ class CanvasGraphics {
     if (consumePath) {
       this.consumePath(opIdx, path, intersect);
     }
-    this.#endKnockoutElement(started);
+    this.#endKnockoutElement(started, intersect);
   }
 
   eoFill(opIdx, path) {
