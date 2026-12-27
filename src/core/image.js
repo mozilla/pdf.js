@@ -550,17 +550,26 @@ class PDFImage {
       }
       return;
     }
-    let index = 0;
-    for (i = 0, ii = this.width * this.height; i < ii; i++) {
-      for (let j = 0; j < numComps; j++) {
-        // Decode and clamp. The formula is different from the spec because we
-        // don't decode to float range [0,1], we decode it in the [0,max] range.
-        buffer[index] = MathClamp(
-          decodeAddends[j] + buffer[index] * decodeCoefficients[j],
-          0,
-          max
-        );
-        index++;
+    // Decode and clamp. The formula is different from the spec because we
+    // don't decode to float range [0,1], we decode it in the [0,max] range.
+    const decode = (value, j) =>
+      MathClamp(decodeAddends[j] + value * decodeCoefficients[j], 0, max);
+
+    ii = this.width * this.height * numComps;
+    for (let j = 0; j < numComps; j++) {
+      if (bpc <= 8) {
+        // Decode each possible value only once.
+        const map = new buffer.constructor(max + 1);
+        for (i = 0; i <= max; i++) {
+          map[i] = decode(i, j);
+        }
+        for (i = j; i < ii; i += numComps) {
+          buffer[i] = map[buffer[i]];
+        }
+      } else {
+        for (i = j; i < ii; i += numComps) {
+          buffer[i] = decode(buffer[i], j);
+        }
       }
     }
   }

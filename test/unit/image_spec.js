@@ -24,6 +24,30 @@ import { Stream } from "../../src/core/stream.js";
 import { XRefMock } from "./test_utils.js";
 
 describe("image", function () {
+  describe("PDFImage.decodeBuffer", function () {
+    it("should decode and clamp each component", function () {
+      for (const [bpc, max, TypedArray] of [
+        [4, 15, Uint8Array],
+        [8, 255, Uint8ClampedArray],
+        [16, 65535, Uint16Array],
+      ]) {
+        const buffer = new TypedArray([0, 0, 5, 5, max, max]);
+        PDFImage.prototype.decodeBuffer.call(
+          {
+            bpc,
+            numComps: 2,
+            width: 3,
+            height: 1,
+            decodeAddends: [max, -1],
+            decodeCoefficients: [-1, 2],
+          },
+          buffer
+        );
+        expect(buffer).toEqual(new TypedArray([max, 0, max - 5, 9, 0, max]));
+      }
+    });
+  });
+
   describe("PDFImage._fillDownscaledRgba", function () {
     function createStream(data, entries) {
       const dict = new Dict();
