@@ -176,6 +176,13 @@ class RadialAxialShading extends BaseShading {
     if (!isNumberArray(this.coordsArr, coordsLen)) {
       throw new FormatError("RadialAxialShading: Invalid /Coords array.");
     }
+    if (
+      this.shadingType === ShadingType.RADIAL &&
+      (this.coordsArr[2] < 0 || this.coordsArr[5] < 0)
+    ) {
+      // `createRadialGradient` throws, which prevents the page from rendering.
+      throw new FormatError("RadialAxialShading: Negative radius.");
+    }
     this.bbox = lookupNormalRect(dict.getArray("BBox"), null);
 
     const domainArr = dict.getArray("Domain");

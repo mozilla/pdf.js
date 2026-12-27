@@ -9985,9 +9985,14 @@ have written that much by now. So, here’s to squashing bugs.`);
 
     it("rejects when a Type3 glyph throws while recording", async function () {
       if (isNodeJS) {
-        pending("@napi-rs/canvas accepts negative gradient radii.");
+        pending("CanvasRenderingContext2D is not supported in Node.js.");
       }
-      // The glyph's negative shading radius makes createRadialGradient throw.
+      // The glyph is a radial shading.
+      spyOn(
+        CanvasRenderingContext2D.prototype,
+        "createRadialGradient"
+      ).and.throwError(new DOMException("Simulated error", "IndexSizeError"));
+
       const loadingTask = getDocument(
         buildGetDocumentParams("type3_glyph_error.pdf", {
           disableWorkerRendering: true,

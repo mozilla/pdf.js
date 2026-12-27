@@ -174,11 +174,16 @@ describe("pattern", function () {
   });
 
   describe("RadialAxialShading", function () {
-    function createAxialShading({ numInputs, numOutputs }) {
+    function createShading({
+      numInputs = 1,
+      numOutputs = 3,
+      type = 2,
+      coords = [0, 0, 100, 0],
+    }) {
       const dict = new Dict();
-      dict.set("ShadingType", 2);
+      dict.set("ShadingType", type);
       dict.setIfName("ColorSpace", "DeviceRGB");
-      dict.set("Coords", [0, 0, 100, 0]);
+      dict.set("Coords", coords);
       dict.set("Extend", [true, true]);
       dict.set("Function", {
         fn: Object.assign(
@@ -200,9 +205,7 @@ describe("pattern", function () {
     }
 
     it("must accept a 1-in, n-out function", async function () {
-      const ir = (
-        await createAxialShading({ numInputs: 1, numOutputs: 3 })
-      ).getIR();
+      const ir = (await createShading({ numInputs: 1, numOutputs: 3 })).getIR();
 
       expect(ir[0]).toEqual("RadialAxial");
       expect(ir[3]).toEqual([
@@ -211,12 +214,23 @@ describe("pattern", function () {
       ]);
     });
 
+    it("must ignore negative radii", async function () {
+      for (const coords of [
+        [0, 0, -1, 0, 0, 10],
+        [0, 0, 1, 0, 0, -10],
+      ]) {
+        expect((await createShading({ type: 3, coords })).getIR()).toEqual([
+          "Dummy",
+        ]);
+      }
+    });
+
     it("must ignore a function with the wrong dimensions", async function () {
       expect(
-        (await createAxialShading({ numInputs: 18, numOutputs: 3 })).getIR()
+        (await createShading({ numInputs: 18, numOutputs: 3 })).getIR()
       ).toEqual(["Dummy"]);
       expect(
-        (await createAxialShading({ numInputs: 1, numOutputs: 1 })).getIR()
+        (await createShading({ numInputs: 1, numOutputs: 1 })).getIR()
       ).toEqual(["Dummy"]);
     });
   });

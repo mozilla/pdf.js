@@ -25,7 +25,7 @@ stream
 endstream
 endobj
 7 0 obj
-<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [500 500 -10 500 500 500] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >>
+<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [500 500  10 500 500 500] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >>
 endobj
 xref
 0 8
