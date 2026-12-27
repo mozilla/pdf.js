@@ -207,6 +207,23 @@ describe("stream", function () {
       expect(result).toEqual(new Uint8Array([100, 3, 101, 2, 102, 1]));
     });
 
+    it("should not pad truncated rows", function () {
+      for (const [predictor, bytes, expected] of [
+        [2, [1, 2, 3], [1, 2, 3]],
+        [12, [2, 1, 2, 3], [1, 2, 3]],
+      ]) {
+        const dict = new Dict();
+        dict.set("Predictor", predictor);
+        dict.set("Colors", 2 ** 25);
+        dict.set("BitsPerComponent", 8);
+        dict.set("Columns", 1);
+
+        const input = new Stream(new Uint8Array(bytes), 0, bytes.length, dict);
+        const stream = new PredictorStream(input, bytes.length, dict);
+        expect(stream.getBytes()).toEqual(new Uint8Array(expected));
+      }
+    });
+
     it("should decode the FlateDecode stream produced by createImage", async function () {
       if (isNodeJS) {
         pending("OffscreenCanvas is not supported in Node.js.");

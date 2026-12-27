@@ -49,19 +49,20 @@ class PredictorStream extends DecodeStream {
   }
 
   readBlockTiff() {
-    const rowBytes = this.rowBytes;
+    const rawBytes = this.stream.getBytes(this.rowBytes);
+    // The last row may be truncated.
+    const rowBytes = rawBytes.length;
+    this.eof = !rowBytes;
+    if (this.eof) {
+      return;
+    }
 
     const bufferLength = this.bufferLength;
     const buffer = this.ensureBuffer(bufferLength + rowBytes);
 
     const bits = this.bits;
-    const colors = this.colors;
-
-    const rawBytes = this.stream.getBytes(rowBytes);
-    this.eof = !rawBytes.length;
-    if (this.eof) {
-      return;
-    }
+    const samples = Math.floor((rowBytes * 8) / bits);
+    const colors = Math.min(this.colors, samples);
 
     let inbuf = 0,
       outbuf = 0;
@@ -108,7 +109,7 @@ class PredictorStream extends DecodeStream {
       const bitMask = (1 << bits) - 1;
       let j = 0,
         k = bufferLength;
-      const columns = this.columns;
+      const columns = Math.min(this.columns, Math.ceil(samples / colors));
       for (i = 0; i < columns; ++i) {
         for (let kk = 0; kk < colors; ++kk) {
           if (inbits < bits) {
@@ -135,12 +136,12 @@ class PredictorStream extends DecodeStream {
   }
 
   readBlockPng() {
-    const rowBytes = this.rowBytes;
-    const pixBytes = this.pixBytes;
-
     const predictor = this.stream.getByte();
-    const rawBytes = this.stream.getBytes(rowBytes);
-    this.eof = !rawBytes.length;
+    const rawBytes = this.stream.getBytes(this.rowBytes);
+    // The last row may be truncated.
+    const rowBytes = rawBytes.length;
+    const pixBytes = Math.min(this.pixBytes, rowBytes);
+    this.eof = !rowBytes;
     if (this.eof) {
       return;
     }
@@ -148,7 +149,10 @@ class PredictorStream extends DecodeStream {
     const bufferLength = this.bufferLength;
     const buffer = this.ensureBuffer(bufferLength + rowBytes);
 
-    let prevRow = buffer.subarray(bufferLength - rowBytes, bufferLength);
+    let prevRow = buffer.subarray(
+      Math.max(bufferLength - this.rowBytes, 0),
+      bufferLength
+    );
     if (prevRow.length === 0) {
       prevRow = new Uint8Array(rowBytes);
     }
