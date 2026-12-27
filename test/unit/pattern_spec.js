@@ -14,13 +14,13 @@
  */
 
 import { Dict, Name } from "../../src/core/primitives.js";
+import { getTilingPatternIR, Pattern } from "../../src/core/pattern.js";
 import {
   GlobalColorSpaceCache,
   LocalColorSpaceCache,
 } from "../../src/core/image_utils.js";
 import { compilePatternInfo } from "../../src/core/obj_bin_transform_core.js";
 import { IDENTITY_MATRIX } from "../../src/core/core_utils.js";
-import { Pattern } from "../../src/core/pattern.js";
 import { PatternInfo } from "../../src/display/obj_bin_transform_display.js";
 
 describe("pattern", function () {
@@ -218,6 +218,20 @@ describe("pattern", function () {
       expect(
         (await createAxialShading({ numInputs: 1, numOutputs: 1 })).getIR()
       ).toEqual(["Dummy"]);
+    });
+  });
+
+  describe("getTilingPatternIR", function () {
+    it("must replace zero steps with the size of the /BBox", function () {
+      const dict = new Dict();
+      dict.set("BBox", [10, 20, 40, 60]);
+      dict.set("XStep", 0);
+      dict.set("YStep", 0);
+      dict.set("PaintType", 1);
+      dict.set("TilingType", 1);
+
+      const ir = getTilingPatternIR(/* operatorList = */ null, dict, null);
+      expect(ir.slice(5, 7)).toEqual([30, 40]);
     });
   });
 });

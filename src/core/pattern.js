@@ -1188,14 +1188,18 @@ function getTilingPatternIR(operatorList, dict, color, needsIsolation = true) {
   if (!bbox || bbox[2] - bbox[0] === 0 || bbox[3] - bbox[1] === 0) {
     throw new FormatError(`Invalid getTilingPatternIR /BBox array.`);
   }
-  const xstep = dict.get("XStep");
+  let xstep = dict.get("XStep");
   if (typeof xstep !== "number") {
     throw new FormatError(`Invalid getTilingPatternIR /XStep value.`);
   }
-  const ystep = dict.get("YStep");
+  let ystep = dict.get("YStep");
   if (typeof ystep !== "number") {
     throw new FormatError(`Invalid getTilingPatternIR /YStep value.`);
   }
+  // Zero isn't allowed, and leads to an empty canvas in `pattern_helper.js`.
+  xstep ||= bbox[2] - bbox[0];
+  ystep ||= bbox[3] - bbox[1];
+
   const paintType = dict.get("PaintType");
   if (!Number.isInteger(paintType)) {
     throw new FormatError(`Invalid getTilingPatternIR /PaintType value.`);
