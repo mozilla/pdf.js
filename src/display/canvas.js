@@ -266,6 +266,9 @@ class CanvasExtraState {
   // Software fallback for transfer maps when canvas filters are unavailable.
   transferMapsFallback = null;
 
+  // Used to transfer the solid colors directly, rather than with a filter.
+  solidTransferMaps = null;
+
   minMax = F32_BBOX_INIT.slice();
 
   constructor(width, height) {
@@ -1295,6 +1298,8 @@ class CanvasGraphics {
             fallback = new TransferMapsFallback(value);
           }
           this.current.transferMaps = filter;
+          this.current.solidTransferMaps =
+            value && !fallback ? new TransferMapsFallback(value) : null;
           if (fallback || this.current.transferMapsFallback) {
             this.current.transferMapsFallback = fallback;
             // Reapply the maps to the current solid colors.
@@ -2164,13 +2169,19 @@ class CanvasGraphics {
    * Preserves the clip, blend mode and transfer maps.
    */
   resetGraphicsState() {
-    const { blendMode, clipBox, transferMaps, transferMapsFallback } =
-      this.current;
+    const {
+      blendMode,
+      clipBox,
+      transferMaps,
+      transferMapsFallback,
+      solidTransferMaps,
+    } = this.current;
     const current = (this.current = new CanvasExtraState(0, 0));
     current.blendMode = blendMode;
     current.clipBox = clipBox;
     current.transferMaps = transferMaps;
     current.transferMapsFallback = transferMapsFallback;
+    current.solidTransferMaps = solidTransferMaps;
 
     const ctx = this.ctx;
     ctx.lineWidth = 1;
@@ -2292,7 +2303,11 @@ class CanvasGraphics {
         this.rescaleAndStroke(path, /* saveRestore */ false);
         ctx.restore();
       } else {
+        const needRestore = this.#transferSolidColors(ctx);
         this.rescaleAndStroke(path, /* saveRestore */ true);
+        if (needRestore) {
+          ctx.restore();
+        }
       }
     }
 
@@ -2370,11 +2385,15 @@ class CanvasGraphics {
     }
 
     if (this.contentVisible && intersect !== null) {
+      const transferred = !isPatternFill && this.#transferSolidColors(ctx);
       if (this.pendingEOFill) {
         ctx.fill(path, "evenodd");
         this.pendingEOFill = false;
       } else {
         ctx.fill(path);
+      }
+      if (transferred) {
+        ctx.restore();
       }
     }
 
@@ -2888,6 +2907,11 @@ class CanvasGraphics {
 
     ctx.lineWidth = lineWidth;
 
+    const transferred =
+      !(needsFill && current.patternFill) &&
+      !(needsStroke && current.patternStroke) &&
+      this.#transferSolidColors(ctx);
+
     if (needsFill && current.patternFill) {
       [ctx.fillStyle, patternFillTransform] = this.#getTextPattern(
         current.fillColor,
@@ -2927,6 +2951,9 @@ class CanvasGraphics {
           .recordShowTextOperation(opIdx);
       }
       current.x += width * widthAdvanceScale * textHScale;
+      if (transferred) {
+        ctx.restore();
+      }
       ctx.restore();
       this.compose();
       this.#endKnockoutElement(started);
@@ -3093,6 +3120,9 @@ class CanvasGraphics {
     } else {
       current.x += x * textHScale;
     }
+    if (transferred) {
+      ctx.restore();
+    }
     ctx.restore();
     this.compose();
 
@@ -3252,6 +3282,33 @@ class CanvasGraphics {
 
   #transferColor(color) {
     return this.current.transferMapsFallback?.applyToColor(color) ?? color;
+  }
+
+  /**
+   * Filtering is slow, since it always applies to the whole canvas, hence
+   * remove the filter and transfer the solid colors directly.
+   * @returns {boolean} true if `ctx` was saved and needs to be restored.
+   */
+  #transferSolidColors(ctx) {
+    const {
+      solidTransferMaps,
+      fillColor,
+      patternFill,
+      strokeColor,
+      patternStroke,
+    } = this.current;
+    if (!solidTransferMaps || ctx.filter === "none") {
+      return false;
+    }
+    ctx.save();
+    ctx.filter = "none";
+    if (!patternFill) {
+      ctx.fillStyle = solidTransferMaps.applyToColor(fillColor);
+    }
+    if (!patternStroke) {
+      ctx.strokeStyle = solidTransferMaps.applyToColor(strokeColor);
+    }
+    return true;
   }
 
   setStrokeRGBColor(opIdx, color) {
