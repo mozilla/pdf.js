@@ -25,6 +25,9 @@ const MIN_IMAGE_DIM = 2048;
 const MAX_IMAGE_DIM = 32768;
 const MAX_ERROR = 128;
 
+// Side of the largest square canvas in Chromium-based browsers.
+const COMMON_MAX_SIDE = 16384;
+
 // Large images are encoded in using the BMP format (it's a way faster than
 // encoding in PNG because there are no checksums to compute).
 // Unfortunately, createImageBitmap will create a task in the main thread in
@@ -196,6 +199,18 @@ class ImageResizer {
     // The tolerance is the acceptable error we can make on the limit we want.
     // On Chrome, when the tolerance 0 then it can take ~5s to compute the max
     // area... and having a tolerance of 128 divides the time by 2.
+    if (!defaultHeight && start < COMMON_MAX_SIDE && COMMON_MAX_SIDE < end) {
+      // Allocating large canvases is slow, hence start with the likely limit.
+      if (this._areGoodDims(COMMON_MAX_SIDE, COMMON_MAX_SIDE)) {
+        start = COMMON_MAX_SIDE;
+        const next = start + tolerance + 1;
+        if (next < end && !this._areGoodDims(next, next)) {
+          return start;
+        }
+      } else {
+        end = COMMON_MAX_SIDE;
+      }
+    }
     while (start + tolerance + 1 < end) {
       const middle = Math.floor((start + end) / 2);
       const height = defaultHeight || middle;

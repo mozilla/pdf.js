@@ -125,6 +125,28 @@ describe("image_resizer", function () {
     });
   });
 
+  describe("_guessMax", function () {
+    it("finds the largest square canvas with few allocations", function () {
+      let limit;
+      const spy = spyOn(ImageResizer, "_areGoodDims").and.callFake(
+        (width, height) => width <= limit && height <= limit
+      );
+      for (const [maxSide, maxCalls] of [
+        [8192, 8],
+        [16384, 2],
+        [23168, 9],
+      ]) {
+        limit = maxSide;
+        spy.calls.reset();
+
+        const side = ImageResizer._guessMax(2048, 32767, 128, 0);
+        expect(side).toBeLessThanOrEqual(limit);
+        expect(side).toBeGreaterThanOrEqual(limit - 129);
+        expect(spy.calls.count()).toBeLessThanOrEqual(maxCalls);
+      }
+    });
+  });
+
   describe("getReducePower", function () {
     // Canvas limits depend on the runtime, so derive expectations from them.
 
