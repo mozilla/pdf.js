@@ -257,6 +257,8 @@ function createDefaultAppearance({ fontSize, fontName, fontColor }) {
 }
 
 class FakeUnicodeFont {
+  static #fontDescriptorRefCache = null;
+
   static #fontNameId = 1;
 
   constructor(xref, fontFamily) {
@@ -275,7 +277,9 @@ class FakeUnicodeFont {
   }
 
   get fontDescriptorRef() {
-    if (!FakeUnicodeFont._fontDescriptorRef) {
+    const cache = (FakeUnicodeFont.#fontDescriptorRefCache ??= new WeakMap());
+
+    return cache.getOrInsertComputed(this.xref, () => {
       const fontDescriptor = new Dict(this.xref);
       fontDescriptor.setIfName("Type", "FontDescriptor");
       fontDescriptor.set("FontName", this.fontName);
@@ -285,11 +289,8 @@ class FakeUnicodeFont {
       fontDescriptor.set("FontWeight", 400);
       fontDescriptor.set("ItalicAngle", 0);
 
-      FakeUnicodeFont._fontDescriptorRef =
-        this.xref.getNewPersistentRef(fontDescriptor);
-    }
-
-    return FakeUnicodeFont._fontDescriptorRef;
+      return this.xref.getNewPersistentRef(fontDescriptor);
+    });
   }
 
   get descendantFontRef() {
