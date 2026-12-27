@@ -275,21 +275,20 @@ class FakeUnicodeFont {
   }
 
   get fontDescriptorRef() {
-    if (!FakeUnicodeFont._fontDescriptorRef) {
-      const fontDescriptor = new Dict(this.xref);
-      fontDescriptor.setIfName("Type", "FontDescriptor");
-      fontDescriptor.set("FontName", this.fontName);
-      fontDescriptor.set("FontFamily", "MyriadPro Regular");
-      fontDescriptor.set("FontBBox", [0, 0, 0, 0]);
-      fontDescriptor.setIfName("FontStretch", "Normal");
-      fontDescriptor.set("FontWeight", 400);
-      fontDescriptor.set("ItalicAngle", 0);
+    const fontDescriptor = new Dict(this.xref);
+    fontDescriptor.setIfName("Type", "FontDescriptor");
+    fontDescriptor.set("FontName", this.fontName);
+    fontDescriptor.set("FontFamily", "MyriadPro Regular");
+    fontDescriptor.set("FontBBox", [0, 0, 0, 0]);
+    fontDescriptor.setIfName("FontStretch", "Normal");
+    fontDescriptor.set("FontWeight", 400);
+    fontDescriptor.set("ItalicAngle", 0);
 
-      FakeUnicodeFont._fontDescriptorRef =
-        this.xref.getNewPersistentRef(fontDescriptor);
-    }
-
-    return FakeUnicodeFont._fontDescriptorRef;
+    return shadow(
+      this,
+      "fontDescriptorRef",
+      this.xref.getNewPersistentRef(fontDescriptor)
+    );
   }
 
   get descendantFontRef() {
