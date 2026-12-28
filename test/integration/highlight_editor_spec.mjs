@@ -1799,6 +1799,40 @@ describe("Highlight Editor", () => {
     });
   });
 
+  it("must commit a freehand highlight when leaving the mode before the pointer is released", async () => {
+    await withHighlight("tracemonkey.pdf", async (browserName, page) => {
+      const pageSelector = '.page[data-page-number = "1"]';
+      const layerSelector = `${pageSelector} .annotationEditorLayer`;
+      const { x, y } = await getRect(page, `${pageSelector} .textLayer`);
+      await page.mouse.move(x + 8, y + 75);
+      await page.mouse.down();
+      await page.mouse.move(x + 8, y + 105, { steps: 8 });
+      await page.waitForSelector(`${layerSelector}.drawing`);
+
+      // Activate the toolbar button before the drawing pointer is released.
+      const modeChanged = await waitForAnnotationModeChanged(page);
+      await page.$eval("#editorHighlightButton", button => button.click());
+      await awaitPromise(modeChanged);
+
+      expect(await page.$(`${layerSelector}.drawing`))
+        .withContext(`In ${browserName}`)
+        .toBeNull();
+      const strokes = await getSerialized(page);
+      expect(strokes.length).withContext(`In ${browserName}`).toBe(1);
+      await page.mouse.move(x + 8, y + 135, { steps: 8 });
+      await page.mouse.up();
+
+      await page.mouse.move(x + 8, y + 150);
+      await page.mouse.down();
+      await page.mouse.move(x + 8, y + 180, { steps: 8 });
+      await page.mouse.up();
+
+      expect(await getSerialized(page))
+        .withContext(`In ${browserName}`)
+        .toEqual(strokes);
+    });
+  });
+
   describe("Select text with the pointer hovering an existing highlight", () => {
     let pages;
 

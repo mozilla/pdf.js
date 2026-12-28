@@ -2147,6 +2147,13 @@ class AnnotationEditorUIManager {
 
     this.#updateModeCapability = createPromiseCapability();
     this.#currentDrawingSession?.commitOrRemove();
+    if (this.#mode === AnnotationEditorType.HIGHLIGHT) {
+      // Commit an unfinished freehand stroke while the layer can still create
+      // a highlight editor, even if the drawing pointer hasn't been released.
+      for (const layer of this.#allLayers.values()) {
+        layer.finishFreeHighlight();
+      }
+    }
 
     if (this.#mode === AnnotationEditorType.POPUP) {
       this.#commentManager?.hideSidebar();

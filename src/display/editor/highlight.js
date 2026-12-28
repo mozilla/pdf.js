@@ -460,6 +460,12 @@ class HighlightEditor extends DrawingEditor {
     return this.endDrawing(isAborted);
   }
 
+  static finishDrawingOnLayer(layer) {
+    if (this._currentParent === layer) {
+      this._endDraw(null);
+    }
+  }
+
   /** @inheritdoc */
   createDrawingOptions({ color, opacity, thickness }) {
     const { _defaultDrawingOptions: defaults, _DEFAULT_OPACITY } =
