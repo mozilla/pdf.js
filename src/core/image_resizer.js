@@ -127,7 +127,14 @@ class ImageResizer {
       return 0;
     }
     const area = width * height;
-    if (!this.needsToBeResized(width, height)) {
+    // Avoid unnecessarily downscaling JPEG 2000 images in Node.js environments,
+    // since `OffscreenCanvas` isn't available (fixes issue22853.pdf).
+    if (
+      ((typeof PDFJSDev === "undefined" || PDFJSDev.test("GENERIC")) &&
+        maxArea < Infinity &&
+        !FeatureTest.isOffscreenCanvasSupported) ||
+      !this.needsToBeResized(width, height)
+    ) {
       return area > maxArea ? Math.ceil(Math.log2(area / maxArea)) : 0;
     }
     const { MAX_DIM, MAX_AREA } = this;
