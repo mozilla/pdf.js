@@ -13,6 +13,7 @@
  * limitations under the License.
  */
 
+import { isNodeJS, OPS } from "../../src/shared/util.js";
 import { buildGetDocumentParams } from "./test_utils.js";
 import { FontLoader } from "../../src/display/font_loader.js";
 import { getDocument } from "../../src/display/api.js";
@@ -322,6 +323,44 @@ describe("tiling pattern rendering", function () {
     });
 
     canvasFactory.destroy(canvasAndCtx);
+    await loadingTask.destroy();
+  });
+});
+
+describe("Node.js specific unit-tests", function () {
+  it("avoid downscaling JPEG 2000 images, since OffscreenCanvas isn't available (issue 22853)", async function () {
+    if (!isNodeJS) {
+      pending("Only intended to run in Node.js.");
+    }
+    const loadingTask = getDocument(buildGetDocumentParams("issue22853.pdf"));
+
+    const pdfDoc = await loadingTask.promise;
+    expect(pdfDoc.numPages).toEqual(3);
+
+    const expectedWidth = [8192, 4200, 4096];
+    const expectedHeight = [2, 4200, 4096];
+    const expectedDataLen = [49152, 52920000, 50331648];
+
+    for (let i = 0, ii = pdfDoc.numPages; i < ii; i++) {
+      const page = await pdfDoc.getPage(i + 1);
+      const opList = await page.getOperatorList();
+
+      const imgIndex = opList.fnArray.indexOf(OPS.paintImageXObject);
+      const [objId, w, h] = opList.argsArray[imgIndex];
+
+      expect(w).toEqual(expectedWidth[i]);
+      expect(h).toEqual(expectedHeight[i]);
+
+      const { data, dataLen, width, height } = await new Promise(resolve => {
+        page.objs.get(objId, resolve);
+      });
+
+      expect(data instanceof Uint8ClampedArray).toBeTrue();
+      expect(dataLen).toEqual(expectedDataLen[i]);
+      expect(width).toEqual(expectedWidth[i]);
+      expect(height).toEqual(expectedHeight[i]);
+    }
+
     await loadingTask.destroy();
   });
 });
