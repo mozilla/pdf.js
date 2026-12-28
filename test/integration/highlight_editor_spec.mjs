@@ -46,6 +46,7 @@ import {
   waitForSerialized,
   waitForTextToBe,
   waitForTimeout,
+  withPages,
 } from "./test_utils.mjs";
 import fs from "fs";
 import path from "path";
@@ -55,6 +56,18 @@ const __dirname = import.meta.dirname;
 const selectAll = selectEditors.bind(null, "highlight");
 
 const switchToHighlight = switchToEditor.bind(null, "Highlight");
+
+function withHighlight(file, callback, options) {
+  return withPages(
+    file,
+    ".annotationEditorLayer",
+    async (browserName, page) => {
+      await switchToHighlight(page);
+      await callback(browserName, page);
+    },
+    { options }
+  );
+}
 
 describe("Highlight Editor", () => {
   describe("Editor must be removed without exception", () => {
@@ -1202,60 +1215,33 @@ describe("Highlight Editor", () => {
     });
   });
 
-  describe("Quadpoints must be correct", () => {
-    let pages;
+  describe("Highlight quad points", () => {
+    async function checkQuadPoints(file, text, expected, xRatio) {
+      await withHighlight(file, async (browserName, page) => {
+        await highlightSpan(page, 1, text, xRatio);
+        await waitForSerialized(page, 1);
+        const points = await getFirstSerialized(page, e => e.quadPoints);
+        expect(points.length).withContext(browserName).toEqual(expected.length);
+        expect(points.every((x, i) => Math.abs(x - expected[i]) <= 5))
+          .withContext(`In ${browserName} (got ${points})`)
+          .toBeTrue();
+      });
+    }
 
-    beforeEach(async () => {
-      pages = await loadAndWait("tracemonkey.pdf", ".annotationEditorLayer");
-    });
-
-    afterEach(async () => {
-      await closePages(pages);
-    });
-
-    it("must check that the quadpoints for an highlight are almost correct", async () => {
-      await Promise.all(
-        pages.map(async ([browserName, page]) => {
-          await switchToHighlight(page);
-
-          await highlightSpan(page, 1, "Languages");
-          await waitForSerialized(page, 1);
-          const quadPoints = await getFirstSerialized(page, e => e.quadPoints);
-          // Expected quadPoints tL, tR, bL, bR with bL coordinate.
-          const expected = [263, 696, 346, 696, 263, 674, 346, 674];
-          expect(quadPoints.every((x, i) => Math.abs(x - expected[i]) <= 5))
-            .withContext(`In ${browserName}`)
-            .toBeTrue();
-        })
+    it("positions the highlight over the selected word", async () => {
+      await checkQuadPoints(
+        "tracemonkey.pdf",
+        "Languages",
+        [263, 696, 346, 696, 263, 674, 346, 674]
       );
     });
-  });
 
-  describe("Quadpoints must be correct when they're in a translated page", () => {
-    let pages;
-
-    beforeEach(async () => {
-      pages = await loadAndWait("issue18360.pdf", ".annotationEditorLayer");
-    });
-
-    afterEach(async () => {
-      await closePages(pages);
-    });
-
-    it("must check that the quadpoints for an highlight are almost correct", async () => {
-      await Promise.all(
-        pages.map(async ([browserName, page]) => {
-          await switchToHighlight(page);
-
-          await highlightSpan(page, 1, "Hello World", 0.25);
-          await waitForSerialized(page, 1);
-          const quadPoints = await getFirstSerialized(page, e => e.quadPoints);
-          // Expected quadPoints tL, tR, bL, bR with bL coordinate.
-          const expected = [148, 637, 176, 637, 148, 624, 176, 624];
-          expect(quadPoints.every((x, i) => Math.abs(x - expected[i]) <= 5))
-            .withContext(`In ${browserName} (got ${quadPoints})`)
-            .toBeTrue();
-        })
+    it("accounts for a translated page", async () => {
+      await checkQuadPoints(
+        "issue18360.pdf",
+        "Hello World",
+        [148, 637, 176, 637, 148, 624, 176, 624],
+        0.25
       );
     });
   });
@@ -2096,51 +2082,30 @@ describe("Highlight Editor", () => {
     });
   });
 
-  describe("Free Highlight with an image in the struct tree", () => {
-    let pages;
+  it("draws a free highlight on an image in the struct tree", async () => {
+    await withHighlight(
+      "bug1708040.pdf",
+      async (browserName, page) => {
+        const rect = await getRect(page, `.textLayer span[role="img"]`);
 
-    beforeEach(async () => {
-      pages = await loadAndWait(
-        "bug1708040.pdf",
-        ".annotationEditorLayer",
-        null,
-        null,
-        { highlightEditorColors: "red=#AB0000" }
-      );
-    });
+        const x = rect.x + rect.width / 2;
+        const y = rect.y + rect.height / 2;
+        const clickHandle = await waitForPointerUp(page);
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(rect.x - 1, rect.y - 1);
+        await page.mouse.up();
+        await awaitPromise(clickHandle);
 
-    afterEach(async () => {
-      await closePages(pages);
-    });
-
-    it("must check that it's possible to draw on an image in a struct tree", async () => {
-      await Promise.all(
-        pages.map(async ([browserName, page]) => {
-          await switchToHighlight(page);
-
-          const rect = await getRect(page, `.textLayer span[role="img"]`);
-
-          const x = rect.x + rect.width / 2;
-          const y = rect.y + rect.height / 2;
-          const clickHandle = await waitForPointerUp(page);
-          await page.mouse.move(x, y);
-          await page.mouse.down();
-          await page.mouse.move(rect.x - 1, rect.y - 1);
-          await page.mouse.up();
-          await awaitPromise(clickHandle);
-
-          await page.waitForSelector(getEditorSelector(0));
-          const usedColor = await page.evaluate(() => {
-            const highlight = document.querySelector(
-              `.page[data-page-number = "1"] .canvasWrapper > svg.highlight`
-            );
-            return highlight.getAttribute("fill");
-          });
-
-          expect(usedColor).withContext(`In ${browserName}`).toEqual("#AB0000");
-        })
-      );
-    });
+        await page.waitForSelector(getEditorSelector(0));
+        const usedColor = await page.$eval(
+          '.page[data-page-number="1"] .canvasWrapper > svg.highlight',
+          highlight => highlight.getAttribute("fill")
+        );
+        expect(usedColor).withContext(browserName).toEqual("#AB0000");
+      },
+      { highlightEditorColors: "red=#AB0000" }
+    );
   });
 
   describe("Undo deletion popup has the expected behaviour", () => {

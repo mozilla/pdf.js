@@ -161,10 +161,14 @@ function closePages(pages) {
 
 const openedPages = [];
 
-async function withPages(filename, selector, callback, zoom) {
-  const pages = await loadAndWait(filename, selector, zoom, {
-    onPageCreated: page => openedPages.push(page),
-  });
+async function withPages(filename, selector, callback, { zoom, options } = {}) {
+  const pages = await loadAndWait(
+    filename,
+    selector,
+    zoom,
+    { onPageCreated: page => openedPages.push(page) },
+    options
+  );
   await Promise.all(
     pages.map(([browserName, page]) => callback(browserName, page))
   );

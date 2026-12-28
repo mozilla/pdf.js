@@ -36,6 +36,7 @@ import {
   scrollIntoView,
   waitForEvent,
   waitForNoElement,
+  withPages,
 } from "./test_utils.mjs";
 import { MathClamp } from "../../src/shared/proposals.js";
 
@@ -1746,30 +1747,18 @@ describe("Text layer", () => {
     });
   });
 
-  describe("marked-content nesting (bug 1898053)", () => {
-    let pages;
-
-    beforeAll(async () => {
-      pages = await loadAndWait(
-        "bug1898053_minimal.pdf",
-        ".textLayer .endOfContent"
-      );
-    });
-    afterAll(async () => {
-      await closePages(pages);
-    });
-
-    it("must keep auto-closed sections at the text-layer root", async () => {
-      await Promise.all(
-        pages.map(async ([browserName, page]) => {
-          const count = await page.evaluate(
-            () =>
-              document.querySelectorAll(".textLayer > .markedContent").length
-          );
-          expect(count).toBe(6);
-        })
-      );
-    });
+  it("keeps auto-closed marked content at the text layer root (bug 1898053)", async () => {
+    await withPages(
+      "bug1898053_minimal.pdf",
+      ".textLayer .endOfContent",
+      async (browserName, page) => {
+        const count = await page.$$eval(
+          ".textLayer > .markedContent",
+          spans => spans.length
+        );
+        expect(count).withContext(browserName).toEqual(6);
+      }
+    );
   });
 
   describe("with the text layer fonts", () => {

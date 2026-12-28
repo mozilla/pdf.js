@@ -21,6 +21,7 @@ import {
   loadAndWait,
   PDI,
   waitForTextToBe,
+  withPages,
 } from "./test_utils.mjs";
 
 function fuzzyMatch(a, b, browserName, pixelFuzz = 3) {
@@ -116,48 +117,32 @@ describe("find bar", () => {
     });
   });
 
-  describe("highlight in marked content", () => {
+  it("keeps the letter spacing of highlighted marked content", async () => {
     const selector = ".textLayer .markedContent span:not(.markedContent)";
-    let pages;
-
-    beforeEach(async () => {
-      pages = await loadAndWait(
-        "marked_content_letter_spacing.pdf",
-        selector,
-        100
-      );
-    });
-
-    afterEach(async () => {
-      await closePages(pages);
-    });
-
-    it("must keep the letter spacing of the highlighted text", async () => {
-      await Promise.all(
-        pages.map(async browserPage => {
-          const browserName = browserPage[0],
-            page = browserPage[1];
-          const before = await getRect(page, selector);
-
-          await search(page, "BC");
-          const spacing = await page.evaluate(() => {
-            const highlight = document.querySelector(".textLayer .highlight");
-            return {
-              span: getComputedStyle(highlight.parentElement).letterSpacing,
-              highlight: getComputedStyle(highlight).letterSpacing,
-            };
-          });
-          expect(parseFloat(spacing.span))
-            .withContext(`In ${browserName}`)
-            .toBeGreaterThan(0);
-          expect(spacing.highlight)
-            .withContext(`In ${browserName}`)
-            .toEqual(spacing.span);
-          const after = await getRect(page, selector);
-          fuzzyMatch(after.width, before.width, browserName, 0.5);
-        })
-      );
-    });
+    await withPages(
+      "marked_content_letter_spacing.pdf",
+      selector,
+      async (browserName, page) => {
+        const before = await getRect(page, selector);
+        await search(page, "BC");
+        const spacing = await page.$eval(
+          `${selector} .highlight`,
+          highlight => ({
+            span: getComputedStyle(highlight.parentElement).letterSpacing,
+            highlight: getComputedStyle(highlight).letterSpacing,
+          })
+        );
+        expect(parseFloat(spacing.span))
+          .withContext(browserName)
+          .toBeGreaterThan(0);
+        expect(spacing.highlight)
+          .withContext(browserName)
+          .toEqual(spacing.span);
+        const after = await getRect(page, selector);
+        fuzzyMatch(after.width, before.width, browserName, 0.5);
+      },
+      { zoom: 100 }
+    );
   });
 
   describe("highlight across a line break", () => {
