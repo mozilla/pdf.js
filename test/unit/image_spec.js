@@ -18,70 +18,125 @@ import {
   GlobalColorSpaceCache,
   LocalColorSpaceCache,
 } from "../../src/core/image_utils.js";
+import { isNodeJS } from "../../src/shared/util.js";
 import { PDFFunctionFactory } from "../../src/core/function.js";
 import { PDFImage } from "../../src/core/image.js";
 import { Stream } from "../../src/core/stream.js";
 import { XRefMock } from "./test_utils.js";
 
 describe("image", function () {
-  describe("PDFImage._fillDownscaledRgba", function () {
-    function createStream(data, entries) {
-      const dict = new Dict();
-      for (const [key, value] of Object.entries(entries)) {
-        dict.set(key, value);
-      }
-      return new Stream(data, 0, data.length, dict);
+  function createStream(data, entries) {
+    const dict = new Dict();
+    for (const [key, value] of Object.entries(entries)) {
+      dict.set(key, value);
     }
+    return new Stream(data, 0, data.length, dict);
+  }
 
-    function createImage({
-      width,
-      height,
-      data,
-      colorSpace = Name.get("DeviceRGB"),
-      bpc = 8,
-      decode = null,
-      smask = null,
-      mask = null,
-    }) {
-      const entries = {
-        Width: width,
-        Height: height,
-        BitsPerComponent: bpc,
-        ColorSpace: colorSpace,
-      };
-      if (decode) {
-        entries.Decode = decode;
+  function createImage({
+    width,
+    height,
+    data,
+    colorSpace = Name.get("DeviceRGB"),
+    bpc = 8,
+    decode = null,
+    smask = null,
+    mask = null,
+  }) {
+    const entries = {
+      Width: width,
+      Height: height,
+      BitsPerComponent: bpc,
+      ColorSpace: colorSpace,
+    };
+    if (decode) {
+      entries.Decode = decode;
+    }
+    if (smask) {
+      entries.SMask = smask;
+    }
+    if (mask) {
+      entries.Mask = mask;
+    }
+    const xref = new XRefMock();
+    return PDFImage.buildImage({
+      xref,
+      res: new Dict(),
+      image: createStream(data, entries),
+      pdfFunctionFactory: new PDFFunctionFactory({ xref }),
+      globalColorSpaceCache: new GlobalColorSpaceCache(),
+      localColorSpaceCache: new LocalColorSpaceCache(),
+    });
+  }
+
+  function createSMask({ width, height, bpc = 8, data, matte = null }) {
+    const entries = {
+      Width: width,
+      Height: height,
+      BitsPerComponent: bpc,
+      ColorSpace: Name.get("DeviceGray"),
+    };
+    if (matte) {
+      entries.Matte = matte;
+    }
+    return createStream(data, entries);
+  }
+
+  describe("PDFImage.createImageData", function () {
+    beforeEach(function () {
+      if (isNodeJS) {
+        pending("OffscreenCanvas is not supported in Node.js.");
       }
-      if (smask) {
-        entries.SMask = smask;
-      }
-      if (mask) {
-        entries.Mask = mask;
-      }
-      const xref = new XRefMock();
-      return PDFImage.buildImage({
-        xref,
-        res: new Dict(),
-        image: createStream(data, entries),
-        pdfFunctionFactory: new PDFFunctionFactory({ xref }),
-        globalColorSpaceCache: new GlobalColorSpaceCache(),
-        localColorSpaceCache: new LocalColorSpaceCache(),
+    });
+
+    async function getGrayPixels(samples, options) {
+      const image = await createImage({
+        width: samples.length,
+        height: 1,
+        colorSpace: Name.get("DeviceGray"),
+        data: new Uint8Array(samples),
+        ...options,
       });
+      const { bitmap, width, height } = await image.createImageData(
+        /* forceRGBA = */ false,
+        /* isOffscreenCanvasSupported = */ true
+      );
+      const ctx = new OffscreenCanvas(width, height).getContext("2d");
+      ctx.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      return ctx.getImageData(0, 0, width, height).data;
     }
 
-    function createSMask({ width, height, bpc = 8, data, matte = null }) {
-      const entries = {
-        Width: width,
-        Height: height,
-        BitsPerComponent: bpc,
-        ColorSpace: Name.get("DeviceGray"),
-      };
-      if (matte) {
-        entries.Matte = matte;
-      }
-      return createStream(data, entries);
-    }
+    it("should convert all 8 bpc DeviceGray values with and without inversion", async function () {
+      const samples = Array.from({ length: 256 }, (_, i) => i);
+      const expected = new Uint8ClampedArray(
+        samples.flatMap(gray => [gray, gray, gray, 255])
+      );
+      expect(await getGrayPixels(samples)).toEqual(expected);
+      expect(
+        await getGrayPixels(samples.toReversed(), { decode: [1, 0] })
+      ).toEqual(expected);
+    });
 
+    it("should fill partial and missing DeviceGray rows with opaque black", async function () {
+      const pixels = await getGrayPixels([42, 43, 44], { width: 2, height: 3 });
+      // prettier-ignore
+      expect(pixels).toEqual(new Uint8ClampedArray([
+        42, 42, 42, 255, 43, 43, 43, 255,
+         0,  0,  0, 255,  0,  0,  0, 255,
+         0,  0,  0, 255,  0,  0,  0, 255,
+      ]));
+    });
+
+    it("should apply a color key mask to 8 bpc DeviceGray images", async function () {
+      const pixels = await getGrayPixels([42, 43], { mask: [42, 42] });
+      expect(pixels).toEqual(
+        new Uint8ClampedArray([0, 0, 0, 0, 43, 43, 43, 255])
+      );
+    });
+  });
+
+  describe("PDFImage._fillDownscaledRgba", function () {
     it("should ignore the colors of the transparent pixels", async function () {
       // Transparent red (or matte white) alternates with opaque blue.
       for (const [transparent, matte] of [
