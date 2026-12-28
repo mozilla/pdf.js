@@ -14,6 +14,14 @@
  */
 /* eslint-disable radix */
 
+const NumberSeparators = [
+  { thousandSep: ",", decimalSep: "." },
+  { thousandSep: "", decimalSep: "." },
+  { thousandSep: ".", decimalSep: "," },
+  { thousandSep: "", decimalSep: "," },
+  { thousandSep: "'", decimalSep: "." },
+];
+
 class Util {
   #createDateActionsBound = this.#createDateActions.bind(this);
 
@@ -135,15 +143,7 @@ class Util {
 
         nPrecision &&= parseInt(nPrecision.substring(1));
 
-        nDecSep = nDecSep ? nDecSep.substring(1) : "0";
-        const separators = {
-          0: [",", "."],
-          1: ["", "."],
-          2: [".", ","],
-          3: ["", ","],
-          4: ["'", "."],
-        };
-        const [thousandSep, decimalSep] = separators[nDecSep];
+        const { thousandSep, decimalSep } = NumberSeparators[nDecSep?.[1] ?? 0];
 
         let decPart = "";
         if (cConvChar === "f") {
@@ -162,7 +162,7 @@ class Util {
             if (decPart === "1") {
               intPart += Math.sign(arg);
             }
-            decPart = cFlags & HASH ? "." : "";
+            decPart = cFlags & HASH ? decimalSep : "";
           }
         }
 
@@ -659,4 +659,4 @@ class Util {
   }
 }
 
-export { Util };
+export { NumberSeparators, Util };

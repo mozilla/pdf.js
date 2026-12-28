@@ -17,6 +17,7 @@ import { DateFormats, TimeFormats } from "../shared/scripting_utils.js";
 import { GlobalConstants } from "./constants.js";
 import { MathClamp } from "../shared/proposals.js";
 import { mergeChange } from "./event.js";
+import { NumberSeparators } from "./util.js";
 
 class AForm {
   #document;
@@ -174,28 +175,23 @@ class AForm {
     }
     value = value.trim();
 
-    let pattern;
-    if (sepStyle > 1) {
-      // comma sep
-      pattern = event.willCommit
-        ? /^[+-]?(\d+(,\d*)?|,\d+)$/
-        : /^[+-]?\d*(?:,\d*)?$/;
-    } else {
-      // dot sep
-      pattern = event.willCommit
-        ? /^[+-]?(\d+(\.\d*)?|\.\d+)$/
-        : /^[+-]?\d*(?:\.\d*)?$/;
-    }
-
-    if (!pattern.test(value)) {
+    const { decimalSep } = NumberSeparators[sepStyle] ?? NumberSeparators[0];
+    const match = /^[+-]?\d*(?:([.,])\d*)?$/.exec(value);
+    const sep = match?.[1];
+    // Committed values are stored with a dot, whatever the style is, so a dot
+    // already in the field must be accepted when the value is edited again.
+    const isValidSep =
+      !sep ||
+      sep === decimalSep ||
+      (sep === "." && !event.change.includes("."));
+    // A sign or decimal separator alone is valid only while typing.
+    if (!match || !isValidSep || (event.willCommit && !/\d/.test(value))) {
       if (event.willCommit) {
         const err = `${GlobalConstants.IDS_INVALID_VALUE} ${this.#mkTargetName(event)}`;
         this.#app.alert(err);
       }
       event.rc = false;
-    }
-
-    if (event.willCommit && sepStyle > 1) {
+    } else if (event.willCommit && decimalSep === ",") {
       event.value = parseFloat(value.replace(",", "."));
     }
   }
