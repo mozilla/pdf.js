@@ -344,12 +344,18 @@ function getThumbnailSelector(pageNumber) {
   return `.thumbnailImageContainer[data-l10n-args^='{"page":${pageNumber}']`;
 }
 
-async function getSpanRectFromText(page, pageNumber, text) {
+async function getTextRunSelector(page, pageNumber) {
   const layer = `.page[data-page-number="${pageNumber}"] > .textLayer`;
+  // Wait for the text layer to finish rendering, in order to be sure that all
+  // the text runs are there when the callers use the selector.
   await page.waitForSelector(`${layer} .endOfContent`);
-  return page.evaluate(
-    (selector, content) => {
-      const spans = [...document.querySelectorAll(selector)];
+  return `${layer} span[dir]`;
+}
+
+async function getSpanRectFromText(page, pageNumber, text) {
+  return page.$$eval(
+    await getTextRunSelector(page, pageNumber),
+    (spans, content) => {
       // A span can also contain the spaces around its text.
       const span =
         spans.find(el => el.textContent === content) ??
@@ -374,7 +380,6 @@ async function getSpanRectFromText(page, pageNumber, text) {
       }
       return null;
     },
-    `${layer} span:not(:has(> span))`,
     text
   );
 }
@@ -898,22 +903,14 @@ async function firstPageOnTop(page) {
 }
 
 async function setCaretAt(page, pageNumber, text, position) {
-  // Wait for the text layer to finish rendering before trying to find the span.
-  await page.waitForSelector(
-    `.page[data-page-number="${pageNumber}"] .textLayer .endOfContent`
-  );
-  await page.evaluate(
-    (pageN, string, pos) => {
-      for (const el of document.querySelectorAll(
-        `.page[data-page-number="${pageN}"] > .textLayer > span`
-      )) {
-        if (el.textContent.replaceAll("\n", "") === string) {
-          window.getSelection().setPosition(el.firstChild, pos);
-          break;
-        }
-      }
+  await page.$$eval(
+    await getTextRunSelector(page, pageNumber),
+    (spans, string, pos) => {
+      const span = spans.find(
+        el => el.textContent.replaceAll("\n", "") === string
+      );
+      window.getSelection().setPosition(span.firstChild, pos);
     },
-    pageNumber,
     text,
     position
   );
