@@ -119,6 +119,9 @@ class PDFThumbnailViewer {
 
   #selectedPages = null;
 
+  // Ranges start at the current page until a thumbnail or checkbox is used.
+  #selectionAnchor = null;
+
   #cancelSelectionRectangle = null;
 
   #draggedImageX = 0;
@@ -417,16 +420,14 @@ class PDFThumbnailViewer {
         this.#toggleBar("status");
         const newPagesCount = this.#pagesMapper.pagesNumber;
         const insertedPagesCount = newPagesCount - pagesCount;
-        for (
-          let i = insertAfter + 1, ii = insertAfter + 1 + insertedPagesCount;
-          i < ii;
-          i++
-        ) {
-          this._thumbnails[i].checkbox.checked = true;
-          this.#selectPage(i + 1, true);
-        }
         if (insertedPagesCount) {
-          this.#updateCurrentPage(insertAfter + 2, /* force = */ true);
+          const firstInsertedPage = insertAfter + 2;
+          this.#selectPages(
+            firstInsertedPage,
+            true,
+            firstInsertedPage + insertedPagesCount - 1
+          );
+          this.#updateCurrentPage(firstInsertedPage, /* force = */ true);
         }
       },
       { once: true, ...internalOpt }
@@ -456,6 +457,7 @@ class PDFThumbnailViewer {
     const thumbnailView = this._thumbnails[this._currentPageNumber - 1];
     thumbnailView?.toggleCurrent(/* isCurrent = */ false);
     this._currentPageNumber = newPageNumber;
+    this.#selectionAnchor = null;
   }
 
   scrollThumbnailIntoView(pageNumber) {
@@ -492,8 +494,6 @@ class PDFThumbnailViewer {
         thumbnailView.div.scrollIntoView(SCROLL_OPTIONS);
       }
     }
-
-    this._currentPageNumber = pageNumber;
   }
 
   get pagesRotation() {
@@ -529,6 +529,7 @@ class PDFThumbnailViewer {
   #resetView() {
     this.#cancelSelectionRectangle?.();
     this._thumbnails = [];
+    this.#selectionAnchor = null;
     this._currentPageNumber = 1;
     this._pageLabels = null;
     this._pagesRotation = 0;
@@ -801,7 +802,7 @@ class PDFThumbnailViewer {
     this.#lastDraggedOverIndex = startPageNumber - 1;
     if (!this.#selectedPages?.has(startPageNumber)) {
       this.#pageNumberToRemove = startPageNumber;
-      this.#selectPage(startPageNumber, true);
+      this.#selectPages(startPageNumber, true);
     }
 
     for (const selected of this.#selectedPages) {
@@ -881,11 +882,6 @@ class PDFThumbnailViewer {
           selectedPages.has(lastDraggedOverIndex + 2))
       )
     ) {
-      this._thumbnails[this._currentPageNumber - 1]?.toggleCurrent(
-        /* isCurrent = */ false
-      );
-      this._currentPageNumber = -1;
-
       const newIndex = lastDraggedOverIndex + 1;
       const pagesToMove = Array.from(selectedPages).sort((a, b) => a - b);
       const pagesMapper = this.#pagesMapper;
@@ -912,7 +908,7 @@ class PDFThumbnailViewer {
     }
 
     if (!isNaN(this.#pageNumberToRemove)) {
-      this.#selectPage(this.#pageNumberToRemove, false);
+      this.#selectPages(this.#pageNumberToRemove, false);
       this.#pageNumberToRemove = NaN;
     }
   }
@@ -960,7 +956,7 @@ class PDFThumbnailViewer {
       // post-operation list may reappear at a different index in the restored
       // list.
       const currentThumb = this._thumbnails[this._currentPageNumber - 1];
-      currentThumb?.toggleCurrent(false);
+      this.#resetCurrentThumbnail(0);
 
       const fragment = document.createDocumentFragment();
       for (let i = 1, ii = this.#savedThumbnails.length; i <= ii; i++) {
@@ -1464,10 +1460,10 @@ class PDFThumbnailViewer {
           break;
         case "Enter":
         case " ":
-          if (!isCheckbox) {
-            this.#goToPage(e);
+          // A checkbox's native Space click can lose the Shift modifier.
+          if (!isCheckbox || (e.key === " " && e.shiftKey)) {
+            this.#activateThumbnail(e);
           }
-          // For checkboxes, let the default behavior handle toggling
           break;
         case "c":
           if (
@@ -1502,18 +1498,10 @@ class PDFThumbnailViewer {
           break;
       }
     });
-    this.container.addEventListener("click", e => {
-      const { target } = e;
-      if (target instanceof HTMLInputElement) {
-        const pageNumber = parseInt(
-          target.parentElement.getAttribute("page-number"),
-          10
-        );
-        this.#selectPage(pageNumber, target.checked);
-        return;
-      }
-      this.#goToPage(e);
-    });
+    this.container.addEventListener(
+      "click",
+      this.#activateThumbnail.bind(this)
+    );
     this.#addDragListeners();
     if (this.#enableSplitMerge) {
       this.scrollableContainer.addEventListener(
@@ -1736,17 +1724,21 @@ class PDFThumbnailViewer {
     );
   }
 
-  #selectPage(pageNumber, checked) {
+  #selectPages(firstPage, checked, lastPage = firstPage) {
     if (this.#hasUndoBarVisible) {
       this.#dismissUndo(/* mustUpdateStatus = */ false);
     }
-    const set = (this.#selectedPages ??= new Set());
-    if (checked) {
-      set.add(pageNumber);
-    } else {
-      set.delete(pageNumber);
+    const selectedPages = (this.#selectedPages ??= new Set());
+    const start = Math.min(firstPage, lastPage);
+    const end = Math.max(firstPage, lastPage);
+    for (let i = start; i <= end; i++) {
+      if (checked) {
+        selectedPages.add(i);
+      } else {
+        selectedPages.delete(i);
+      }
+      this._thumbnails[i - 1].toggleSelected(checked);
     }
-
     this.#updateSelectionStatus();
   }
 
@@ -2045,12 +2037,36 @@ class PDFThumbnailViewer {
     this.#lastDraggedOverIndex = NaN;
   }
 
-  #goToPage(e) {
-    const container = e.target.closest(".thumbnailImageContainer");
-    if (container) {
-      const pageNumber = parseInt(container.getAttribute("page-number"), 10);
-      this.linkService.goToPage(pageNumber);
+  #activateThumbnail(e) {
+    const control = e.target.closest(
+      ".thumbnailImageContainer, input[type=checkbox]"
+    );
+    if (!control) {
+      return;
+    }
+    const isCheckboxClick =
+      control instanceof HTMLInputElement && e.type === "click";
+    if (!isCheckboxClick) {
       stopEvent(e);
+      // Holding a key down must not repeatedly toggle the range.
+      if (e.shiftKey && e.repeat) {
+        return;
+      }
+    }
+
+    const pageNumber = Number(
+      control.parentElement.getAttribute("page-number")
+    );
+    const anchor = this.#selectionAnchor ?? this._currentPageNumber;
+    this.#selectionAnchor = pageNumber;
+
+    if (e.shiftKey && this.#enableSplitMerge && !this.#isInPasteMode) {
+      const checked = !this.#selectedPages?.has(pageNumber);
+      this.#selectPages(pageNumber, checked, anchor || pageNumber);
+    } else if (isCheckboxClick) {
+      this.#selectPages(pageNumber, control.checked);
+    } else {
+      this.linkService.goToPage(pageNumber);
     }
   }
 
