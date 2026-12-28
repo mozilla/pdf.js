@@ -1,0 +1,99 @@
+%PDF-1.7
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 370 190] /Contents 14 0 R /Resources << /Shading << /S6 6 0 R /S7 7 0 R /S8 8 0 R /S9 9 0 R /S10 10 0 R /S11 11 0 R /S12 12 0 R /S13 13 0 R >> >> >>
+endobj
+4 0 obj
+<< /FunctionType 3 /Domain [0 1] /Bounds [0.33 0.66] /Encode [0 1 0 1 0 1] /Functions [<< /FunctionType 2 /Domain [0 1] /C0 [0 0 1] /C1 [1 1 0] /N 1 >> << /FunctionType 2 /Domain [0 1] /C0 [1 1 0] /C1 [1 0.5 0] /N 1 >> << /FunctionType 2 /Domain [0 1] /C0 [1 0.5 0] /C1 [1 0 0] /N 1 >>] >>
+endobj
+5 0 obj
+<< /FunctionType 3 /Domain [0 1] /Bounds [0.25 0.5 0.75] /Encode [0 1 0 1 0 1 0 1] /Functions [<< /FunctionType 2 /Domain [0 1] /C0 [0 0 1] /C1 [0 0 1] /N 1 >> << /FunctionType 2 /Domain [0 1] /C0 [1 1 0] /C1 [1 1 0] /N 1 >> << /FunctionType 2 /Domain [0 1] /C0 [1 0.5 0] /C1 [1 0.5 0] /N 1 >> << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [1 0 0] /N 1 >>] >>
+endobj
+6 0 obj
+<< /ShadingType 4 /ColorSpace /DeviceRGB /BitsPerCoordinate 8 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 255 0 255 0 1] /Function 4 0 R /Length 33 /Filter /ASCIIHexDecode >>
+stream
+0000000000500a80000a50ff01505000>
+endstream
+endobj
+7 0 obj
+<< /ShadingType 4 /ColorSpace /DeviceRGB /BitsPerCoordinate 8 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 255 0 255 0 1] /Function 5 0 R /Length 33 /Filter /ASCIIHexDecode >>
+stream
+0000000000500a80000a50ff01505000>
+endstream
+endobj
+8 0 obj
+<< /ShadingType 5 /ColorSpace /DeviceRGB /BitsPerCoordinate 8 /BitsPerComponent 8 /VerticesPerRow 5 /Decode [0 255 0 255 0 1] /Function 4 0 R /Length 151 /Filter /ASCIIHexDecode >>
+stream
+00000014000728001f3c004750007f00140714140f2814273c144f50148700281f14282728283f3c286750289f003c47143c4f283c673c3c8f503cc700507f14508728509f3c50c75050ff>
+endstream
+endobj
+9 0 obj
+<< /ShadingType 5 /ColorSpace /DeviceRGB /BitsPerCoordinate 8 /BitsPerComponent 8 /VerticesPerRow 5 /Decode [0 255 0 255 0 1] /Function 5 0 R /Length 151 /Filter /ASCIIHexDecode >>
+stream
+00000014000728001f3c004750007f00140714140f2814273c144f50148700281f14282728283f3c286750289f003c47143c4f283c673c3c8f503cc700507f14508728509f3c50c75050ff>
+endstream
+endobj
+10 0 obj
+<< /ShadingType 6 /ColorSpace /DeviceRGB /BitsPerCoordinate 8 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 255 0 255 0 1] /Function 4 0 R /Length 59 /Filter /ASCIIHexDecode >>
+stream
+0000000a1900370050194637505050463750195000370a19000040ff80>
+endstream
+endobj
+11 0 obj
+<< /ShadingType 6 /ColorSpace /DeviceRGB /BitsPerCoordinate 8 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 255 0 255 0 1] /Function 5 0 R /Length 59 /Filter /ASCIIHexDecode >>
+stream
+0000000a1900370050194637505050463750195000370a19000040ff80>
+endstream
+endobj
+12 0 obj
+<< /ShadingType 7 /ColorSpace /DeviceRGB /BitsPerCoordinate 8 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 255 0 255 0 1] /Function 4 0 R /Length 75 /Filter /ASCIIHexDecode >>
+stream
+0000000a1900370050194637505050463750195000370a19001e1e1e37323237190040ff80>
+endstream
+endobj
+13 0 obj
+<< /ShadingType 7 /ColorSpace /DeviceRGB /BitsPerCoordinate 8 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 255 0 255 0 1] /Function 5 0 R /Length 75 /Filter /ASCIIHexDecode >>
+stream
+0000000a1900370050194637505050463750195000370a19001e1e1e37323237190040ff80>
+endstream
+endobj
+14 0 obj
+<< /Length 238 >>
+stream
+q 1 0 0 1 10 100 cm /S6 sh Q
+q 1 0 0 1 10 10 cm /S7 sh Q
+q 1 0 0 1 100 100 cm /S8 sh Q
+q 1 0 0 1 100 10 cm /S9 sh Q
+q 1 0 0 1 190 100 cm /S10 sh Q
+q 1 0 0 1 190 10 cm /S11 sh Q
+q 1 0 0 1 280 100 cm /S12 sh Q
+q 1 0 0 1 280 10 cm /S13 sh Q
+endstream
+endobj
+xref
+0 15
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000323 00000 n 
+0000000628 00000 n 
+0000001006 00000 n 
+0000001249 00000 n 
+0000001492 00000 n 
+0000001857 00000 n 
+0000002222 00000 n 
+0000002492 00000 n 
+0000002762 00000 n 
+0000003048 00000 n 
+0000003334 00000 n 
+trailer
+<< /Size 15 /Root 1 0 R >>
+startxref
+3623
+%%EOF
