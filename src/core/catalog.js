@@ -1187,6 +1187,51 @@ class Catalog {
     return null;
   }
 
+  async getFileAttachmentAnnotation(page, annotation) {
+    let pageIndex = page;
+    if (typeof page === "string") {
+      const dest = this.getDestination(
+        stringToPDFString(page, /* keepEscapeSequence = */ true)
+      );
+      const pageRef = dest?.[0];
+      pageIndex =
+        pageRef instanceof Ref ? await this.getPageIndex(pageRef) : pageRef;
+    }
+
+    if (!Number.isInteger(pageIndex) || pageIndex < 0) {
+      return null;
+    }
+    const { pdfManager, xref } = this;
+    const numPages = await pdfManager.ensureDoc("numPages");
+    if (pageIndex >= numPages) {
+      return null;
+    }
+    const targetPage = await pdfManager.getPage(pageIndex);
+    const annotations = await pdfManager.ensure(targetPage, "annotations");
+
+    if (typeof annotation === "number") {
+      const dict = await xref.fetchIfRefAsync(annotations[annotation]);
+      return dict instanceof Dict &&
+        isName(dict.get("Subtype"), "FileAttachment")
+        ? dict
+        : null;
+    }
+
+    const name = stringToPDFString(annotation);
+    for (const ref of annotations) {
+      const dict = await xref.fetchIfRefAsync(ref);
+      const id = dict instanceof Dict ? dict.get("NM") : null;
+      if (
+        typeof id === "string" &&
+        stringToPDFString(id) === name &&
+        isName(dict.get("Subtype"), "FileAttachment")
+      ) {
+        return dict;
+      }
+    }
+    return null;
+  }
+
   get rawEmbeddedFiles() {
     const obj = this.#catDict.get("Names");
     if (!(obj instanceof Dict) || !obj.has("EmbeddedFiles")) {
@@ -1808,6 +1853,7 @@ class Catalog {
     resultObj,
     docBaseUrl = null,
     docAttachments = null,
+    onFileAttachmentTarget = null,
   }) {
     if (!(destDict instanceof Dict)) {
       warn("parseDestDictionary: `destDict` must be a dictionary.");
@@ -1907,6 +1953,7 @@ class Catalog {
           const MAX_TARGETS = 10;
           const targetRefs = new RefSet();
           const ids = [];
+          let fileAttachmentTarget = null;
           let currDict = action;
 
           while (true) {
@@ -1926,19 +1973,51 @@ class Catalog {
             const relationship = target.get("R");
             const name = target.get("N");
 
-            if (!isName(relationship, "C") || typeof name !== "string") {
+            if (!isName(relationship, "C")) {
               break;
             }
-            if (ids.length > MAX_TARGETS) {
+            if (ids.length + Number(!!fileAttachmentTarget) > MAX_TARGETS) {
               warn(`Max /GoToE target depth limit reached.`);
               break;
             }
-            ids.push(stringToPDFString(name, /* keepEscapeSequence = */ true));
+            if (typeof name === "string") {
+              ids.push(
+                stringToPDFString(name, /* keepEscapeSequence = */ true)
+              );
+            } else if (
+              onFileAttachmentTarget &&
+              !fileAttachmentTarget &&
+              !ids.length
+            ) {
+              const page = target.get("P");
+              const annotation = target.get("A");
+              if (
+                !(
+                  typeof page === "string" ||
+                  (Number.isInteger(page) && page >= 0)
+                ) ||
+                !(
+                  typeof annotation === "string" ||
+                  (Number.isInteger(annotation) && annotation >= 0)
+                )
+              ) {
+                break;
+              }
+              fileAttachmentTarget = { page, annotation };
+            } else {
+              break;
+            }
 
             currDict = target;
           }
 
-          if (docAttachments && ids.length) {
+          if (fileAttachmentTarget) {
+            onFileAttachmentTarget({
+              ...fileAttachmentTarget,
+              ids,
+              dest: fetchRemoteDest(action),
+            });
+          } else if (docAttachments && ids.length) {
             resultObj.attachmentIds = ids;
             resultObj.attachment = docAttachments.get(ids[0]);
 

@@ -1,0 +1,79 @@
+%PDF-1.7
+% Test fixture
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /Dests << /attachments [4 0 R /Fit] >> /Names << /EmbeddedFiles << /Names [(named.pdf) 10 0 R] >> >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [5 0 R 6 0 R 7 0 R 8 0 R] >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [9 0 R] >>
+endobj
+5 0 obj
+<< /Type /Annot /Subtype /Link /Rect [0 160 140 180] /A << /S /GoToE /D [0 /Fit] /T << /R /C /P 1 /A 0 >> >> >>
+endobj
+6 0 obj
+<< /Type /Annot /Subtype /Link /Rect [0 130 140 150] /A << /S /GoToE /D [0 /Fit] /T << /R /C /P (attachments) /A (pdf-attachment) >> >> >>
+endobj
+7 0 obj
+<< /Type /Annot /Subtype /Link /Rect [0 100 140 120] /A << /S /GoToE /D [0 /Fit] /T << /R /C /N (named.pdf) >> >> >>
+endobj
+8 0 obj
+<< /Type /Annot /Subtype /Link /Rect [0 70 140 90] /A << /S /GoToE /D [0 /Fit] /T << /R /C /P 1 /A 99 >> >> >>
+endobj
+9 0 obj
+<< /Type /Annot /Subtype /FileAttachment /Rect [0 0 20 20] /NM (pdf-attachment) /FS 10 0 R >>
+endobj
+10 0 obj
+<< /Type /Filespec /F (attachment.pdf) /EF << /F 11 0 R >> >>
+endobj
+11 0 obj
+<< /Length 344 /Type /EmbeddedFile /Subtype /application#2Fpdf >>
+stream
+%PDF-1.7
+% Test fixture
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>
+endobj
+xref
+0 4
+0000000000 65535 f 
+0000000024 00000 n 
+0000000073 00000 n 
+0000000130 00000 n 
+trailer
+<< /Root 1 0 R /Size 4 >>
+startxref
+201
+%%EOF
+
+endstream
+endobj
+xref
+0 12
+0000000000 65535 f 
+0000000024 00000 n 
+0000000174 00000 n 
+0000000237 00000 n 
+0000000342 00000 n 
+0000000429 00000 n 
+0000000556 00000 n 
+0000000710 00000 n 
+0000000842 00000 n 
+0000000968 00000 n 
+0000001077 00000 n 
+0000001155 00000 n 
+trailer
+<< /Root 1 0 R /Size 12 >>
+startxref
+1599
+%%EOF

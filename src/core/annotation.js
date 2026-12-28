@@ -180,6 +180,24 @@ class AnnotationFactory {
         [xref, annotationGlobals.globalColorSpaceCache]
       );
     }
+    // A GoToE target can point to a file attachment on another page.
+    if (
+      annotation instanceof LinkAnnotation &&
+      annotation.fileAttachmentTarget
+    ) {
+      const { page, annotation: target } = annotation.fileAttachmentTarget;
+      const fileAttachment = await annotationGlobals.pdfManager.ensureCatalog(
+        "getFileAttachmentAnnotation",
+        [page, target]
+      );
+      if (fileAttachment) {
+        await annotationGlobals.pdfManager.ensure(
+          annotation,
+          "setFileAttachment",
+          [fileAttachment, annotationGlobals]
+        );
+      }
+    }
     const data = annotation?.data;
     if (data && Object.hasOwn(data, "richText")) {
       const { richText } = data;
@@ -4422,7 +4440,26 @@ class LinkAnnotation extends Annotation {
       resultObj: this.data,
       docBaseUrl: annotationGlobals.baseUrl,
       docAttachments: annotationGlobals.attachments,
+      onFileAttachmentTarget: target => {
+        this.fileAttachmentTarget = target;
+      },
     });
+  }
+
+  setFileAttachment(dict, annotationGlobals) {
+    const spec = dict.get("FS");
+    const ids = this._getAttachmentId(
+      spec,
+      dict.getRaw("FS"),
+      annotationGlobals
+    );
+    if (ids) {
+      this.data.attachmentIds = ids.concat(this.fileAttachmentTarget.ids);
+      this.data.attachment = new FileSpec(spec).serializable;
+      if (this.fileAttachmentTarget.dest) {
+        this.data.attachmentDest = this.fileAttachmentTarget.dest;
+      }
+    }
   }
 
   get overlaysTextContent() {

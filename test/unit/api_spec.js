@@ -5216,6 +5216,30 @@ describe("api", function () {
       await loadingTask.destroy();
     });
 
+    it("follows GoToE links to file attachment annotations (issue 22869)", async function () {
+      const loadingTask = getDocument(buildGetDocumentParams("issue22869.pdf"));
+      const pdfDoc = await loadingTask.promise;
+      const pdfPage = await pdfDoc.getPage(1);
+      // The attachment is on a page whose annotations have not been loaded.
+      const [byIndex, byName, embedded, missing] =
+        await pdfPage.getAnnotations();
+
+      expect(byIndex.attachment?.filename).toBe("attachment.pdf");
+      expect(byName.attachmentIds).toEqual(byIndex.attachmentIds);
+      expect(byIndex.attachmentDest).toEqual('[0,{"name":"Fit"}]');
+      expect(byName.attachmentDest).toEqual(byIndex.attachmentDest);
+      expect(embedded.attachmentIds).toEqual(["named.pdf"]);
+      expect(missing.attachmentIds).toBeUndefined();
+
+      const content = await pdfDoc.getAttachmentContent(byIndex.attachmentIds);
+      expect(content).toBeInstanceOf(Uint8Array);
+      expect(content).toEqual(
+        await pdfDoc.getAttachmentContent(embedded.attachmentIds)
+      );
+
+      await loadingTask.destroy();
+    });
+
     it("gets FileAttachment annotation content that stays readable after cleanup", async function () {
       // The embedded files are reachable only via the annotations (no catalog
       // `/Names` tree), so their content must survive `cleanup` by being
