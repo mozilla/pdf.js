@@ -1439,6 +1439,15 @@ describe("Scripting", function () {
     });
 
     describe("scand", function () {
+      async function checkScand(outputFormat, cases) {
+        for (const [format, input, expected] of cases) {
+          const value = await myeval(
+            `util.printd("${outputFormat}", util.scand("${format}", "${input}"))`
+          );
+          expect(value).withContext(`${input} (${format})`).toEqual(expected);
+        }
+      }
+
       it("should parse a date according to a format", async () => {
         const date = new Date("Sun Apr 15 2007 03:14:15");
         let value = await myeval(
@@ -1509,6 +1518,86 @@ describe("Scripting", function () {
           `["3:30 pm", "4:45 pm", "9:15 pm"].map(d => util.scand("h:MM tt", d).getHours())`
         );
         expect(value).toEqual([15, 16, 21]);
+      });
+
+      it("should accept variations in spacing, precision and AM/PM markers", async () => {
+        await checkScand("HH:MM:ss", [
+          ["h:MM tt", "3:30pm", "15:30:00"],
+          ["h:MM tt", "12:05AM", "00:05:00"],
+          ["h:MM tt", "3:30", "03:30:00"],
+          ["h:MM tt", "15:30", "15:30:00"],
+          ["h:MM tt", "3:30 p.m.", "15:30:00"],
+          ["h:MM tt", "3:30p", "15:30:00"],
+          ["h:MM tt", "3 PM", "15:00:00"],
+          ["h:MMtt", "3:30 pm", "15:30:00"],
+          ["h:MM:ss tt", "3:30pm", "15:30:00"],
+          ["m/d/yy h:MM tt", "5/6/2020 3:30pm", "15:30:00"],
+          ["mmm d, yyyy h:MM tt", "5 apr 2020 3:30", "03:30:00"],
+        ]);
+      });
+
+      it("should recognize months across date formats", async () => {
+        await checkScand("yyyy-mm-dd", [
+          ["d-mmm-yy", "5-feb-12", "2012-02-05"],
+          ["d-mmmm-yy", "5-FEBRUARY-12", "2012-02-05"],
+          ["d-mmm-yy", "5-February-2012", "2012-02-05"],
+          ["d-mmm-yy", "5feb12", "2012-02-05"],
+          ["d-mmm-yy", "5-sept-12", "2012-09-05"],
+          ["d-mmm-yy", "5/2/12", "2012-02-05"],
+          ["d-mmm-yy", "mardi 5 Feb 2019", "2019-02-05"],
+          ["mmmm d, yyyy", "5 may 2012", "2012-05-05"],
+          ["mm/dd/yyyy", "5 Feb 2012", "2012-02-05"],
+          ["d/m/yy", "5 Feb 12 3pm", "2012-02-05"],
+          ["m/d/yy h:MM tt", "Feb 5, 12 3:05:00 pm", "2012-02-05"],
+          ["mmm", "February", "2000-02-01"],
+          ["mmmm", "Sept", "2000-09-01"],
+        ]);
+      });
+
+      it("should preserve the day of the month before or after a weekday", async () => {
+        await checkScand("yyyy-mm-dd", [
+          ["dddd, mmmm d, yyyy", "sunday, february 5, 2012", "2012-02-05"],
+          ["mm/dd/yyyy ddd", "02/05/2012 sun", "2012-02-05"],
+          ["yyyy-mm-dd dddd", "2012-02-05 Sunday", "2012-02-05"],
+          ["yyyy-mm-dd dddd", "2012-02-19 Sunday", "2012-02-19"],
+          ["dddd, m/d/yy", "Sun 2/5/12", "2012-02-05"],
+          ["dddd, mmmm d, yy", "Feb 5, 12", "2012-02-05"],
+        ]);
+      });
+
+      it("should use the first matching weekday when the day is omitted", async () => {
+        await checkScand("yyyy-mm-dd", [
+          ["dddd", "Sunday", "2000-01-02"],
+          ["dddd", "monday", "2000-01-03"],
+          ["ddd", "Sat", "2000-01-01"],
+          ["yyyy dddd", "2024 Monday", "2024-01-01"],
+          ["mmmm yyyy dddd", "February 2012 Sunday", "2012-02-05"],
+        ]);
+      });
+
+      it("should use the month name when the date has more fields than the format", async () => {
+        await checkScand("mm-dd", [
+          ["d-mmm", "5 feb 12", "02-05"],
+          ["d-mmm", "5 mar 12", "03-05"],
+          ["d-mmm", "mar 5 12", "03-05"],
+          ["mmm d", "feb 5 12", "02-05"],
+          ["m/d", "5 feb 12", "02-05"],
+          ["mmm", "mar 5", "03-01"],
+        ]);
+      });
+
+      it("should ignore weekday names starting with a month abbreviation", async () => {
+        await checkScand("mm-dd", [
+          ["d/m/yy", "mardi 5/6/12", "06-05"],
+          ["d/m/yy", "5/6/12 mardi", "06-05"],
+          ["d/m/yy", "mar. 5/6/12 3:30", "06-05"],
+          ["d-mmm-yy", "5/6/12 mar.", "06-05"],
+          ["mmm d, yyyy", "mar. 6/5/2012", "06-05"],
+          ["m/d/yy h:MM tt", "mar. 6/5/12 3pm", "06-05"],
+          ["d-mmm", "mar. 5/6", "06-05"],
+          ["d-mmm", "mar. 5-6", "06-05"],
+          ["mmm d", "6/5 mar.", "06-05"],
+        ]);
       });
 
       it("should handle a format with repeated specifiers", async () => {
