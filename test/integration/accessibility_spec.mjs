@@ -21,6 +21,24 @@ async function isStructTreeVisible(page) {
 }
 
 describe("accessibility", () => {
+  describe("checkbox accessible name", () => {
+    it("must use the field tooltip on the input", async () => {
+      await withPages(
+        "bug1883609.pdf",
+        "[data-annotation-id='14R'] input",
+        async (browserName, page) => {
+          const title = await page.$eval(
+            "[data-annotation-id='14R'] input",
+            el => el.title
+          );
+          expect(title)
+            .withContext("In " + browserName)
+            .toEqual("Car driving license");
+        }
+      );
+    });
+  });
+
   describe("structure tree", () => {
     it("maps headings and paragraphs to text runs", async () => {
       await withPages(

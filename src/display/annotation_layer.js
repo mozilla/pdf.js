@@ -2122,6 +2122,11 @@ class CheckboxWidgetAnnotationElement extends WidgetAnnotationElement {
     }
     element.setAttribute("exportValue", data.exportValue);
     element.tabIndex = 0;
+    if (data.alternativeText) {
+      element.title = data.alternativeText;
+    }
+    // Set the id and the structure tree attributes on the control itself.
+    this.contentElement = element;
 
     element.addEventListener("change", event => {
       const { name, checked } = event.target;
