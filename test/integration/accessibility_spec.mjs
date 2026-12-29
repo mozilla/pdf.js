@@ -13,7 +13,12 @@
  * limitations under the License.
  */
 
-import { awaitPromise, waitForPageRendered, withPages } from "./test_utils.mjs";
+import {
+  awaitPromise,
+  waitForPageRendered,
+  withPages,
+  withStructTree,
+} from "./test_utils.mjs";
 
 async function isStructTreeVisible(page) {
   const tree = await page.waitForSelector(".structTree");
@@ -23,9 +28,8 @@ async function isStructTreeVisible(page) {
 describe("accessibility", () => {
   describe("structure tree", () => {
     it("maps headings and paragraphs to text runs", async () => {
-      await withPages(
+      await withStructTree(
         "structure_simple.pdf",
-        ".structTree",
         async (browserName, page) => {
           expect(await isStructTreeVisible(page))
             .withContext(`In ${browserName}`)
@@ -66,9 +70,8 @@ describe("accessibility", () => {
     });
 
     it("keeps the structure tree visible after zooming", async () => {
-      await withPages(
+      await withStructTree(
         "structure_simple.pdf",
-        ".structTree",
         async (browserName, page) => {
           for (let i = 0; i < 8; i++) {
             const handle = await waitForPageRendered(page);
@@ -83,36 +86,29 @@ describe("accessibility", () => {
     });
 
     it("uses a rowheader for a TH in a table body", async () => {
-      await withPages(
-        "bug2014080.pdf",
-        ".structTree",
-        async (browserName, page) => {
-          const roles = await page.$eval(
-            '.structTree [role="table"]',
-            table => {
-              const childRoles = node =>
-                Array.from(node.children, child => child.role);
-              const [head, body] = table.children;
-              return [
-                childRoles(table),
-                childRoles(head),
-                childRoles(head.firstElementChild),
-                childRoles(body),
-                childRoles(body.firstElementChild),
-              ];
-            }
-          );
-          expect(roles)
-            .withContext(browserName)
-            .toEqual([
-              ["rowgroup", "rowgroup"],
-              ["row"],
-              ["columnheader", "columnheader", "columnheader"],
-              ["row", "row", "row", "row", "row"],
-              ["rowheader", "cell", "cell"],
-            ]);
-        }
-      );
+      await withStructTree("bug2014080.pdf", async (browserName, page) => {
+        const roles = await page.$eval('.structTree [role="table"]', table => {
+          const childRoles = node =>
+            Array.from(node.children, child => child.role);
+          const [head, body] = table.children;
+          return [
+            childRoles(table),
+            childRoles(head),
+            childRoles(head.firstElementChild),
+            childRoles(body),
+            childRoles(body.firstElementChild),
+          ];
+        });
+        expect(roles)
+          .withContext(browserName)
+          .toEqual([
+            ["rowgroup", "rowgroup"],
+            ["row"],
+            ["columnheader", "columnheader", "columnheader"],
+            ["row", "row", "row", "row", "row"],
+            ["rowheader", "cell", "cell"],
+          ]);
+      });
     });
   });
 
@@ -191,9 +187,8 @@ describe("accessibility", () => {
 
   describe("text layer", () => {
     it("positions a tagged image in the text layer", async () => {
-      await withPages(
+      await withStructTree(
         "bug1708040.pdf",
-        ".structTree",
         async (browserName, page) => {
           expect(await isStructTreeVisible(page))
             .withContext(`In ${browserName}`)
@@ -261,9 +256,8 @@ describe("accessibility", () => {
 
   describe("MathML", () => {
     it("inserts embedded MathML from a LaTeX associated file", async () => {
-      await withPages(
+      await withStructTree(
         "bug1937438_af_from_latex.pdf",
-        ".structTree",
         async (browserName, page) => {
           const mathML = await page.$eval(
             "span.structTree span[aria-owns='p58R_mc13'] > math",
@@ -304,9 +298,8 @@ describe("accessibility", () => {
     });
 
     it("builds MathML from tags in the structure tree", async () => {
-      await withPages(
+      await withStructTree(
         "bug1937438_mml_from_latex.pdf",
-        ".structTree",
         async (browserName, page) => {
           const mathML = await page.$eval(
             "span.structTree span[role='group'] span[role='group']:last-child > span math",
@@ -348,83 +341,71 @@ describe("accessibility", () => {
     });
 
     it("must check that there's no alt-text on the MathML node", async () => {
-      await withPages(
-        "bug2004951.pdf",
-        ".structTree",
-        async (browserName, page) => {
-          const ariaLabel = await page.$eval(
-            "span[aria-owns='p3R_mc2']",
-            el => el.getAttribute("aria-label") || ""
-          );
-          expect(ariaLabel).withContext(`In ${browserName}`).toEqual("");
-        }
-      );
+      await withStructTree("bug2004951.pdf", async (browserName, page) => {
+        const ariaLabel = await page.$eval(
+          "span[aria-owns='p3R_mc2']",
+          el => el.getAttribute("aria-label") || ""
+        );
+        expect(ariaLabel).withContext(`In ${browserName}`).toEqual("");
+      });
     });
 
     it("must check that the text in text layer is aria-hidden", async () => {
-      await withPages(
-        "bug2009627.pdf",
-        ".structTree",
-        async (browserName, page) => {
-          const ariaHidden = await page.evaluate(() =>
-            Array.from(
-              document.querySelectorAll(".structTree :has(> math)"),
-              el =>
-                document
-                  .getElementById(el.getAttribute("aria-owns"))
-                  .getAttribute("aria-hidden")
-            )
-          );
-          expect(ariaHidden)
-            .withContext(`In ${browserName}`)
-            .toEqual(["true", "true", "true"]);
-        }
-      );
+      await withStructTree("bug2009627.pdf", async (browserName, page) => {
+        const ariaHidden = await page.evaluate(() =>
+          Array.from(
+            document.querySelectorAll(".structTree :has(> math)"),
+            el =>
+              document
+                .getElementById(el.getAttribute("aria-owns"))
+                .getAttribute("aria-hidden")
+          )
+        );
+        expect(ariaHidden)
+          .withContext(`In ${browserName}`)
+          .toEqual(["true", "true", "true"]);
+      });
     });
 
     it("must check that the MathML is not duplicated in the struct tree", async () => {
-      await withPages(
-        "bug2025674.pdf",
-        ".structTree",
-        async (browserName, page) => {
-          // The Formula node has both AF MathML and struct tree children.
-          // When AF MathML is present, children must not be walked to avoid
-          // rendering the math content twice in the accessibility tree.
-          const mathCount = await page.evaluate(
-            () => document.querySelectorAll(".structTree math").length
-          );
-          expect(mathCount).withContext(`In ${browserName}`).toBe(1);
+      await withStructTree("bug2025674.pdf", async (browserName, page) => {
+        // The Formula node has both AF MathML and struct tree children.
+        // When AF MathML is present, children must not be walked to avoid
+        // rendering the math content twice in the accessibility tree.
+        const mathCount = await page.evaluate(
+          () => document.querySelectorAll(".structTree math").length
+        );
+        expect(mathCount).withContext(`In ${browserName}`).toBe(1);
 
-          // All text layer elements referenced by the formula subtree must
-          // be aria-hidden so screen readers don't read both the MathML and
-          // the underlying text content.
-          const allHidden = await page.evaluate(() => {
-            const ids = [];
-            for (const el of document.querySelectorAll(
-              ".structTree [aria-owns]"
-            )) {
-              if (el.closest("math")) {
-                ids.push(el.getAttribute("aria-owns"));
-              }
+        // All text layer elements referenced by the formula subtree must
+        // be aria-hidden so screen readers don't read both the MathML and
+        // the underlying text content.
+        const allHidden = await page.evaluate(() => {
+          const ids = [];
+          for (const el of document.querySelectorAll(
+            ".structTree [aria-owns]"
+          )) {
+            if (el.closest("math")) {
+              ids.push(el.getAttribute("aria-owns"));
             }
-            // Also collect ids from the formula span itself.
-            for (const el of document.querySelectorAll(
-              ".structTree span:has(> math)"
-            )) {
-              const owned = el.getAttribute("aria-owns");
-              if (owned) {
-                ids.push(owned);
-              }
+          }
+          // Also collect ids from the formula span itself.
+          for (const el of document.querySelectorAll(
+            ".structTree span:has(> math)"
+          )) {
+            const owned = el.getAttribute("aria-owns");
+            if (owned) {
+              ids.push(owned);
             }
-            return ids.every(
-              id =>
-                document.getElementById(id)?.getAttribute("aria-hidden") ===
-                "true"
-            );
-          });
-          expect(allHidden).withContext(`In ${browserName}`).toBeTrue();
-        }
-      );
+          }
+          return ids.every(
+            id =>
+              document.getElementById(id)?.getAttribute("aria-hidden") ===
+              "true"
+          );
+        });
+        expect(allHidden).withContext(`In ${browserName}`).toBeTrue();
+      });
     });
   });
 });

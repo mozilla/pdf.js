@@ -205,6 +205,10 @@ function getTextLayerFonts(page) {
   });
 }
 
+function withStructTree(filename, callback, params) {
+  return withPages(filename, ".structTree", callback, params);
+}
+
 async function closeSinglePage(page) {
   try {
     const coverage = await page.evaluate(async () => {
@@ -1369,4 +1373,5 @@ export {
   waitForTooltipToBe,
   waitForUnselectedEditor,
   withPages,
+  withStructTree,
 };
