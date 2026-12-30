@@ -1474,6 +1474,15 @@ class Font {
       for (const [charCode, fontCharCode] of map) {
         toUnicode.set(charCode, fontCharCode);
       }
+      if (!(this.toUnicode instanceof IdentityToUnicodeMap)) {
+        // `map` only contains the first code point, keep the whole strings.
+        this.toUnicode.forEach(charCode => {
+          const str = this.toUnicode.get(charCode);
+          if (str.length > 1) {
+            toUnicode.set(charCode, str);
+          }
+        });
+      }
       this.toUnicode = new ToUnicodeMap(toUnicode);
     } else if (/Symbol/i.test(fontName)) {
       // The non-embedded SymbolMT font in issue 21523 uses Identity encoding
@@ -3925,6 +3934,17 @@ class Font {
     }
     if (this.#generatedCodePoints?.has(fontChar.codePointAt(0))) {
       isInFont = true;
+    }
+    // Without a font file, draw all characters of a multi-character /ToUnicode
+    // entry, since `toFontChar` only contains the first one (issue 22894).
+    if (
+      this.#withoutFile &&
+      this.composite &&
+      hasExplicitToUnicode &&
+      typeof mappedUnicode === "string" &&
+      mappedUnicode.startsWith(fontChar)
+    ) {
+      fontChar = mappedUnicode;
     }
 
     let isRotated = false;
