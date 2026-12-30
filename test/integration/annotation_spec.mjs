@@ -335,9 +335,7 @@ describe("Annotation and storage", () => {
             }, pageNumber);
 
             // Need to wait to have a displayed text input.
-            await page.waitForSelector(getSelector(textId), {
-              timeout: 0,
-            });
+            await page.waitForSelector(getSelector(textId), { timeout: 0 });
 
             const text = await page.$eval(getSelector(textId), el => el.value);
             expect(text).withContext(`In ${browserName}`).toEqual(text1);
@@ -374,9 +372,7 @@ describe("Annotation and storage", () => {
             }, pageNumber);
 
             // Need to wait to have a displayed text input.
-            await page.waitForSelector(getSelector(textId), {
-              timeout: 0,
-            });
+            await page.waitForSelector(getSelector(textId), { timeout: 0 });
 
             const text = await page.$eval(getSelector(textId), el => el.value);
             expect(text)

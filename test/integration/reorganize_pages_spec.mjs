@@ -1512,9 +1512,7 @@ describe("Reorganize Pages View", () => {
 
           await page.waitForSelector(
             "#thumbnailsView .thumbnailImageContainer:focus",
-            {
-              visible: true,
-            }
+            { visible: true }
           );
         })
       );
@@ -1540,9 +1538,7 @@ describe("Reorganize Pages View", () => {
 
           await page.waitForSelector(
             "#thumbnailsView .thumbnailImageContainer:focus",
-            {
-              visible: true,
-            }
+            { visible: true }
           );
         })
       );
@@ -1707,9 +1703,7 @@ describe("Reorganize Pages View", () => {
           // All checkboxes should be unchecked.
           await page.waitForSelector(
             "#thumbnailsView:not(:has(input:checked))",
-            {
-              visible: true,
-            }
+            { visible: true }
           );
         })
       );

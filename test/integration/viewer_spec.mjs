@@ -1781,9 +1781,7 @@ describe("PDF viewer", () => {
     it("must check that printing is disallowed", async () => {
       await Promise.all(
         pages.map(async ([browserName, page]) => {
-          await page.waitForSelector("#printButton", {
-            visible: true,
-          });
+          await page.waitForSelector("#printButton", { visible: true });
 
           const selector = "#passwordDialog input#password";
           await page.waitForSelector(selector, { visible: true });
@@ -1793,12 +1791,8 @@ describe("PDF viewer", () => {
           await page.waitForSelector(".textLayer .endOfContent");
 
           // The print button should be hidden.
-          await page.waitForSelector("#printButton", {
-            hidden: true,
-          });
-          await page.waitForSelector("#secondaryPrint", {
-            hidden: true,
-          });
+          await page.waitForSelector("#printButton", { hidden: true });
+          await page.waitForSelector("#secondaryPrint", { hidden: true });
 
           const hasThrown = await page.evaluate(() => {
             try {

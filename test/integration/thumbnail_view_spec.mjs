@@ -154,9 +154,7 @@ describe("PDF Thumbnail View", () => {
             const thumbSelector = getThumbnailSelector(pageNum);
             await page.waitForSelector(
               `${thumbSelector} > img[src^="blob:http:"]`,
-              {
-                visible: true,
-              }
+              { visible: true }
             );
           }
         })
