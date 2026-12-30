@@ -2494,6 +2494,54 @@ describe("PDF viewer", () => {
     });
   });
 
+  describe("Showing/hiding treeItems should work after reseting all layers", () => {
+    let pages;
+
+    beforeEach(async () => {
+      pages = await loadAndWait("bug1737260.pdf", "#viewsManagerToggleButton");
+    });
+
+    afterEach(async () => {
+      await closePages(pages);
+    });
+
+    it("treeItemToggler should work after resetting all layers", async () => {
+      await Promise.all(
+        pages.map(async ([browserName, page]) => {
+          await openLayersView(page);
+
+          // Check that the treeItems are visible initially.
+          await page.waitForSelector(
+            "#layersView .treeItemToggler:not(.treeItemsHidden)"
+          );
+
+          const handle = await createPromise(page, resolve => {
+            window.PDFViewerApplication.eventBus.on("layersloaded", resolve, {
+              once: true,
+            });
+          });
+          // Double-click the title label to reset layers to their default
+          // state.
+          await page.click("#viewsManagerHeaderLabel", { count: 2 });
+          await awaitPromise(handle);
+
+          // Check that the treeItems are still visible after resetting.
+          await page.waitForSelector(
+            "#layersView .treeItemToggler:not(.treeItemsHidden)"
+          );
+
+          await page.$eval("#layersView .treeItemToggler", toggler =>
+            toggler.click()
+          );
+          // Check that clicking on the treeItemToggler hides the treeItems.
+          await page.waitForSelector(
+            "#layersView .treeItemToggler.treeItemsHidden"
+          );
+        })
+      );
+    });
+  });
+
   describe("PDFPrintService", () => {
     let pages;
 

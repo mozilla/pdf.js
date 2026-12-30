@@ -19,6 +19,8 @@ import { stopEvent } from "pdfjs-lib";
 const TREEITEM_SELECTED_CLASS = "selected";
 
 class BaseTreeViewer {
+  #evtAC = null;
+
   constructor(options) {
     if (
       (typeof PDFJSDev === "undefined" || PDFJSDev.test("TESTING")) &&
@@ -43,6 +45,9 @@ class BaseTreeViewer {
     // Ensure that the left (right in RTL locales) margin is always reset,
     // to prevent incorrect tree alignment if a new document is opened.
     this.container.classList.remove("withNesting");
+
+    this.#evtAC?.abort();
+    this.#evtAC = null;
   }
 
   /**
@@ -120,18 +125,24 @@ class BaseTreeViewer {
     if (hasAnyNesting) {
       this.container.classList.add("withNesting");
       this._lastToggleIsShow = !fragment.querySelector(".treeItemsHidden");
-      this.container.addEventListener("click", e => {
-        const { target } = e;
-        if (!target.classList.contains("treeItemToggler")) {
-          return;
-        }
-        stopEvent(e);
-        target.classList.toggle("treeItemsHidden");
-        if (e.shiftKey) {
-          const shouldShowAll = !target.classList.contains("treeItemsHidden");
-          this._toggleTreeItem(target.parentNode, shouldShowAll);
-        }
-      });
+
+      this.#evtAC = new AbortController();
+      this.container.addEventListener(
+        "click",
+        e => {
+          const { target } = e;
+          if (!target.classList.contains("treeItemToggler")) {
+            return;
+          }
+          stopEvent(e);
+          target.classList.toggle("treeItemsHidden");
+          if (e.shiftKey) {
+            const shouldShowAll = !target.classList.contains("treeItemsHidden");
+            this._toggleTreeItem(target.parentNode, shouldShowAll);
+          }
+        },
+        { signal: this.#evtAC.signal }
+      );
     }
     // Pause translation when inserting the tree into the DOM.
     this._l10n.pause();
