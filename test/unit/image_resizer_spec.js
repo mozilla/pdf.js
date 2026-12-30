@@ -125,6 +125,21 @@ describe("image_resizer", function () {
     });
   });
 
+  describe("needsToBeResized", function () {
+    it("honours an explicit max area below MIN_IMAGE_DIM^2", function () {
+      // MIN_IMAGE_DIM only applies to auto-detected canvas limits, not to an
+      // explicitly configured canvasMaxAreaInBytes (issue 22844).
+      const maxArea = 1536 * 1536;
+      const limited = new ImageResizer({
+        canvasMaxAreaInBytes: maxArea * 4,
+      });
+
+      expect(limited.needsToBeResized(2000, 2000)).toEqual(true);
+      expect(limited.needsToBeResized(1536, 1536)).toEqual(false);
+      expect(limited.getReducePower(2000, 2000)).toEqual(1);
+    });
+  });
+
   describe("getReducePower", function () {
     // Canvas limits depend on the runtime, so derive expectations from them.
 

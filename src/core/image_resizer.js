@@ -62,9 +62,9 @@ class ImageResizer {
     if (this.#maxArea === null) {
       return ImageResizer.#needsToBeResized(width, height);
     }
-    if (width <= MIN_IMAGE_DIM && height <= MIN_IMAGE_DIM) {
-      return false;
-    }
+    // `MIN_IMAGE_DIM` is only used when auto-detecting the canvas limits.
+    // For an explicit `canvasMaxAreaInBytes`, honour the requested budget
+    // even when both dimensions are at most `MIN_IMAGE_DIM`.
     const { MAX_DIM } = this;
     return (
       width > MAX_DIM || height > MAX_DIM || width * height > this.#maxArea
