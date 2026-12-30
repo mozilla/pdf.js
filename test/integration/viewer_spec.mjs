@@ -2179,6 +2179,37 @@ describe("PDF viewer", () => {
     });
   });
 
+  describe("Layer tree toggle after resetting the layers", () => {
+    let pages;
+
+    beforeEach(async () => {
+      pages = await loadAndWait("bug1146106.pdf", "#viewsManagerToggleButton");
+    });
+
+    afterEach(async () => {
+      await closePages(pages);
+    });
+
+    it("should still expand a group", async () => {
+      await Promise.all(
+        pages.map(async ([browserName, page]) => {
+          await openLayersView(page);
+
+          const toggler = "#layersView .treeItemToggler";
+          const collapsed = `${toggler}.treeItemsHidden`;
+          const expanded = `${toggler}:not(.treeItemsHidden)`;
+          await page.$eval(toggler, el => el.click());
+          await page.waitForSelector(expanded);
+
+          await page.click("#viewsManagerHeaderLabel", { count: 2 });
+          await page.waitForSelector(collapsed);
+          await page.$eval(toggler, el => el.click());
+          await page.waitForSelector(expanded);
+        })
+      );
+    });
+  });
+
   describe("Outline tree shift-click toggle (PR 20740)", () => {
     let pages;
 

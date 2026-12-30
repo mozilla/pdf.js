@@ -30,7 +30,22 @@ class BaseTreeViewer {
     this.eventBus = options.eventBus;
     this._l10n = options.l10n;
 
+    this.container.addEventListener("click", this.#onTogglerClick.bind(this));
+
     this.reset();
+  }
+
+  #onTogglerClick(e) {
+    const { target } = e;
+    if (!target.classList.contains("treeItemToggler")) {
+      return;
+    }
+    stopEvent(e);
+    target.classList.toggle("treeItemsHidden");
+    if (e.shiftKey) {
+      const shouldShowAll = !target.classList.contains("treeItemsHidden");
+      this._toggleTreeItem(target.parentNode, shouldShowAll);
+    }
   }
 
   reset() {
@@ -120,18 +135,6 @@ class BaseTreeViewer {
     if (hasAnyNesting) {
       this.container.classList.add("withNesting");
       this._lastToggleIsShow = !fragment.querySelector(".treeItemsHidden");
-      this.container.addEventListener("click", e => {
-        const { target } = e;
-        if (!target.classList.contains("treeItemToggler")) {
-          return;
-        }
-        stopEvent(e);
-        target.classList.toggle("treeItemsHidden");
-        if (e.shiftKey) {
-          const shouldShowAll = !target.classList.contains("treeItemsHidden");
-          this._toggleTreeItem(target.parentNode, shouldShowAll);
-        }
-      });
     }
     // Pause translation when inserting the tree into the DOM.
     this._l10n.pause();
