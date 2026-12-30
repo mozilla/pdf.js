@@ -246,8 +246,7 @@ class StructTreeLayerBuilder {
 
     try {
       const tree = await this.#promise;
-      this.#collectStructElements(tree);
-      this.#collectAnnotations(tree);
+      this.#collectTreeIds(tree);
       this.#treeDom = this.#walk(tree);
     } catch (ex) {
       reject(ex);
@@ -314,9 +313,12 @@ class StructTreeLayerBuilder {
     }
   }
 
-  #collectStructElements(node) {
+  #collectTreeIds(node) {
     if (!node) {
       return;
+    }
+    if (node.type === "annotation") {
+      this.#annotationIds.add(node.id);
     }
     // Structure element IDs must be unique within the structure hierarchy;
     // keep the first element when a malformed document reuses an ID.
@@ -324,20 +326,7 @@ class StructTreeLayerBuilder {
       this.#structElements.getOrInsert(node.structId, node);
     }
     for (const child of node.children || []) {
-      this.#collectStructElements(child);
-    }
-  }
-
-  #collectAnnotations(node) {
-    if (!node) {
-      return;
-    }
-    if (node.type === "annotation") {
-      this.#annotationIds.add(node.id);
-      return;
-    }
-    for (const child of node.children || []) {
-      this.#collectAnnotations(child);
+      this.#collectTreeIds(child);
     }
   }
 
