@@ -60,6 +60,23 @@ function createViewport({ scale = 1, userUnit = 1 } = {}) {
   });
 }
 
+function createTextContent(items, style) {
+  const defaults = {
+    str: "A",
+    dir: "ltr",
+    hasEOL: false,
+    fontName: "f1",
+    width: 10,
+    height: 10,
+    transform: [10, 0, 0, 10, 10, 700],
+  };
+  return {
+    items: items.map(item => ({ ...defaults, ...item })),
+    styles: { f1: { fontFamily: "sans-serif", vertical: false, ...style } },
+    lang: "en",
+  };
+}
+
 function createSyntheticTextLayer(
   items,
   {
@@ -69,20 +86,18 @@ function createSyntheticTextLayer(
   } = {}
 ) {
   return new TextLayer({
-    textContentSource: {
-      items: items.map(item => ({
-        str: "A",
-        dir: "ltr",
-        hasEOL: false,
-        fontName: "f1",
-        ...item,
-      })),
-      styles: { f1: { fontFamily: "sans-serif", vertical: false, ...style } },
-      lang: "en",
-    },
+    textContentSource: createTextContent(items, style),
     container,
     viewport,
   });
+}
+
+async function renderItems(items) {
+  const container = document.createElement("div");
+  const layer = createSyntheticTextLayer(items, { container });
+  await layer.render();
+  const { textDivs, textContentItemsStr } = layer;
+  return { container, textDivs, textContentItemsStr };
 }
 
 describe("textLayer", function () {
@@ -276,23 +291,16 @@ describe("textLayer", function () {
   });
 
   it("renders line breaks independently of the text item boundaries", async function () {
-    const container = document.createElement("div");
     const items = [
       { str: "A " },
       { str: "B" },
       { str: "", hasEOL: true },
       { str: "C", hasEOL: true },
       { str: "D" },
-    ].map(item => ({
-      width: 10,
-      height: 10,
-      transform: [10, 0, 0, 10, 10, 700],
-      ...item,
-    }));
-    const textLayer = createSyntheticTextLayer(items, { container });
-    await textLayer.render();
+    ];
+    const { container, textContentItemsStr } = await renderItems(items);
 
-    expect(textLayer.textContentItemsStr).toEqual(["A ", "B", "", "C", "D"]);
+    expect(textContentItemsStr).toEqual(["A ", "B", "", "C", "D"]);
     expect(Array.from(container.children, span => span.textContent)).toEqual([
       "A ",
       "B\n",
