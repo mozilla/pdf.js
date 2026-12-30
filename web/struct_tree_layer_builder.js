@@ -186,6 +186,10 @@ class MathMLSanitizer {
 
 const HEADING_PATTERN = /^H(\d+)$/;
 
+function createMathElement(name) {
+  return document.createElementNS(MathMLNamespace, name);
+}
+
 /**
  * @typedef {object} StructTreeLayerBuilderOptions
  * @property {PDFPageProxy} pdfPage
@@ -561,89 +565,95 @@ class StructTreeLayerBuilder {
     }
   }
 
+  #createElement(node, parentNodes) {
+    const { role, children } = node;
+    if (MathMLElements.has(role)) {
+      return createMathElement(role);
+    }
+    if (
+      role === "Formula" &&
+      !node.mathML &&
+      children?.length === 1 &&
+      children[0].role !== "math"
+    ) {
+      return createMathElement("math");
+    }
+
+    const element = document.createElement("span");
+    const match = role?.match(HEADING_PATTERN);
+    if (match) {
+      element.setAttribute("role", "heading");
+      element.setAttribute("aria-level", match[1]);
+      return element;
+    }
+
+    let htmlRole = PDF_ROLE_TO_HTML_ROLE[role];
+    if (role === "TH") {
+      if (node.scope === "Row") {
+        htmlRole = "rowheader";
+      } else if (node.scope === "Column") {
+        htmlRole = "columnheader";
+      } else if (
+        parentNodes.at(-1)?.role === "TR" &&
+        parentNodes.at(-2)?.role === "TBody"
+      ) {
+        // ARIA has no role for a header applying to both axes. Use the
+        // existing positional fallback for Both and for an omitted Scope.
+        htmlRole = "rowheader";
+      }
+    } else if (role === "Caption") {
+      // ARIA's caption role requires a table, grid, treegrid, or figure
+      // context and SHOULD be a direct child. This builder only produces
+      // table and figure among those roles.
+      const parentRole = parentNodes.at(-1)?.role;
+      if (parentRole !== "Table" && parentRole !== "Figure") {
+        htmlRole = null;
+      }
+    }
+    if (htmlRole) {
+      element.setAttribute("role", htmlRole);
+    }
+    return element;
+  }
+
   #walk(node, parentNodes = []) {
     if (!node) {
       return null;
     }
 
-    let element;
+    const { role } = node;
+    const element = this.#createElement(node, parentNodes);
     let visitChildren = true;
-    if ("role" in node) {
-      const { role } = node;
-      if (MathMLElements.has(role)) {
-        element = document.createElementNS(MathMLNamespace, role);
-        const ids = [];
-        (this.#elementsToStealFromTextLayer ||= []).push(element, ids);
-        for (const { type, id } of node.children || []) {
-          if (type === "content" && id) {
-            ids.push(id);
-          }
-        }
-      } else {
-        element = document.createElement("span");
-      }
-      const match = role.match(HEADING_PATTERN);
-      if (match) {
-        element.setAttribute("role", "heading");
-        element.setAttribute("aria-level", match[1]);
-      } else if (PDF_ROLE_TO_HTML_ROLE[role]) {
-        let htmlRole = PDF_ROLE_TO_HTML_ROLE[role];
-        if (role === "TH") {
-          if (node.scope === "Row") {
-            htmlRole = "rowheader";
-          } else if (node.scope === "Column") {
-            htmlRole = "columnheader";
-          } else if (
-            parentNodes.at(-1)?.role === "TR" &&
-            parentNodes.at(-2)?.role === "TBody"
-          ) {
-            // ARIA has no role for a header applying to both axes. Use the
-            // existing positional fallback for Both and for an omitted Scope.
-            htmlRole = "rowheader";
-          }
-        } else if (role === "Caption") {
-          // ARIA's caption role requires a table, grid, treegrid, or figure
-          // context and SHOULD be a direct child. This builder only produces
-          // table and figure among those roles.
-          const parentRole = parentNodes.at(-1)?.role;
-          if (parentRole !== "Table" && parentRole !== "Figure") {
-            htmlRole = null;
-          }
-        }
-        if (htmlRole) {
-          element.setAttribute("role", htmlRole);
-        }
-      }
-      if (role === "Figure" && this.#addImageInTextLayer(node, element)) {
-        return element;
-      }
-      if (role === "Formula") {
-        if (node.mathML && MathMLSanitizer.sanitizer) {
-          visitChildren = false;
-          element.setHTML(node.mathML, {
-            sanitizer: MathMLSanitizer.sanitizer,
-          });
-          // Hide all the corresponding content elements in the text layer in
-          // order to avoid screen readers reading both the MathML and the
-          // text content.
-          this.#collectIds(node, (this.#elementsToHideInTextLayer ||= []));
-          // For now, we don't want to keep the alt text if there's valid
-          // MathML (see https://github.com/w3c/mathml-aam/issues/37).
-          // TODO: Revisit this decision in the future.
-          delete node.alt;
-        }
-        if (
-          !node.mathML &&
-          node.children.length === 1 &&
-          node.children[0].role !== "math"
-        ) {
-          element = document.createElementNS(MathMLNamespace, "math");
-          delete node.alt;
+    if (MathMLElements.has(role)) {
+      const ids = [];
+      (this.#elementsToStealFromTextLayer ||= []).push(element, ids);
+      for (const { type, id } of node.children || []) {
+        if (type === "content" && id) {
+          ids.push(id);
         }
       }
     }
-
-    element ||= document.createElement("span");
+    if (role === "Figure" && this.#addImageInTextLayer(node, element)) {
+      return element;
+    }
+    if (role === "Formula") {
+      if (node.mathML && MathMLSanitizer.sanitizer) {
+        visitChildren = false;
+        element.setHTML(node.mathML, {
+          sanitizer: MathMLSanitizer.sanitizer,
+        });
+        // Hide all the corresponding content elements in the text layer in
+        // order to avoid screen readers reading both the MathML and the
+        // text content.
+        this.#collectIds(node, (this.#elementsToHideInTextLayer ||= []));
+        // For now, we don't want to keep the alt text if there's valid
+        // MathML (see https://github.com/w3c/mathml-aam/issues/37).
+        // TODO: Revisit this decision in the future.
+        delete node.alt;
+      } else if (element.localName === "math") {
+        delete node.alt;
+      }
+    }
 
     this.#setAttributes(node, element);
 
@@ -669,7 +679,7 @@ class StructTreeLayerBuilder {
         parentNodes.pop();
       }
     }
-    if (node.role === "Link") {
+    if (role === "Link") {
       const annotations = node.children?.filter(
         child => child.type === "annotation"
       );
