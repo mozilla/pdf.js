@@ -14,6 +14,7 @@
  */
 
 import { FeatureTest, isNodeJS } from "../../src/shared/util.js";
+import { buildMarkedContent } from "./test_utils.js";
 import { StructTreeLayerBuilder } from "../../web/struct_tree_layer_builder.js";
 import { TextAccessibilityManager } from "../../web/text_accessibility.js";
 
@@ -429,6 +430,58 @@ describe("StructTreeLayerBuilder", function () {
     expect(heading.ariaLevel).toEqual("1");
     expect(heading.nextSibling).toBe(paragraph);
     expect(tree.lastChild.getAttribute("aria-owns")).toEqual(annotation.id);
+  });
+
+  it("keeps line breaks after untagged text when copying unrendered runs", function () {
+    const tree = tag(
+      "Root",
+      tag("H1", { type: "content", id: "a" }),
+      tag("P", { type: "content", id: "b" })
+    );
+    const lineBreak = { str: "", hasEOL: true };
+    const items = [
+      { str: "header" },
+      ...buildMarkedContent("a", [lineBreak, { str: "title" }]),
+      { str: " gap" },
+      ...buildMarkedContent("b", [lineBreak, { str: "body" }]),
+    ];
+    expect(StructTreeLayerBuilder.getText(tree, items)).toEqual(
+      "header\ntitle gap\nbody"
+    );
+  });
+
+  it("copies unrendered runs in reading order and keeps gaps inside formulas", async function () {
+    const title = textRun("Title\n", "title");
+    const x = textRun("x", "x");
+    const y = textRun("y", "y");
+    const tree = tag(
+      "Root",
+      tag("H1", title),
+      tag("Formula", tag("mi", x), tag("mi", y))
+    );
+    const items = [
+      { str: "before " },
+      ...buildMarkedContent(y.id, [{ str: "y" }]),
+      ...buildMarkedContent(null, [{ str: "+" }]),
+      ...buildMarkedContent(x.id, [{ str: "x" }]),
+      ...buildMarkedContent(title.id, [{ str: "Title" }]),
+      { str: "", hasEOL: true },
+      { str: " after" },
+    ];
+    expect(StructTreeLayerBuilder.getText(null, items)).toEqual(
+      "before y+xTitle\n after"
+    );
+    const text = StructTreeLayerBuilder.getText(tree, items);
+    expect(text).toEqual("before Title\ny+x after");
+    const merged = await merge(tree.children, [
+      textRun("before "),
+      y,
+      textRun("+"),
+      x,
+      title,
+      textRun(" after"),
+    ]);
+    expect(getSelectedText(merged)).toEqual(text);
   });
 
   it("keeps a single run's paragraph role when attaching annotations", async function () {

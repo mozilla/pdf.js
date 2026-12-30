@@ -74,6 +74,7 @@ import { PDFPageView } from "./pdf_page_view.js";
 import { PDFRenderingQueue } from "./pdf_rendering_queue.js";
 import { RenderingStates } from "./renderable_view.js";
 import { SimpleLinkService } from "./pdf_link_service.js";
+import { StructTreeLayerBuilder } from "./struct_tree_layer_builder.js";
 
 const DEFAULT_CACHE_SIZE = 10;
 
@@ -803,7 +804,6 @@ class PDFViewer {
 
   async getAllText(interruptSignal = null) {
     const texts = [];
-    const buffer = [];
     for (
       let pageNum = 1, pagesCount = this.pdfDocument.numPages;
       pageNum <= pagesCount;
@@ -812,20 +812,16 @@ class PDFViewer {
       if (interruptSignal?.aborted) {
         return null;
       }
-      buffer.length = 0;
       const page = await this.pdfDocument.getPage(pageNum);
-      // By default the text is normalized, which is fine because we want a
-      // normalized string.
       const { items } = await page.getTextContent();
-      for (const item of items) {
-        if (item.str) {
-          buffer.push(item.str);
-        }
-        if (item.hasEOL) {
-          buffer.push("\n");
-        }
-      }
-      texts.push(removeNullCharacters(buffer.join("")));
+      // Offscreen pages may have no text layer. Follow the same reading
+      // order as a manual selection when the page has marked content.
+      const tree = items.some(item => item.id)
+        ? await page.getStructTree().catch(noopFn)
+        : null;
+      texts.push(
+        removeNullCharacters(StructTreeLayerBuilder.getText(tree, items))
+      );
     }
 
     return texts.join("\n");

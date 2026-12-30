@@ -14,6 +14,8 @@
  */
 
 /** @typedef {import("../src/display/api").PDFPageProxy} PDFPageProxy */
+/** @typedef {import("../src/display/api").StructTreeNode} StructTreeNode */
+/** @typedef {import("../src/display/api").TextContent} TextContent */
 
 import { FeatureTest, getUuid, makeMap, shadow } from "pdfjs-lib";
 import { removeNullCharacters } from "./ui_utils.js";
@@ -228,6 +230,78 @@ class StructTreeLayerBuilder {
   constructor(pdfPage, rawDims) {
     this.#structTreePromise = pdfPage.getStructTree();
     this.#rawDims = rawDims;
+  }
+
+  /**
+   * Copy a page without constructing its DOM or loading its fonts.
+   * @param {StructTreeNode|null} tree
+   * @param {TextContent["items"]} items
+   * @returns {string}
+   */
+  static getText(tree, items) {
+    // Reserve a position for each MCID in reading order. Group the runs of
+    // a formula in one position to preserve their content stream order.
+    const positions = new Map();
+    const parts = [""]; // Leading untagged text.
+    function collect(node) {
+      if (
+        node.type === "content" ||
+        node.role === "Formula" ||
+        MathMLElements.has(node.role)
+      ) {
+        StructTreeLayerBuilder.#mapContentIds(node, positions, parts.length);
+        parts.push("");
+        return;
+      }
+      for (const child of node.children || []) {
+        collect(child);
+      }
+    }
+    if (tree) {
+      collect(tree);
+    }
+
+    // After the first MCID, buffer untagged text at the end until the next
+    // tagged run claims it. This leaves both ends outside the structure tree.
+    const trailing = parts.length;
+    parts.push("");
+    const stack = [];
+    let position = null,
+      untagged = 0,
+      last = 0;
+    for (const item of items) {
+      if (!item.type) {
+        if (item.str) {
+          last = position ?? untagged;
+          parts[last] += item.str;
+        }
+        // Empty items terminate the preceding run, even across markers.
+        if (item.hasEOL) {
+          parts[last] += "\n";
+        }
+        continue;
+      }
+      if (item.type === "endMarkedContent") {
+        position = stack.pop();
+        continue;
+      }
+      stack.push(position);
+      const next = positions.get(item.id);
+      if (next === undefined) {
+        continue;
+      }
+      // Only move the first occurrence of an ID, as in updateTextLayer.
+      positions.delete(item.id);
+      position = next;
+      untagged = trailing;
+      parts[position] += parts[trailing];
+      parts[trailing] = "";
+      if (last === trailing) {
+        // Keep a pending line break with the text that was just moved.
+        last = position;
+      }
+    }
+    return parts.join("");
   }
 
   /**

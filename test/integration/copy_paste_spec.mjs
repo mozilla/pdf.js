@@ -17,8 +17,10 @@ import {
   awaitPromise,
   copy,
   createPromise,
+  getTextLayerSelection,
   kbSelectAll,
   withPages,
+  withStructTree,
 } from "./test_utils.mjs";
 
 async function copyAll(page) {
@@ -38,6 +40,20 @@ async function copyAll(page) {
 }
 
 describe("Copy and paste", () => {
+  it("copies all text in the same order as the tagged text layer", async () => {
+    await withStructTree(
+      "annotation-button-widget.pdf",
+      async (browserName, page) => {
+        const selected = await getTextLayerSelection(page);
+        const copied = await copyAll(page);
+        // The text layer uses spaces of different widths for positioning.
+        expect(copied.replaceAll(/\s+/g, " "))
+          .withContext(browserName)
+          .toEqual(selected.replaceAll(/\s+/g, " "));
+      }
+    );
+  });
+
   it("copies text from all pages", async () => {
     await withPages(
       "tracemonkey.pdf",
