@@ -2475,6 +2475,36 @@ describe("Scripting", function () {
           textColor: ["RGB", 1, 0, 0],
         });
       });
+
+      it("should keep zero black when negatives are shown in red (issue 22826)", async () => {
+        const refId = createSandboxWithField({
+          redNegStyle1: [
+            `AFNumber_Format(2, 0, 1, 0, "", false);` +
+              `event.source.value = event.value;`,
+          ],
+          redNegStyle3: [
+            `AFNumber_Format(2, 0, 3, 0, "", false);` +
+              `event.source.value = event.value;`,
+          ],
+        });
+
+        for (const [name, value, expectedValue, textColor] of [
+          ["redNegStyle1", "0", "0.00", ["G", 0]],
+          ["redNegStyle1", "-5", "5.00", ["RGB", 1, 0, 0]],
+          ["redNegStyle3", "0", "0.00", ["G", 0]],
+          ["redNegStyle3", "-5", "(5.00)", ["RGB", 1, 0, 0]],
+        ]) {
+          send_queue.delete(refId);
+          await sandbox.dispatchEventInSandbox({
+            id: refId,
+            value,
+            name,
+          });
+          expect(send_queue.get(refId))
+            .withContext(`${name}, value=${value}`)
+            .toEqual({ id: refId, value: expectedValue, textColor });
+        }
+      });
     });
 
     describe("AFNumber_Keystroke", function () {
