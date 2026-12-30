@@ -15,13 +15,7 @@
 
 /** @typedef {import("../src/display/api").PDFPageProxy} PDFPageProxy */
 
-import {
-  createPromiseCapability,
-  FeatureTest,
-  getUuid,
-  makeMap,
-  shadow,
-} from "pdfjs-lib";
+import { FeatureTest, getUuid, makeMap, shadow } from "pdfjs-lib";
 import { removeNullCharacters } from "./ui_utils.js";
 
 const PDF_ROLE_TO_HTML_ROLE = {
@@ -190,18 +184,12 @@ function createMathElement(name) {
   return document.createElementNS(MathMLNamespace, name);
 }
 
-/**
- * @typedef {object} StructTreeLayerBuilderOptions
- * @property {PDFPageProxy} pdfPage
- * @property {object} rawDims
- */
-
 class StructTreeLayerBuilder {
-  #promise;
+  #structTreePromise;
 
   #treeDom = null;
 
-  #treePromise;
+  #renderPromise;
 
   #annotationIds = new Set();
 
@@ -230,33 +218,31 @@ class StructTreeLayerBuilder {
    * @param {object} rawDims
    */
   constructor(pdfPage, rawDims) {
-    this.#promise = pdfPage.getStructTree();
+    this.#structTreePromise = pdfPage.getStructTree();
     this.#rawDims = rawDims;
   }
 
   /**
-   * @returns {Promise<void>}
+   * @returns {Promise<HTMLElement|null>}
    */
-  async render() {
-    if (this.#treePromise) {
-      return this.#treePromise;
-    }
-    const { promise, resolve, reject } = createPromiseCapability();
-    this.#treePromise = promise;
+  render() {
+    return (this.#renderPromise ??= this.#render());
+  }
 
+  async #render() {
+    let tree;
     try {
-      const tree = await this.#promise;
-      this.#collectTreeIds(tree);
-      this.#treeDom = this.#walk(tree);
-    } catch (ex) {
-      reject(ex);
+      tree = await this.#structTreePromise;
+    } finally {
+      this.#structTreePromise = null;
     }
-    this.#promise = null;
-
-    this.#treeDom?.classList.add("structTree");
-    resolve(this.#treeDom);
-
-    return promise;
+    if (!tree) {
+      return null;
+    }
+    this.#collectTreeIds(tree);
+    this.#treeDom = this.#walk(tree);
+    this.#treeDom.classList.add("structTree");
+    return this.#treeDom;
   }
 
   /**
@@ -314,9 +300,6 @@ class StructTreeLayerBuilder {
   }
 
   #collectTreeIds(node) {
-    if (!node) {
-      return;
-    }
     if (node.type === "annotation") {
       this.#annotationIds.add(node.id);
     }
@@ -606,10 +589,6 @@ class StructTreeLayerBuilder {
   }
 
   #walk(node, parentNodes = []) {
-    if (!node) {
-      return null;
-    }
-
     const { role } = node;
     const element = this.#createElement(node, parentNodes);
     let visitChildren = true;
