@@ -339,6 +339,62 @@ describe("network_utils", function () {
           })
         )
       ).toEqual("filename.pdf");
+
+      // The example from RFC 2231 section 4.1, with a ".pdf" extension.
+      expect(
+        extractFilenameFromHeader(
+          new Headers({
+            "Content-Disposition":
+              "attachment; filename*0*=us-ascii'en'This%20is%20even%20more%20; " +
+              "filename*1*=%2A%2A%2Afun%2A%2A%2A%20; " +
+              'filename*2="isn\'t it!.pdf"',
+          })
+        )
+      ).toEqual("This is even more ***fun*** isn't it!.pdf");
+
+      // The charset is only given in the first segment, but it applies to all
+      // of the extended segments.
+      expect(
+        extractFilenameFromHeader(
+          new Headers({
+            "Content-Disposition":
+              "attachment; filename*0*=UTF-8''%D0%BE%D1%82; " +
+              "filename*1*=%D1%87%D1%91%D1%82.pdf",
+          })
+        )
+      ).toEqual("отчёт.pdf");
+
+      expect(
+        extractFilenameFromHeader(
+          new Headers({
+            "Content-Disposition":
+              "attachment; filename*0*=windows-1251''%EE%F2; " +
+              "filename*1*=%F7%B8%F2.pdf",
+          })
+        )
+      ).toEqual("отчёт.pdf");
+
+      // A multi-byte character can be split between two segments, so the
+      // segments have to be joined before they are decoded.
+      expect(
+        extractFilenameFromHeader(
+          new Headers({
+            "Content-Disposition":
+              "attachment; filename*0*=UTF-8''%D0%BE%D1; filename*1*=%82.pdf",
+          })
+        )
+      ).toEqual("от.pdf");
+
+      // An unknown charset falls back to UTF-8.
+      expect(
+        extractFilenameFromHeader(
+          new Headers({
+            "Content-Disposition":
+              "attachment; filename*0*=unknown''%D0%BE%D1%82; " +
+              "filename*1*=%D1%87%D1%91%D1%82.pdf",
+          })
+        )
+      ).toEqual("отчёт.pdf");
     });
 
     it("only extracts filename with pdf extension", function () {

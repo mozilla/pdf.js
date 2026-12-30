@@ -21,6 +21,8 @@ import { stringToBytes } from "../shared/util.js";
 // - Modified to conform to PDF.js's coding style.
 // - Move return to the end of the function to prevent Babel from dropping the
 //   function declarations.
+// - Decode all RFC 2231 continuation segments with the charset given in the
+//   first one.
 
 /**
  * Extract file name from the Content-Disposition HTTP response header.
@@ -125,6 +127,7 @@ function getFilenameFromContentDispositionHeader(contentDisposition) {
       matches[n] = [quot, part];
     }
     const parts = [];
+    let encoding = "";
     for (let n = 0; n < matches.length; ++n) {
       if (!(n in matches)) {
         // Numbers must be consecutive. Truncate when there is a hole.
@@ -135,12 +138,20 @@ function getFilenameFromContentDispositionHeader(contentDisposition) {
       if (quot) {
         part = unescape(part);
         if (n === 0) {
-          part = rfc5987decode(part);
+          // The charset (and language) are only given in the first segment,
+          // but the charset applies to all segments (RFC 2231 section 4.1).
+          const encodingend = part.indexOf("'");
+          if (encodingend !== -1) {
+            encoding = part.slice(0, encodingend);
+            part = part.slice(encodingend + 1).replace(/^[^']*'/, "");
+          }
         }
       }
       parts.push(part);
     }
-    return parts.join("");
+    // Decode once all segments are joined, since a multi-byte character may be
+    // split between two of them.
+    return textdecode(encoding, parts.join(""));
   }
   function rfc2616unquote(value) {
     if (value.startsWith('"')) {
