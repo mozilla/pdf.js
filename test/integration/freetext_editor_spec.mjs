@@ -208,6 +208,64 @@ describe("FreeText Editor", () => {
       );
     });
 
+    it("preserves the RTL paragraph direction and right edge when printing (bug 2032067)", async () => {
+      await Promise.all(
+        pages.map(async ([browserName, page]) => {
+          await switchToFreeText(page);
+          // Simulate an RTL viewer without depending on the browser locale.
+          await page.$eval(".annotationEditorLayer", layer => {
+            layer.dir = "rtl";
+          });
+          const rect = await getRect(page, ".annotationEditorLayer");
+          await createFreeTextEditor({
+            page,
+            x: rect.x + 200,
+            y: rect.y + 100,
+            data: "السلام عليكم!\nكيف",
+          });
+
+          const { lines: printed, right } = await page.evaluate(async () => {
+            const { pdfDocument } = window.PDFViewerApplication;
+            const pdfPage = await pdfDocument.getPage(1);
+            const viewport = pdfPage.getViewport({ scale: 1 });
+            const canvas = document.createElement("canvas");
+            canvas.dir = "ltr";
+            canvas.width = viewport.width;
+            canvas.height = viewport.height;
+            const ctx = canvas.getContext("2d");
+            const lines = [];
+            // Capture the drawing anchor in page coordinates, independently
+            // of font metrics. The base direction also determines where ! goes.
+            const { fillText } = ctx;
+            ctx.fillText = function (text, x, y) {
+              const point = this.getTransform().transformPoint({ x, y });
+              lines.push([text, this.direction, this.textAlign, point.x]);
+              fillText.call(this, text, x, y);
+            };
+            const storage = pdfDocument.annotationStorage;
+            const [entry] = storage.serializable.map.values();
+            await pdfPage.render({
+              canvas: null,
+              canvasContext: ctx,
+              viewport,
+              intent: "print",
+              annotationMode: window.pdfjsLib.AnnotationMode.ENABLE_STORAGE,
+              printAnnotationStorage: storage.print,
+            }).promise;
+            return { lines, right: entry.rect[2] };
+          });
+          expect(printed.map(([text]) => text))
+            .withContext(browserName)
+            .toEqual(["السلام عليكم!", "كيف"]);
+          for (const [, direction, align, x] of printed) {
+            expect(direction).withContext(browserName).toEqual("rtl");
+            expect(align).withContext(browserName).toEqual("right");
+            expect(x).withContext(browserName).toBeCloseTo(right, 1);
+          }
+        })
+      );
+    });
+
     it("must copy/paste", async () => {
       // Run sequentially to avoid clipboard issues.
       for (const [browserName, page] of pages) {
