@@ -1323,9 +1323,7 @@ describe("Stamp Editor", () => {
     it("must hide the alt-text settings when there is no AI", async () => {
       await Promise.all(
         pages.map(async ([, page]) => {
-          await page.waitForSelector("#imageAltTextSettings", {
-            hidden: true,
-          });
+          await page.waitForSelector("#imageAltTextSettings", { hidden: true });
           await page.waitForSelector("#imageAltTextSettingsSeparator", {
             hidden: true,
           });

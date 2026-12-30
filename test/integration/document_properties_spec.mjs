@@ -38,16 +38,12 @@ async function openDocumentProperties(page) {
   await page.waitForSelector("#secondaryToolbar", { hidden: false });
 
   await page.click("#documentProperties");
-  await page.waitForSelector("#documentPropertiesDialog", {
-    hidden: false,
-  });
+  await page.waitForSelector("#documentPropertiesDialog", { hidden: false });
 }
 
 async function closeDocumentProperties(page) {
   await page.click("#documentPropertiesClose");
-  await page.waitForSelector("#documentPropertiesDialog", {
-    hidden: true,
-  });
+  await page.waitForSelector("#documentPropertiesDialog", { hidden: true });
 }
 
 async function checkFieldProperties(page, expectedProps) {

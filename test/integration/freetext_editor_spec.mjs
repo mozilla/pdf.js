@@ -888,15 +888,11 @@ describe("FreeText Editor", () => {
 
             await page.waitForSelector(
               ".page[data-page-number='1'] .canvasWrapper",
-              {
-                timeout: 0,
-              }
+              { timeout: 0 }
             );
             await page.waitForSelector(
               ".page[data-page-number='1'] .annotationEditorLayer:not([hidden])",
-              {
-                timeout: 0,
-              }
+              { timeout: 0 }
             );
           }
 
@@ -2969,9 +2965,7 @@ describe("FreeText Editor", () => {
           for (let i = 0; i < 4; i++) {
             await page.waitForSelector(
               ".page[data-page-number='1'] .annotationEditorLayer:not([hidden])",
-              {
-                timeout: 0,
-              }
+              { timeout: 0 }
             );
             const promise = await waitForAnnotationEditorLayer(page);
             await page.evaluate(() => {

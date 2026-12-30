@@ -125,9 +125,7 @@ function loadAndWait(filename, selector, zoom, setups, options, viewport) {
 
       await page.bringToFront();
       if (selector) {
-        await page.waitForSelector(selector, {
-          timeout: 0,
-        });
+        await page.waitForSelector(selector, { timeout: 0 });
       }
       return [session.name, page];
     })

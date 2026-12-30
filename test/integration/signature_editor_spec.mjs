@@ -62,9 +62,7 @@ describe("Signature Editor", () => {
           await switchToSignature(page);
           await page.click("#editorSignatureAddSignature");
 
-          await page.waitForSelector("#addSignatureDialog", {
-            visible: true,
-          });
+          await page.waitForSelector("#addSignatureDialog", { visible: true });
 
           // An invisible editor is created but invisible.
           const editorSelector = getEditorSelector(0);
@@ -84,9 +82,7 @@ describe("Signature Editor", () => {
           await switchToSignature(page);
           await page.click("#editorSignatureAddSignature");
 
-          await page.waitForSelector("#addSignatureDialog", {
-            visible: true,
-          });
+          await page.waitForSelector("#addSignatureDialog", { visible: true });
 
           await page.waitForSelector(
             "#addSignatureTypeButton[aria-selected=true]"
@@ -176,9 +172,7 @@ describe("Signature Editor", () => {
           expect(description).withContext(browserName).toEqual("Hello World");
 
           await page.click("#addSignatureAddButton");
-          await page.waitForSelector("#addSignatureDialog", {
-            visible: false,
-          });
+          await page.waitForSelector("#addSignatureDialog", { visible: false });
 
           const editorSelector = getEditorSelector(0);
           await page.waitForSelector(editorSelector, { visible: true });
@@ -238,15 +232,11 @@ describe("Signature Editor", () => {
         pages.map(async ([_, page]) => {
           await switchToSignature(page);
           await page.click("#editorSignatureAddSignature");
-          await page.waitForSelector("#addSignatureDialog", {
-            visible: true,
-          });
+          await page.waitForSelector("#addSignatureDialog", { visible: true });
           await page.type("#addSignatureTypeInput", "PDF.js");
           await page.waitForSelector(`${addButtonSelector}:not(:disabled)`);
           await page.click(addButtonSelector);
-          await page.waitForSelector("#addSignatureDialog", {
-            visible: false,
-          });
+          await page.waitForSelector("#addSignatureDialog", { visible: false });
 
           const editorSelector = getEditorSelector(0);
           await waitForSelectedEditor(page, editorSelector);
@@ -267,9 +257,7 @@ describe("Signature Editor", () => {
           await switchToSignature(page);
           await page.click("#editorSignatureAddSignature");
 
-          await page.waitForSelector("#addSignatureDialog", {
-            visible: true,
-          });
+          await page.waitForSelector("#addSignatureDialog", { visible: true });
 
           await page.click("#addSignatureDrawButton");
           const drawSelector = "#addSignatureDraw";
@@ -308,9 +296,7 @@ describe("Signature Editor", () => {
           expect(description).withContext(browserName).toEqual("Signature");
 
           await page.click("#addSignatureAddButton");
-          await page.waitForSelector("#addSignatureDialog", {
-            visible: false,
-          });
+          await page.waitForSelector("#addSignatureDialog", { visible: false });
 
           await page.waitForSelector(
             ".canvasWrapper > svg use[href='#path_0']"
@@ -325,9 +311,7 @@ describe("Signature Editor", () => {
           await switchToSignature(page);
           await page.click("#editorSignatureAddSignature");
 
-          await page.waitForSelector("#addSignatureDialog", {
-            visible: true,
-          });
+          await page.waitForSelector("#addSignatureDialog", { visible: true });
 
           await page.click("#addSignatureImageButton");
           await page.waitForSelector("#addSignatureImagePlaceholder", {
@@ -366,9 +350,7 @@ describe("Signature Editor", () => {
             .toEqual("firefox_logo.png");
 
           await page.click("#addSignatureAddButton");
-          await page.waitForSelector("#addSignatureDialog", {
-            visible: false,
-          });
+          await page.waitForSelector("#addSignatureDialog", { visible: false });
 
           await page.waitForSelector(
             ".canvasWrapper > svg use[href='#path_0']"
@@ -383,9 +365,7 @@ describe("Signature Editor", () => {
         await switchToSignature(page);
         await page.click("#editorSignatureAddSignature");
 
-        await page.waitForSelector("#addSignatureDialog", {
-          visible: true,
-        });
+        await page.waitForSelector("#addSignatureDialog", { visible: true });
         await page.type("#addSignatureTypeInput", "Hello");
         await page.waitForSelector(`${addButtonSelector}:not(:disabled)`);
         await page.click("#addSignatureAddButton");
@@ -445,9 +425,7 @@ describe("Signature Editor", () => {
           await switchToSignature(page);
           await page.click("#editorSignatureAddSignature");
 
-          await page.waitForSelector("#addSignatureDialog", {
-            visible: true,
-          });
+          await page.waitForSelector("#addSignatureDialog", { visible: true });
           await page.type(
             "#addSignatureTypeInput",
             "[18:50:03] asset pdf.scripting.mjs 105 KiB [emitted] [javascript module] (name: main)"
@@ -487,9 +465,7 @@ describe("Signature Editor", () => {
           await switchToSignature(page);
           await page.click("#editorSignatureAddSignature");
 
-          await page.waitForSelector("#addSignatureDialog", {
-            visible: true,
-          });
+          await page.waitForSelector("#addSignatureDialog", { visible: true });
           await page.click("#addSignatureImageButton");
           await page.waitForSelector("#addSignatureImagePlaceholder", {
             visible: true,
@@ -548,9 +524,7 @@ describe("Signature Editor", () => {
           await switchToSignature(page);
           await page.click("#editorSignatureAddSignature");
 
-          await page.waitForSelector("#addSignatureDialog", {
-            visible: true,
-          });
+          await page.waitForSelector("#addSignatureDialog", { visible: true });
           await page.type("#addSignatureTypeInput", "Should be black.");
           await page.waitForSelector(`${addButtonSelector}:not(:disabled)`);
           await page.click("#addSignatureAddButton");
@@ -604,9 +578,7 @@ describe("Signature Editor", () => {
           await switchToSignature(page);
           await page.click("#editorSignatureAddSignature");
 
-          await page.waitForSelector("#addSignatureDialog", {
-            visible: true,
-          });
+          await page.waitForSelector("#addSignatureDialog", { visible: true });
           await page.type("#addSignatureTypeInput", "Should be black.");
           await page.waitForSelector(`${addButtonSelector}:not(:disabled)`);
           await page.click("#addSignatureAddButton");
@@ -677,9 +649,7 @@ describe("Signature Editor", () => {
           await switchToSignature(page);
           await page.click("#editorSignatureAddSignature");
 
-          await page.waitForSelector("#addSignatureDialog", {
-            visible: true,
-          });
+          await page.waitForSelector("#addSignatureDialog", { visible: true });
 
           await page.click("#addSignatureImageButton");
           await page.waitForSelector("#addSignatureImagePlaceholder", {
@@ -698,9 +668,7 @@ describe("Signature Editor", () => {
             "#addSignatureSaveContainer > input:not(:disabled)"
           );
           await page.click("#addSignatureAddButton");
-          await page.waitForSelector("#addSignatureDialog", {
-            visible: false,
-          });
+          await page.waitForSelector("#addSignatureDialog", { visible: false });
           const { width, height } = await getRect(
             page,
             ".canvasWrapper > svg use[href='#path_0']"
@@ -778,9 +746,7 @@ describe("Signature Editor", () => {
 
           await page.click("#editorSignatureAddSignature");
 
-          await page.waitForSelector("#addSignatureDialog", {
-            visible: true,
-          });
+          await page.waitForSelector("#addSignatureDialog", { visible: true });
           await page.click("#addSignatureImageButton");
           await page.waitForSelector("#addSignatureImagePlaceholder", {
             visible: true,
@@ -833,13 +799,9 @@ describe("Signature Editor", () => {
 
           await switchToSignature(page);
           await page.click("#editorSignatureAddSignature");
-          await page.waitForSelector("#addSignatureDialog", {
-            visible: true,
-          });
+          await page.waitForSelector("#addSignatureDialog", { visible: true });
           await page.click("#addSignatureCancelButton");
-          await page.waitForSelector("#addSignatureDialog", {
-            visible: false,
-          });
+          await page.waitForSelector("#addSignatureDialog", { visible: false });
           await page.waitForFunction(
             sel => !document.querySelector(sel),
             {},
@@ -851,9 +813,7 @@ describe("Signature Editor", () => {
             .toEqual({ hasSomethingToUndo: false, hasSomethingToRedo: false });
 
           await page.click("#editorSignatureAddSignature");
-          await page.waitForSelector("#addSignatureDialog", {
-            visible: true,
-          });
+          await page.waitForSelector("#addSignatureDialog", { visible: true });
           await page.type("#addSignatureTypeInput", "PDF.js");
           await page.waitForSelector(`${addButtonSelector}:not(:disabled)`);
           await page.click(addButtonSelector);

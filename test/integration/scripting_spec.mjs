@@ -55,9 +55,7 @@ async function typeAndWaitForSandbox(page, selector, value) {
 
 describe("Interaction", () => {
   async function actAndWaitForInput(page, selector, action, clear = true) {
-    await page.waitForSelector(selector, {
-      timeout: 0,
-    });
+    await page.waitForSelector(selector, { timeout: 0 });
     if (clear) {
       await clearInput(page, selector);
     }
@@ -2584,9 +2582,7 @@ describe("Interaction", () => {
           await waitForScripting(page);
 
           const buttonSelector = getAnnotationSelector("25R");
-          await page.waitForSelector(buttonSelector, {
-            timeout: 0,
-          });
+          await page.waitForSelector(buttonSelector, { timeout: 0 });
 
           const inputSelector = getSelector("7R");
           let text = await page.$eval(inputSelector, el => el.value);

@@ -49,14 +49,10 @@ const editComment = async (page, editorSelector, comment) => {
   await waitAndClick(page, commentButtonSelector);
 
   const textInputSelector = "#commentManagerTextInput";
-  await page.waitForSelector(textInputSelector, {
-    visible: true,
-  });
+  await page.waitForSelector(textInputSelector, { visible: true });
   await page.type(textInputSelector, comment);
   await waitAndClick(page, "#commentManagerSaveButton");
-  await page.waitForSelector("#commentManagerDialog", {
-    visible: false,
-  });
+  await page.waitForSelector("#commentManagerDialog", { visible: false });
 };
 
 describe("Comment", () => {
@@ -281,17 +277,13 @@ describe("Comment", () => {
           await page.click(commentButtonSelector);
 
           const textInputSelector = "#commentManagerTextInput";
-          await page.waitForSelector(textInputSelector, {
-            visible: true,
-          });
+          await page.waitForSelector(textInputSelector, { visible: true });
           await page.type(textInputSelector, "Hello world!");
 
           await page.click("#commentManagerSaveButton");
 
           commentButtonSelector = `${getEditorSelector(0)} button.annotationCommentButton`;
-          await page.waitForSelector(commentButtonSelector, {
-            visible: true,
-          });
+          await page.waitForSelector(commentButtonSelector, { visible: true });
           await waitForTooltipToBe(page, commentButtonSelector, "Show comment");
         })
       );
@@ -311,9 +303,7 @@ describe("Comment", () => {
           await page.waitForSelector(buttonSelector, { visible: true });
           await page.hover(buttonSelector);
           const popupSelector = "#commentPopup";
-          await page.waitForSelector(popupSelector, {
-            visible: true,
-          });
+          await page.waitForSelector(popupSelector, { visible: true });
           await waitForTextToBe(
             page,
             `${popupSelector} .commentPopupText`,
@@ -324,14 +314,10 @@ describe("Comment", () => {
           await switchToHighlight(page, /* disable = */ true);
 
           buttonSelector = ".annotationLayer .annotationCommentButton";
-          await page.waitForSelector(buttonSelector, {
-            visible: true,
-          });
+          await page.waitForSelector(buttonSelector, { visible: true });
           await page.hover(buttonSelector);
 
-          await page.waitForSelector(popupSelector, {
-            visible: true,
-          });
+          await page.waitForSelector(popupSelector, { visible: true });
           await waitForTextToBe(
             page,
             `${popupSelector} .commentPopupText`,
@@ -352,9 +338,7 @@ describe("Comment", () => {
 
           await switchToHighlight(page, /* disable = */ true);
           const buttonSelector = ".annotationLayer .annotationCommentButton";
-          await page.waitForSelector(buttonSelector, {
-            visible: true,
-          });
+          await page.waitForSelector(buttonSelector, { visible: true });
 
           await switchToHighlight(page);
           await selectEditor(page, editorSelector);
@@ -412,9 +396,7 @@ describe("Comment", () => {
           await waitAndClick(page, commentButtonSelector);
 
           const textInputSelector = "#commentManagerTextInput";
-          await page.waitForSelector(textInputSelector, {
-            visible: true,
-          });
+          await page.waitForSelector(textInputSelector, { visible: true });
           await page.type(textInputSelector, "Hello world!");
 
           await page.click("#commentManagerSaveButton");
@@ -475,9 +457,7 @@ describe("Comment", () => {
           await waitAndClick(page, editButtonSelector);
 
           const textInputSelector = "#commentManagerTextInput";
-          await page.waitForSelector(textInputSelector, {
-            visible: true,
-          });
+          await page.waitForSelector(textInputSelector, { visible: true });
           await page.type(textInputSelector, "Hello world!");
 
           handle = await createPromise(page, resolve => {
@@ -633,9 +613,7 @@ describe("Comment", () => {
           await waitAndClick(page, commentButtonSelector);
 
           const textInputSelector = "#commentManagerTextInput";
-          await page.waitForSelector(textInputSelector, {
-            visible: true,
-          });
+          await page.waitForSelector(textInputSelector, { visible: true });
           await page.type(textInputSelector, "Hello world!");
           await page.click("#commentManagerSaveButton");
           await waitForSerialized(page, 1);
@@ -932,9 +910,7 @@ describe("Comment", () => {
           await waitAndClick(page, editButtonSelector);
 
           const textInputSelector = "#commentManagerTextInput";
-          await page.waitForSelector(textInputSelector, {
-            visible: true,
-          });
+          await page.waitForSelector(textInputSelector, { visible: true });
           await clearInput(page, textInputSelector, true);
           const comment = "Comment saved using CTRL+Enter";
           await page.type(textInputSelector, comment);
@@ -949,9 +925,7 @@ describe("Comment", () => {
           });
 
           await page.hover(commentButtonSelector);
-          await page.waitForSelector(commentPopupSelector, {
-            visible: true,
-          });
+          await page.waitForSelector(commentPopupSelector, { visible: true });
           await waitForTextToBe(
             page,
             `${commentPopupSelector} .commentPopupText`,
