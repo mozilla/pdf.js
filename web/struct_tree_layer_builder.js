@@ -15,13 +15,7 @@
 
 /** @typedef {import("../src/display/api").PDFPageProxy} PDFPageProxy */
 
-import {
-  createPromiseCapability,
-  FeatureTest,
-  getUuid,
-  makeMap,
-  shadow,
-} from "pdfjs-lib";
+import { FeatureTest, getUuid, makeMap, shadow } from "pdfjs-lib";
 import { removeNullCharacters } from "./ui_utils.js";
 
 const PDF_ROLE_TO_HTML_ROLE = {
@@ -186,18 +180,16 @@ class MathMLSanitizer {
 
 const HEADING_PATTERN = /^H(\d+)$/;
 
-/**
- * @typedef {object} StructTreeLayerBuilderOptions
- * @property {PDFPageProxy} pdfPage
- * @property {object} rawDims
- */
+function createMathElement(name) {
+  return document.createElementNS(MathMLNamespace, name);
+}
 
 class StructTreeLayerBuilder {
-  #promise;
+  #structTreePromise;
 
   #treeDom = null;
 
-  #treePromise;
+  #renderPromise;
 
   #annotationIds = new Set();
 
@@ -226,34 +218,31 @@ class StructTreeLayerBuilder {
    * @param {object} rawDims
    */
   constructor(pdfPage, rawDims) {
-    this.#promise = pdfPage.getStructTree();
+    this.#structTreePromise = pdfPage.getStructTree();
     this.#rawDims = rawDims;
   }
 
   /**
-   * @returns {Promise<void>}
+   * @returns {Promise<HTMLElement|null>}
    */
-  async render() {
-    if (this.#treePromise) {
-      return this.#treePromise;
-    }
-    const { promise, resolve, reject } = createPromiseCapability();
-    this.#treePromise = promise;
+  render() {
+    return (this.#renderPromise ??= this.#render());
+  }
 
+  async #render() {
+    let tree;
     try {
-      const tree = await this.#promise;
-      this.#collectStructElements(tree);
-      this.#collectAnnotations(tree);
-      this.#treeDom = this.#walk(tree);
-    } catch (ex) {
-      reject(ex);
+      tree = await this.#structTreePromise;
+    } finally {
+      this.#structTreePromise = null;
     }
-    this.#promise = null;
-
-    this.#treeDom?.classList.add("structTree");
-    resolve(this.#treeDom);
-
-    return promise;
+    if (!tree) {
+      return null;
+    }
+    this.#collectTreeIds(tree);
+    this.#treeDom = this.#walk(tree);
+    this.#treeDom.classList.add("structTree");
+    return this.#treeDom;
   }
 
   /**
@@ -310,9 +299,9 @@ class StructTreeLayerBuilder {
     }
   }
 
-  #collectStructElements(node) {
-    if (!node) {
-      return;
+  #collectTreeIds(node) {
+    if (node.type === "annotation") {
+      this.#annotationIds.add(node.id);
     }
     // Structure element IDs must be unique within the structure hierarchy;
     // keep the first element when a malformed document reuses an ID.
@@ -320,20 +309,7 @@ class StructTreeLayerBuilder {
       this.#structElements.getOrInsert(node.structId, node);
     }
     for (const child of node.children || []) {
-      this.#collectStructElements(child);
-    }
-  }
-
-  #collectAnnotations(node) {
-    if (!node) {
-      return;
-    }
-    if (node.type === "annotation") {
-      this.#annotationIds.add(node.id);
-      return;
-    }
-    for (const child of node.children || []) {
-      this.#collectAnnotations(child);
+      this.#collectTreeIds(child);
     }
   }
 
@@ -561,89 +537,91 @@ class StructTreeLayerBuilder {
     }
   }
 
+  #createElement(node, parentNodes) {
+    const { role, children } = node;
+    if (MathMLElements.has(role)) {
+      return createMathElement(role);
+    }
+    if (
+      role === "Formula" &&
+      !node.mathML &&
+      children?.length === 1 &&
+      children[0].role !== "math"
+    ) {
+      return createMathElement("math");
+    }
+
+    const element = document.createElement("span");
+    const match = role?.match(HEADING_PATTERN);
+    if (match) {
+      element.setAttribute("role", "heading");
+      element.setAttribute("aria-level", match[1]);
+      return element;
+    }
+
+    let htmlRole = PDF_ROLE_TO_HTML_ROLE[role];
+    if (role === "TH") {
+      if (node.scope === "Row") {
+        htmlRole = "rowheader";
+      } else if (node.scope === "Column") {
+        htmlRole = "columnheader";
+      } else if (
+        parentNodes.at(-1)?.role === "TR" &&
+        parentNodes.at(-2)?.role === "TBody"
+      ) {
+        // ARIA has no role for a header applying to both axes. Use the
+        // existing positional fallback for Both and for an omitted Scope.
+        htmlRole = "rowheader";
+      }
+    } else if (role === "Caption") {
+      // ARIA's caption role requires a table, grid, treegrid, or figure
+      // context and SHOULD be a direct child. This builder only produces
+      // table and figure among those roles.
+      const parentRole = parentNodes.at(-1)?.role;
+      if (parentRole !== "Table" && parentRole !== "Figure") {
+        htmlRole = null;
+      }
+    }
+    if (htmlRole) {
+      element.setAttribute("role", htmlRole);
+    }
+    return element;
+  }
+
   #walk(node, parentNodes = []) {
-    if (!node) {
-      return null;
-    }
-
-    let element;
+    const { role } = node;
+    const element = this.#createElement(node, parentNodes);
     let visitChildren = true;
-    if ("role" in node) {
-      const { role } = node;
-      if (MathMLElements.has(role)) {
-        element = document.createElementNS(MathMLNamespace, role);
-        const ids = [];
-        (this.#elementsToStealFromTextLayer ||= []).push(element, ids);
-        for (const { type, id } of node.children || []) {
-          if (type === "content" && id) {
-            ids.push(id);
-          }
-        }
-      } else {
-        element = document.createElement("span");
-      }
-      const match = role.match(HEADING_PATTERN);
-      if (match) {
-        element.setAttribute("role", "heading");
-        element.setAttribute("aria-level", match[1]);
-      } else if (PDF_ROLE_TO_HTML_ROLE[role]) {
-        let htmlRole = PDF_ROLE_TO_HTML_ROLE[role];
-        if (role === "TH") {
-          if (node.scope === "Row") {
-            htmlRole = "rowheader";
-          } else if (node.scope === "Column") {
-            htmlRole = "columnheader";
-          } else if (
-            parentNodes.at(-1)?.role === "TR" &&
-            parentNodes.at(-2)?.role === "TBody"
-          ) {
-            // ARIA has no role for a header applying to both axes. Use the
-            // existing positional fallback for Both and for an omitted Scope.
-            htmlRole = "rowheader";
-          }
-        } else if (role === "Caption") {
-          // ARIA's caption role requires a table, grid, treegrid, or figure
-          // context and SHOULD be a direct child. This builder only produces
-          // table and figure among those roles.
-          const parentRole = parentNodes.at(-1)?.role;
-          if (parentRole !== "Table" && parentRole !== "Figure") {
-            htmlRole = null;
-          }
-        }
-        if (htmlRole) {
-          element.setAttribute("role", htmlRole);
-        }
-      }
-      if (role === "Figure" && this.#addImageInTextLayer(node, element)) {
-        return element;
-      }
-      if (role === "Formula") {
-        if (node.mathML && MathMLSanitizer.sanitizer) {
-          visitChildren = false;
-          element.setHTML(node.mathML, {
-            sanitizer: MathMLSanitizer.sanitizer,
-          });
-          // Hide all the corresponding content elements in the text layer in
-          // order to avoid screen readers reading both the MathML and the
-          // text content.
-          this.#collectIds(node, (this.#elementsToHideInTextLayer ||= []));
-          // For now, we don't want to keep the alt text if there's valid
-          // MathML (see https://github.com/w3c/mathml-aam/issues/37).
-          // TODO: Revisit this decision in the future.
-          delete node.alt;
-        }
-        if (
-          !node.mathML &&
-          node.children.length === 1 &&
-          node.children[0].role !== "math"
-        ) {
-          element = document.createElementNS(MathMLNamespace, "math");
-          delete node.alt;
+    if (MathMLElements.has(role)) {
+      const ids = [];
+      (this.#elementsToStealFromTextLayer ||= []).push(element, ids);
+      for (const { type, id } of node.children || []) {
+        if (type === "content" && id) {
+          ids.push(id);
         }
       }
     }
-
-    element ||= document.createElement("span");
+    if (role === "Figure" && this.#addImageInTextLayer(node, element)) {
+      return element;
+    }
+    if (role === "Formula") {
+      if (node.mathML && MathMLSanitizer.sanitizer) {
+        visitChildren = false;
+        element.setHTML(node.mathML, {
+          sanitizer: MathMLSanitizer.sanitizer,
+        });
+        // Hide all the corresponding content elements in the text layer in
+        // order to avoid screen readers reading both the MathML and the
+        // text content.
+        this.#collectIds(node, (this.#elementsToHideInTextLayer ||= []));
+        // For now, we don't want to keep the alt text if there's valid
+        // MathML (see https://github.com/w3c/mathml-aam/issues/37).
+        // TODO: Revisit this decision in the future.
+        delete node.alt;
+      } else if (element.localName === "math") {
+        delete node.alt;
+      }
+    }
 
     this.#setAttributes(node, element);
 
@@ -669,7 +647,7 @@ class StructTreeLayerBuilder {
         parentNodes.pop();
       }
     }
-    if (node.role === "Link") {
+    if (role === "Link") {
       const annotations = node.children?.filter(
         child => child.type === "annotation"
       );
