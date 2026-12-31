@@ -55,6 +55,7 @@ import {
   getOptionIndices,
 } from "../shared/scripting_utils.js";
 import {
+  getFilenameFromUrl,
   PDFDateString,
   renderRichText,
   setLayerDimensions,
@@ -1448,16 +1449,11 @@ class TextAnnotationElement extends AnnotationElement {
     this.container.classList.add("textAnnotation");
 
     const image = document.createElement("img");
-    image.src =
-      this.imageResourcesPath +
-      "annotation-" +
-      this.data.name.toLowerCase() +
-      ".svg";
+    const { imgSrc, type } = this.#getImage();
+    image.src = imgSrc;
+
     image.setAttribute("data-l10n-id", "pdfjs-text-annotation-type");
-    image.setAttribute(
-      "data-l10n-args",
-      JSON.stringify({ type: this.data.name })
-    );
+    image.setAttribute("data-l10n-args", JSON.stringify({ type }));
 
     if (!this.data.popupRef && this.hasPopupData) {
       this.hasOwnCommentButton = true;
@@ -1466,6 +1462,33 @@ class TextAnnotationElement extends AnnotationElement {
 
     this.container.append(image);
     return this.container;
+  }
+
+  #getImage() {
+    const { name } = this.data,
+      lowerName = name.toLowerCase();
+    let kind = "note"; // The default value.
+
+    switch (lowerName) {
+      case "check":
+      case "comment":
+      case "help":
+      case "insert":
+      case "key":
+      case "newparagraph":
+      case "noicon":
+      case "note":
+      case "paperclip":
+      case "paragraph":
+      case "pushpin":
+        kind = lowerName;
+        break;
+    }
+
+    return {
+      imgSrc: `${this.imageResourcesPath}annotation-${kind}.svg`,
+      type: getFilenameFromUrl(name),
+    };
   }
 }
 
