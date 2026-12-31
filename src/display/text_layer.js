@@ -53,7 +53,6 @@ import { yieldToEventLoop } from "./display_utils.js";
  *   the text runs.
  */
 
-const MAX_TEXT_DIVS_TO_RENDER = 100000;
 // The time spent processing the text items before yielding to the event loop.
 const PROCESSING_TIME = 15; // ms
 // The number of text items processed before checking the processing time.
@@ -70,8 +69,6 @@ class TextLayer {
   #container = null;
 
   #ctx = null;
-
-  #disableProcessItems = false;
 
   #fontInspectorEnabled = !!globalThis.FontInspector?.enabled;
 
@@ -225,8 +222,8 @@ class TextLayer {
           break; // Cancelled.
         }
         if (done) {
-          // Rendering can stop in the middle of a marked-content sequence
-          // when the text div limit is reached.
+          // The provided text content can end in the middle of a
+          // marked-content sequence.
           while (this.#markedContent.length) {
             this.#endMarkedContent();
           }
@@ -356,9 +353,6 @@ class TextLayer {
   }
 
   async #processItems(items) {
-    if (this.#disableProcessItems) {
-      return;
-    }
     let endTime = Date.now() + PROCESSING_TIME;
     let steps = 0;
     for (const item of items) {
@@ -372,15 +366,6 @@ class TextLayer {
           endTime = Date.now() + PROCESSING_TIME;
         }
       }
-      // No point in rendering many divs as it would make the browser
-      // unusable even after the divs are rendered.
-      if (this.#textDivs.length > MAX_TEXT_DIVS_TO_RENDER) {
-        warn("Ignoring additional textDivs for performance reasons.");
-
-        this.#disableProcessItems = true; // Avoid multiple warnings for one page.
-        return;
-      }
-
       if (item.str !== undefined) {
         this.#appendText(item);
       } else if (item.type === "endMarkedContent") {
