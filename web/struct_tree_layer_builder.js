@@ -369,18 +369,6 @@ class StructTreeLayerBuilder {
     return null;
   }
 
-  hide() {
-    if (this.#treeDom) {
-      this.#treeDom.hidden = true;
-    }
-  }
-
-  show() {
-    if (this.#treeDom) {
-      this.#treeDom.hidden = false;
-    }
-  }
-
   #collectTreeIds(node) {
     if (node.type === "annotation") {
       this.#annotationIds.add(node.id);
@@ -435,8 +423,8 @@ class StructTreeLayerBuilder {
   }
 
   #setReference(element, { type, id }, inMath, figure = null) {
-    // Standalone trees use aria-owns. When merging, replace content
-    // references with the corresponding text runs, keeping the first MCID.
+    // The content references are replaced with the corresponding text runs
+    // in updateTextLayer, keeping the first MCID.
     element.setAttribute("aria-owns", id);
     if (type === "content") {
       this.#content.getOrInsert(id, { element, inMath, figure });
@@ -580,21 +568,14 @@ class StructTreeLayerBuilder {
   /**
    * Replace content references with the original selectable text runs.
    * Annotations stay in a separate layer and still need aria-owns.
-   * @param {HTMLElement} [textLayer] - If omitted, update images and math
-   *   in the document without merging the standalone structure tree.
+   * @param {HTMLElement} textLayer
    */
   updateTextLayer(textLayer) {
     const tree = this.#treeDom;
-    if (!tree || tree.parentNode === textLayer) {
-      return;
-    }
-    // Visit the original runs in stream order, even as the merge moves them.
-    const spans = textLayer
-      ? textLayer.querySelectorAll("span[id]")
-      : this.#content.keys().map(id => document.getElementById(id));
     let previous = null;
-    for (let span of spans) {
-      const content = span && this.#content.get(span.id);
+    // Visit the original runs in stream order, even as the merge moves them.
+    for (let span of textLayer.querySelectorAll("span[id]")) {
+      const content = this.#content.get(span.id);
       if (!content) {
         continue;
       }
@@ -605,7 +586,7 @@ class StructTreeLayerBuilder {
         span = this.#insertImage(span, figure);
       }
       const target = inMath ? this.#fillMathToken(content, span) : element;
-      if (!textLayer || !tree.contains(target)) {
+      if (!tree.contains(target)) {
         continue;
       }
       element.removeAttribute("aria-owns");
@@ -641,7 +622,7 @@ class StructTreeLayerBuilder {
     }
     this.#content.clear();
     this.#updateFormulas();
-    if (textLayer && !tree.parentNode) {
+    if (!tree.parentNode) {
       textLayer.append(tree);
     }
   }
@@ -697,8 +678,8 @@ class StructTreeLayerBuilder {
     ) {
       math = ancestor;
       if (isImage) {
-        // Formulas can share a container, and standalone images stay in the
-        // text layer, hence remember the images each label can replace.
+        // Formulas can share a container, hence remember the images each
+        // label can replace.
         this.#formulas.getOrInsert(math, { images: [] }).images.push(span);
       }
     }

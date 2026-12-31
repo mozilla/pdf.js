@@ -70,20 +70,6 @@ describe("StructTreeLayerBuilder", function () {
     return tree;
   }
 
-  async function renderStandalone(node, run) {
-    const builder = build(tag("Root", node));
-    const tree = await builder.render();
-    document.body.append(run);
-    try {
-      builder.updateTextLayer();
-      expect(run.parentElement).toBe(document.body);
-      expect(run.ariaHidden).toEqual("true");
-      return tree;
-    } finally {
-      run.remove();
-    }
-  }
-
   function getSelectedText(tree) {
     const layer = tree.parentElement;
     const selection = document.getSelection();
@@ -121,12 +107,6 @@ describe("StructTreeLayerBuilder", function () {
     expect(heading.nextSibling).toBe(body);
     expect(tree.lastChild.lang).toEqual("fr");
     expect(tree.lastChild.firstChild).toBe(translation);
-  });
-
-  it("supports updating a standalone structure tree without moving text", async function () {
-    const span = textRun("x", "p1R_mc0");
-    const tree = await renderStandalone(tag("math", tag("mi", span)), span);
-    expect(tree.querySelector("mi").textContent).toEqual("x");
   });
 
   it("keeps text runs beside MathML elements without a math ancestor", async function () {
@@ -228,13 +208,6 @@ describe("StructTreeLayerBuilder", function () {
     expect(first.parentElement).toBe(second.parentElement);
     expect(first.ariaHidden).toEqual("true");
     expect(second.ariaHidden).toBeNull();
-  });
-
-  it("hides a labeled formula's image in a standalone text layer", async function () {
-    const image = emptyContent();
-    const formula = formulaWithFigure(image, { alt: "E = mc2" });
-    const tree = await renderStandalone(formula, image);
-    expect(tree.querySelector("math").ariaLabel).toEqual(formula.alt);
   });
 
   it("keeps the content of nested formulas beside the outermost math", async function () {
