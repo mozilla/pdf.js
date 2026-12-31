@@ -3972,6 +3972,15 @@ class ButtonWidgetAnnotation extends WidgetAnnotation {
       }
     }
 
+    // Some PDFs omit the parent field's V entry and record the selected
+    // widget only through its own appearance state.
+    if (this.data.fieldValue === null || this.data.fieldValue === undefined) {
+      const appearanceState = params.dict.get("AS");
+      if (appearanceState instanceof Name && appearanceState.name !== "Off") {
+        this.data.fieldValue = this._decodeFormValue(appearanceState);
+      }
+    }
+
     // The button's value corresponds to its appearance state.
     const appearanceStates = params.dict.get("AP");
     if (!(appearanceStates instanceof Dict)) {
