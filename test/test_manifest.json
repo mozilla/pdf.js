@@ -14768,6 +14768,14 @@
     "type": "eq"
   },
   {
+    "id": "issue22029",
+    "file": "pdfs/issue22029.pdf",
+    "md5": "ddf6091d614737957621031db70870dd",
+    "rounds": 1,
+    "type": "eq",
+    "about": "A thin black stripe between red and blue in the second cell of an oversized isolated pattern."
+  },
+  {
     "id": "issue21878",
     "file": "pdfs/issue21878.pdf",
     "md5": "0ab77bc45682d06b55499b95b42f907d",
