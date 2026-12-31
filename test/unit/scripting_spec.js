@@ -2387,6 +2387,11 @@ describe("Scripting", function () {
     });
 
     describe("AFExtractNums", function () {
+      it("should return null when no numbers match", async () => {
+        const value = await myeval(`AFExtractNums("N/A")`);
+        expect(value).toBeNull();
+      });
+
       it("should extract numbers", async () => {
         let value = await myeval(`AFExtractNums("123 456 789")`);
         expect(value).toEqual(["123", "456", "789"]);

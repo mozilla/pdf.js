@@ -82,8 +82,7 @@ class AForm {
       str = `0${str}`;
     }
 
-    const numbers = str.match(/(\d+)/g);
-    return numbers.length === 0 ? null : numbers;
+    return str.match(/\d+/g);
   }
 
   AFMakeNumber(str) {
