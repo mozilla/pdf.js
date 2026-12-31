@@ -88,6 +88,15 @@ const PRIVATE_USE_AREAS = [
   [SUPPLEMENTARY_PRIVATE_USE_AREA_B, 0x10fffd], // PUP (16)
 ];
 
+// Equivalent to `/^\p{Cc}$/u`, but cheaper since it runs for each new glyph.
+function isControlChar(str) {
+  if (str.length !== 1) {
+    return false;
+  }
+  const code = str.charCodeAt(0);
+  return code <= 0x1f || (code >= 0x7f && code <= 0x9f);
+}
+
 // PDF Glyph Space Units are one Thousandth of a TextSpace Unit
 // except for Type 3 fonts
 const PDF_GLYPH_SPACE_UNITS = 1000;
@@ -3859,7 +3868,7 @@ class Font {
       // they can't encode (e.g. U+1D434).
       unicode = this.#getGlyphShape(charcode) ?? "";
     } else if (
-      /^\p{Cc}$/u.test(unicode) &&
+      isControlChar(unicode) &&
       !(hasExplicitToUnicode && /^\s$/.test(mappedUnicode))
     ) {
       // Preserve explicitly mapped whitespace and represent other controls
