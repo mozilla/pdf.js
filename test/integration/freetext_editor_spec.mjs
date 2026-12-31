@@ -3105,6 +3105,15 @@ describe("FreeText Editor", () => {
           );
         const getText = edSelector =>
           page.$eval(`${edSelector} .internal`, el => el.innerText.trimEnd());
+        // Get the text between the start of the editor and the caret.
+        const getTextBeforeCaret = edSelector =>
+          page.$eval(`${edSelector} .internal`, el => {
+            const { anchorNode, anchorOffset } = document.getSelection();
+            const range = document.createRange();
+            range.setStart(el, 0);
+            range.setEnd(anchorNode, anchorOffset);
+            return range.toString();
+          });
 
         await selectEditor(page, editorSelector, /* count = */ 2);
 
@@ -3131,6 +3140,9 @@ describe("FreeText Editor", () => {
         let text = await getText(editorSelector);
         lastText = `Foo${data}`;
         expect(text).withContext(`In ${browserName}`).toEqual(lastText);
+        expect(await getTextBeforeCaret(editorSelector))
+          .withContext(`In ${browserName}`)
+          .toEqual("Foo");
 
         await select(3);
         await copyToClipboard(page, {
@@ -3143,6 +3155,9 @@ describe("FreeText Editor", () => {
         text = await getText(editorSelector);
         lastText = `FooBar\nOof${data}`;
         expect(text).withContext(`In ${browserName}`).toEqual(lastText);
+        expect(await getTextBeforeCaret(editorSelector))
+          .withContext(`In ${browserName}`)
+          .toEqual("FooBarOof");
 
         await select(0);
         await copyToClipboard(page, { "text/html": "<b>basic html</b>" });
@@ -3190,6 +3205,9 @@ describe("FreeText Editor", () => {
         await waitForTextChange("", editorSelector);
         text = await getText(editorSelector);
         expect(text).withContext(`In ${browserName}`).toEqual(fooBar);
+        expect(await getTextBeforeCaret(editorSelector))
+          .withContext(`In ${browserName}`)
+          .toEqual("FooBarOof");
       }
     });
   });
