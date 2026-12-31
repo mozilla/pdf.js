@@ -3158,10 +3158,9 @@ class PDFEditor {
   /**
    * Create the changes required to write the new PDF document.
    * @param {CipherTransformFactory|null} encrypt
-   * @param {Ref|null} encryptRef
    * @returns {Promise<[RefMap, Ref]>}
    */
-  async #createChanges(encrypt, encryptRef) {
+  async #createChanges(encrypt) {
     const changes = new RefMap();
     changes.put(Ref.get(0, 0xffff), { data: null });
     for (let i = 1, ii = this.xref.length; i < ii; i++) {
@@ -3172,7 +3171,7 @@ class PDFEditor {
       } else if (typeof obj === "string") {
         // writeChanges expects strings to be serialized PDF objects.
         const buffer = [];
-        await writeObject(ref, obj, buffer, { encrypt, encryptRef });
+        await writeObject(ref, obj, buffer, encrypt);
         changes.put(ref, { data: buffer.join("") });
       } else {
         changes.put(ref, { data: obj });
@@ -3222,10 +3221,7 @@ class PDFEditor {
     await this.#makeRoot();
     const infoMap = this.#makeInfo();
     const [encryptRef, encrypt, fileIds] = await this.#makeEncrypt();
-    const [changes, xrefTableRef] = await this.#createChanges(
-      encrypt,
-      encryptRef
-    );
+    const [changes, xrefTableRef] = await this.#createChanges(encrypt);
 
     // Create the PDF header in order to help sniffers.
     // PDF version must be in the range 1.0 to 1.7 inclusive.
@@ -3246,10 +3242,7 @@ class PDFEditor {
         infoMap,
       },
       useXrefStream: this.useObjectStreams,
-      xref: {
-        encrypt,
-        encryptRef,
-      },
+      xref: { encrypt },
     });
   }
 }

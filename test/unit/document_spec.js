@@ -13,10 +13,16 @@
  * limitations under the License.
  */
 
-import { BoundedXRefMock, createIdFactory, XRefMock } from "./test_utils.js";
+import {
+  assemblePdf,
+  BoundedXRefMock,
+  createIdFactory,
+  XRefMock,
+} from "./test_utils.js";
 import { Dict, Name, Ref } from "../../src/core/primitives.js";
+import { Stream, StringStream } from "../../src/core/stream.js";
 import { PDFDocument } from "../../src/core/document.js";
-import { StringStream } from "../../src/core/stream.js";
+import { stringToBytes } from "../../src/shared/util.js";
 import { XRef } from "../../src/core/xref.js";
 
 describe("document", function () {
@@ -114,6 +120,36 @@ describe("document", function () {
 
       expect(xref.getEntry(1).offset).toEqual(2 ** 31);
       expect(xref.getEntry(2).offset).toEqual(2 ** 32 + 10);
+    });
+
+    it("decrypts an object that's also used in the encrypt dictionary", async function () {
+      // R=3 parameters from crypto_spec.js (dict1, fileId1).
+      const fileId = "<f6c6af17f372528d524d9a80d1efdf18>";
+      const ownerPassword =
+        "80c30496916f20736c3ae61b135491f20d5612e3ff5ebbe9564fd86b9aca7c5d";
+      const data = assemblePdf(
+        [
+          "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+          "2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n",
+          "3 0 obj\n<< /Filter /Standard /V 2 /Length 128 /R 3 /P -1028 /O 4 0 R " +
+            "/U <6a0c8d3e591900bc6a647d91bdaa001800000000000000000000000000000000> >>\nendobj\n",
+          `4 0 obj\n<${ownerPassword}>\nendobj\n`,
+        ],
+        `/Encrypt 3 0 R /ID [${fileId} ${fileId}]`
+      );
+      const doc = new PDFDocument({ password: "123456" }, new Stream(data));
+      doc.parseStartXRef();
+      const { xref } = doc;
+      await xref.parse();
+
+      const encryptDict = xref.trailer.get("Encrypt");
+      const rawString = encryptDict.get("O");
+      expect(stringToBytes(rawString).toHex()).toEqual(ownerPassword);
+      const transform = xref.encrypt.createCipherTransform(4, 0);
+      expect(xref.fetch(Ref.get(4, 0))).toEqual(
+        transform.decryptString(rawString)
+      );
+      expect(encryptDict.get("O")).toEqual(rawString);
     });
   });
 

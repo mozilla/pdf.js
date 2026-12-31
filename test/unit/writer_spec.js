@@ -13,7 +13,13 @@
  * limitations under the License.
  */
 
-import { Dict, Name, Ref, RefMap } from "../../src/core/primitives.js";
+import {
+  clearPrimitiveCaches,
+  Dict,
+  Name,
+  Ref,
+  RefMap,
+} from "../../src/core/primitives.js";
 import {
   incrementalUpdate,
   writeDict,
@@ -102,6 +108,35 @@ describe("Writer", function () {
         "10\n" +
         "%%EOF\n";
       expect(data).toEqual(expected);
+    });
+
+    it("should not encrypt the encrypt dictionary", async function () {
+      const xref = {
+        encrypt: {
+          createCipherTransform: () => ({
+            encryptString: str => str.toUpperCase(),
+          }),
+        },
+      };
+      const dict = new Dict();
+      dict.set("O", "abc");
+      const encryptRef = Ref.get(1, 0);
+      const changes = new RefMap();
+      changes.put(encryptRef, { data: dict });
+      changes.put(Ref.get(2, 0), { data: dict });
+      // Simulate cleanup between reading the trailer and writing the changes.
+      clearPrimitiveCaches();
+
+      const data = bytesToString(
+        await incrementalUpdate({
+          originalData: new Uint8Array(),
+          xrefInfo: { encryptRef, newRef: Ref.get(3, 0) },
+          changes,
+          xref,
+        })
+      );
+      expect(data).toContain("1 0 obj\n<< /O (abc)>>\nendobj\n");
+      expect(data).toContain("2 0 obj\n<< /O (ABC)>>\nendobj\n");
     });
 
     it("should update a file, missing the /ID-entry, with new objects", async function () {
