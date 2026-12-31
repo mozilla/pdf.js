@@ -80,6 +80,11 @@ class LZWStream extends DecodeStream {
 
     for (i = 0; i < blockSize; i++) {
       const code = this.readBits(codeLength);
+      if (code === null) {
+        // The input ended without an end-of-information code; keep the
+        // data decoded so far instead of inventing further bytes.
+        break;
+      }
       const hasPrev = currentSequenceLength > 0;
       if (code < 256) {
         currentSequence[0] = code;
@@ -91,8 +96,14 @@ class LZWStream extends DecodeStream {
             currentSequence[j] = dictionaryValues[q];
             q = dictionaryPrevCodes[q];
           }
-        } else {
+        } else if (code === nextCode && hasPrev) {
           currentSequence[currentSequenceLength++] = currentSequence[0];
+        } else {
+          // A code that the dictionary cannot contain yet means the
+          // stream is corrupt; stop rather than decode it as if it were
+          // the special case above.
+          this.eof = true;
+          break;
         }
       } else if (code === 256) {
         codeLength = 9;

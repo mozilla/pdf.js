@@ -18,7 +18,9 @@ import { Stream, StringStream } from "../../src/core/stream.js";
 import { createImage } from "../../src/core/editor/pdf_images.js";
 import { Dict } from "../../src/core/primitives.js";
 import { FlateStream } from "../../src/core/flate_stream.js";
+import { LZWStream } from "../../src/core/lzw_stream.js";
 import { PredictorStream } from "../../src/core/predictor_stream.js";
+import { RunLengthStream } from "../../src/core/run_length_stream.js";
 import { StreamsSequenceStream } from "../../src/core/decode_stream.js";
 
 describe("stream", function () {
@@ -175,6 +177,71 @@ describe("stream", function () {
           );
         }
       });
+    });
+  });
+
+  describe("LZWStream", function () {
+    // The codes are packed as 9-bit values, starting with the clear-table
+    // code 256. The end-of-information code is 257.
+    it("should not invent bytes when the stream ends without EOD", function () {
+      // Codes: 256, "A", "B", then the input simply ends.
+      const lzw = new LZWStream(
+        new Stream(new Uint8Array([128, 16, 72, 64])),
+        /* maybeLength = */ 0,
+        /* earlyChange = */ 1
+      );
+      expect(lzw.getBytes()).toEqual(new Uint8Array([65, 66]));
+    });
+
+    it("should decode a stream terminated by EOD", function () {
+      // Codes: 256, "A", "B", 257.
+      const lzw = new LZWStream(
+        new Stream(new Uint8Array([128, 16, 72, 80, 16])),
+        /* maybeLength = */ 0,
+        /* earlyChange = */ 1
+      );
+      expect(lzw.getBytes()).toEqual(new Uint8Array([65, 66]));
+    });
+
+    it("should decode the code that is about to be added", function () {
+      // Codes: 256, "A", 258, 257. Code 258 is not in the dictionary yet
+      // and stands for the previous sequence plus its first byte.
+      const lzw = new LZWStream(
+        new Stream(new Uint8Array([128, 16, 96, 80, 16])),
+        /* maybeLength = */ 0,
+        /* earlyChange = */ 1
+      );
+      expect(lzw.getBytes()).toEqual(new Uint8Array([65, 65, 65]));
+    });
+
+    it("should stop at a code the dictionary cannot contain", function () {
+      // Codes: 256, "A", 1000, "C", 257. Only code 258 could be added
+      // next, so 1000 cannot occur in a valid stream.
+      const lzw = new LZWStream(
+        new Stream(new Uint8Array([128, 16, 125, 4, 56, 8])),
+        /* maybeLength = */ 0,
+        /* earlyChange = */ 1
+      );
+      expect(lzw.getBytes()).toEqual(new Uint8Array([65]));
+    });
+  });
+
+  describe("RunLengthStream", function () {
+    it("should not pad a truncated copy run", function () {
+      // Copy 11 bytes, but only four are present.
+      const runLength = new RunLengthStream(
+        new Stream(new Uint8Array([10, 65, 66, 67, 68]))
+      );
+      expect(runLength.getBytes()).toEqual(new Uint8Array([65, 66, 67, 68]));
+    });
+
+    it("should decode copy and repeat runs", function () {
+      const runLength = new RunLengthStream(
+        new Stream(new Uint8Array([2, 65, 66, 67, 254, 68, 128]))
+      );
+      expect(runLength.getBytes()).toEqual(
+        new Uint8Array([65, 66, 67, 68, 68, 68])
+      );
     });
   });
 

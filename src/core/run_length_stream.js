@@ -44,7 +44,12 @@ class RunLengthStream extends DecodeStream {
       if (n > 0) {
         const source = this.stream.getBytes(n);
         buffer.set(source, bufferLength);
-        bufferLength += n;
+        bufferLength += source.length;
+        if (source.length < n) {
+          // The copy run is truncated; do not pad it with bytes that
+          // were never in the stream.
+          this.eof = true;
+        }
       }
     } else {
       n = 257 - n;
