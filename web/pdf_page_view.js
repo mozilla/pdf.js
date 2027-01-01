@@ -691,6 +691,28 @@ class PDFPageView extends BasePDFPageView {
         this.detailView = null;
       }
     }
+
+    // The page and its detail view share the same loading indicator.
+    if (
+      this.renderingState === RenderingStates.FINISHED &&
+      (!this.detailView ||
+        this.detailView.renderingState === RenderingStates.FINISHED)
+    ) {
+      return;
+    }
+    const { style } = this.div;
+    if (!visibleArea) {
+      style.removeProperty("--loading-icon-inset");
+      return;
+    }
+
+    // Center the background image within the visible rectangle, without
+    // measuring the page again during scrolling.
+    const { minX, minY, maxX, maxY } = visibleArea;
+    style.setProperty(
+      "--loading-icon-inset",
+      `${minY}px calc(100% - ${maxX}px) calc(100% - ${maxY}px) ${minX}px`
+    );
   }
 
   /**

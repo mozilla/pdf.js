@@ -29,6 +29,7 @@ import {
   waitForPageChanging,
   waitForPageRendered,
   waitForTextToBe,
+  withPages,
 } from "./test_utils.mjs";
 import path from "path";
 
@@ -610,6 +611,53 @@ describe("PDF viewer", () => {
         })
       );
     });
+  });
+
+  it("centers the loading indicator in the visible part of the page (issue 19130)", async () => {
+    await withPages(
+      "tracemonkey.pdf",
+      ".textLayer .endOfContent",
+      async (browserName, page) => {
+        const centers = await page.evaluate(() => {
+          const view = window.PDFViewerApplication.pdfViewer.getPageView(0);
+          view.reset();
+          view.div.style.setProperty("--loading-icon-delay", "0s");
+          // The viewer supplies the visible area before rendering starts.
+          view.updateVisibleArea({ minX: 20, minY: 40, maxX: 180, maxY: 260 });
+          view.renderingState = 1; // RenderingStates.RUNNING
+          view.div.classList.add("loading");
+
+          function getCenter() {
+            const { left, top, width, height } = getComputedStyle(
+              view.div,
+              "::after"
+            );
+            return [
+              parseFloat(left) + parseFloat(width) / 2,
+              parseFloat(top) + parseFloat(height) / 2,
+            ];
+          }
+
+          const first = getCenter();
+          view.updateVisibleArea({ minX: 80, minY: 100, maxX: 240, maxY: 320 });
+          const second = getCenter();
+          view.updateVisibleArea(null);
+          const full = getCenter();
+          view.reset();
+          return {
+            first,
+            second,
+            full,
+            size: [view.div.clientWidth, view.div.clientHeight],
+          };
+        });
+        expect(centers.first).withContext(browserName).toEqual([100, 150]);
+        expect(centers.second).withContext(browserName).toEqual([160, 210]);
+        expect(centers.full)
+          .withContext(browserName)
+          .toEqual(centers.size.map(x => x / 2));
+      }
+    );
   });
 
   describe("Page background under the canvas (bug 2070624)", () => {
