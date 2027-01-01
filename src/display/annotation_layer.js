@@ -2782,8 +2782,9 @@ class PopupElement {
 
   renderCommentButton() {
     if (this.#commentButton) {
-      if (!this.#commentButton.parentNode) {
-        this.#firstElement.container.after(this.#commentButton);
+      const { container } = this.#firstElement;
+      if (this.#commentButton.parentNode !== container.parentNode) {
+        container.after(this.#commentButton);
       }
       return;
     }
@@ -4284,9 +4285,6 @@ class AnnotationLayer {
     if (this.#elements.length === 0) {
       return;
     }
-    // Clear the existing annotations in order to make sure comment buttons
-    // don't have a parent any longer.
-    this.div.replaceChildren();
 
     const promises = [];
     if (!this.#hasAriaAttributesFromStructTree) {
@@ -4362,18 +4360,19 @@ class AnnotationLayer {
       }
     );
 
-    const fragment = document.createDocumentFragment();
+    const content = document.createElement("div");
+    content.className = "annotationLayerContent";
     for (const element of this.#elements) {
-      fragment.append(element.container);
+      content.append(element.container);
       if (this._commentManager) {
         (
           element.extraPopupElement?.popup || element.popup
         )?.renderCommentButton();
       } else if (element.extraPopupElement) {
-        fragment.append(element.extraPopupElement.render());
+        content.append(element.extraPopupElement.render());
       }
     }
-    this.div.append(fragment);
+    this.div.replaceChildren(content);
     await Promise.all(promises);
     if (this.#accessibilityManager) {
       const annotationIds = await this.#structTreeLayer?.getAnnotationIds();

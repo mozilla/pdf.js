@@ -294,7 +294,9 @@ class AnnotationLayerBuilder {
       default:
         return;
     }
-    for (const section of this.div.childNodes) {
+    for (const section of this.div.querySelectorAll(
+      "[data-annotation-id], .annotationCommentButton"
+    )) {
       if (
         section.hasAttribute("data-internal-link") ||
         section.classList.contains("mediaAnnotation")

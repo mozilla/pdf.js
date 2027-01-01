@@ -104,7 +104,7 @@ describe("autolinker", function () {
         pages.map(async ([browserName, page]) => {
           await awaitPromise(await waitForInitialLinkAnnotations(page));
           const url = await page.$$eval(
-            ".annotationLayer > .linkAnnotation > a",
+            ".annotationLayer .linkAnnotation > a",
             annotations => annotations.map(a => a.href)
           );
           expect(url.length).withContext(`In ${browserName}`).toEqual(1);
@@ -138,7 +138,7 @@ describe("autolinker", function () {
         pages.map(async ([browserName, page]) => {
           await awaitPromise(await waitForInitialLinkAnnotations(page));
           const linkIds = await page.$$eval(
-            ".annotationLayer > .linkAnnotation > a",
+            ".annotationLayer .linkAnnotation > a",
             annotations =>
               annotations.map(a => a.getAttribute("data-element-id"))
           );
@@ -175,7 +175,7 @@ describe("autolinker", function () {
         pages.map(async ([browserName, page]) => {
           await awaitPromise(await waitForInitialLinkAnnotations(page));
           const linkIds = await page.$$eval(
-            ".annotationLayer > .linkAnnotation > a",
+            ".annotationLayer .linkAnnotation > a",
             annotations =>
               annotations.map(a => a.getAttribute("data-element-id"))
           );
@@ -212,7 +212,7 @@ describe("autolinker", function () {
         pages.map(async ([browserName, page]) => {
           await awaitPromise(await waitForInitialLinkAnnotations(page));
           const linkIds = await page.$$eval(
-            ".page[data-page-number='1'] .annotationLayer > .linkAnnotation > a",
+            ".page[data-page-number='1'] .annotationLayer .linkAnnotation > a",
             annotations =>
               annotations.map(a => a.getAttribute("data-element-id"))
           );
@@ -249,7 +249,7 @@ describe("autolinker", function () {
         pages.map(async ([browserName, page]) => {
           await awaitPromise(await waitForInitialLinkAnnotations(page));
           let url = await page.$$eval(
-            ".annotationLayer > .linkAnnotation > a",
+            ".annotationLayer .linkAnnotation > a",
             annotations => annotations.map(a => a.href)
           );
           expect(url.length).withContext(`In ${browserName}`).toEqual(1);
@@ -263,7 +263,7 @@ describe("autolinker", function () {
           );
           await awaitPromise(layersRendered);
           url = await page.$$eval(
-            ".annotationLayer > .linkAnnotation > a",
+            ".annotationLayer .linkAnnotation > a",
             annotations => annotations.map(a => a.href)
           );
           expect(url.length).withContext(`In ${browserName}`).toEqual(1);
@@ -305,7 +305,7 @@ describe("autolinker", function () {
           await awaitPromise(linkAnnotationsPromise);
 
           const urls = await page.$$eval(
-            ".page[data-page-number='36'] > .annotationLayer > .linkAnnotation > a",
+            ".page[data-page-number='36'] > .annotationLayer .linkAnnotation > a",
             annotations => annotations.map(a => a.href)
           );
 
@@ -357,7 +357,7 @@ describe("autolinker", function () {
           await awaitPromise(await waitForInitialLinkAnnotations(page));
 
           const linksCount = await page.$$eval(
-            ".annotationLayer > .linkAnnotation > a",
+            ".annotationLayer .linkAnnotation > a",
             annotations => annotations.length
           );
           expect(linksCount).withContext(`In ${browserName}`).toEqual(100);
@@ -377,9 +377,7 @@ describe("autolinker", function () {
             const spans = [...document.querySelectorAll(".textLayer span")];
             const range = document.createRange();
             return [
-              ...document.querySelectorAll(
-                ".annotationLayer > .linkAnnotation"
-              ),
+              ...document.querySelectorAll(".annotationLayer .linkAnnotation"),
             ].flatMap(link => {
               const text = link.querySelector("a").href.replace(/^mailto:/, "");
               const { firstChild } = spans.find(span =>
@@ -426,7 +424,7 @@ describe("autolinker", function () {
           await awaitPromise(await waitForInitialLinkAnnotations(page));
 
           const urls = await page.$$eval(
-            ".annotationLayer > .linkAnnotation > a",
+            ".annotationLayer .linkAnnotation > a",
             anchors => anchors.map(anchor => anchor.href).sort()
           );
           expect(urls)

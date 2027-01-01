@@ -21,11 +21,14 @@ import {
   getRect,
   getSelector,
   loadAndWait,
+  switchToEditor,
   waitForEntryInStorage,
   waitForSandboxTrip,
   waitForScripting,
+  waitForSelectedEditor,
   waitForTextToBe,
   waitForTooltipToBe,
+  withPages,
 } from "./test_utils.mjs";
 
 describe("Annotation highlight", () => {
@@ -394,6 +397,148 @@ describe("Annotation and storage", () => {
         })
       );
     });
+  });
+});
+
+describe("Annotation clipping", () => {
+  it("only hits the part of the stamp inside the page", async () => {
+    const selector = getAnnotationSelector("14R");
+    await withPages("red_stamp.pdf", selector, async (browserName, page) => {
+      const { x, y, height } = await getRect(page, ".annotationLayer");
+      const outsideX = x - 10;
+      const rect = await getRect(page, selector);
+      expect(rect.x).withContext(`In ${browserName}`).toBeLessThan(outsideX);
+
+      const hits = await page.$eval(
+        selector,
+        (stamp, xs, midY) =>
+          xs.map(pointX =>
+            document.elementsFromPoint(pointX, midY).includes(stamp)
+          ),
+        [outsideX, x + 10],
+        y + height / 2
+      );
+      expect(hits).withContext(`In ${browserName}`).toEqual([false, true]);
+    });
+  });
+
+  it("clips form controls and separate comment buttons to the page bounds", async () => {
+    for (const [file, selector] of [
+      ["issue12706.pdf", `${getAnnotationSelector("63R")} input`],
+      [
+        "comments.pdf",
+        `${getAnnotationSelector("612R")} + .annotationCommentButton`,
+      ],
+    ]) {
+      await withPages(
+        file,
+        selector,
+        async (browserName, page) => {
+          const [boxEdge, clipEdge, overflow] = await page.$eval(
+            selector,
+            control => {
+              const box = control.closest("section") || control;
+              box.style.left = "auto";
+              box.style.right = "0";
+              const clip = control.closest(".annotationLayerContent");
+              return [
+                box.getBoundingClientRect().right,
+                clip?.getBoundingClientRect().right,
+                clip && getComputedStyle(clip).overflowX,
+              ];
+            }
+          );
+          const { x, width } = await getRect(page, ".annotationLayer");
+          const context = `${file} in ${browserName}`;
+          expect(boxEdge)
+            .withContext(context)
+            .toBeCloseTo(x + width, 2);
+          expect(clipEdge)
+            .withContext(context)
+            .toBeCloseTo(x + width, 2);
+          expect(overflow).withContext(context).toBe("clip");
+        },
+        { zoom: 25, options: { enableComment: true } }
+      );
+    }
+  });
+
+  it("keeps the open popup visible and scrollable outside its page", async () => {
+    const annotation = getAnnotationSelector("612R");
+    for (const [enableComment, trigger, popupSelector] of [
+      [false, annotation, ".popupAnnotation:not([hidden])"],
+      [true, `${annotation} + .annotationCommentButton`, "#commentPopup"],
+    ]) {
+      await withPages(
+        "comments.pdf",
+        trigger,
+        async (browserName, page) => {
+          await page.focus(trigger);
+          await page.keyboard.press("Enter");
+          const popup = await page.waitForSelector(popupSelector, {
+            visible: true,
+          });
+          const [visible, scrollable] = await popup.evaluate(element => {
+            const nextPage = document.querySelector(
+              '.page[data-page-number="2"]'
+            );
+            // Put the popup over the next page, inside the browser viewport.
+            element.style.left = "40%";
+            element.style.top = "110%";
+            const { x, y } = element.getBoundingClientRect();
+            const hits = document.elementsFromPoint(x + 5, y + 5);
+            const isVisible =
+              element.contains(hits[0]) &&
+              hits.some(hit => nextPage.contains(hit));
+
+            // Make the popup extend below the last page.
+            const container = document.getElementById("viewerContainer");
+            const { scrollHeight } = container;
+            element.style.height = `${scrollHeight}px`;
+            return [isVisible, container.scrollHeight > scrollHeight];
+          });
+          const context = `${popupSelector} in ${browserName}`;
+          expect(visible).withContext(context).toBeTrue();
+          expect(scrollable).withContext(context).toBeTrue();
+        },
+        { zoom: 25, options: { enableComment } }
+      );
+    }
+  });
+
+  it("keeps a comment popup above a selected editor", async () => {
+    const note = getAnnotationSelector("4R");
+    await withPages(
+      "annotation-text-without-popup.pdf",
+      note,
+      async (browserName, page) => {
+        await switchToEditor("FreeText", page);
+        const layer = await getRect(page, ".annotationEditorLayer");
+        await page.mouse.click(layer.x + 100, layer.y + 100);
+        await page.type(".freeTextEditor .internal", "Selected editor");
+        await page.keyboard.press("Escape");
+
+        await page.focus(note);
+        await page.keyboard.press("Enter");
+        const popup = await page.waitForSelector(
+          ".annotationLayer #commentPopup",
+          { visible: true }
+        );
+        const editor = await waitForSelectedEditor(page, ".freeTextEditor");
+        const aboveEditor = await popup.evaluate((element, selected) => {
+          element.style.left = selected.style.left;
+          element.style.top = selected.style.top;
+          const { x, y, width, height } = selected.getBoundingClientRect();
+          const hits = document.elementsFromPoint(
+            x + width / 2,
+            y + height / 2
+          );
+          return element.contains(hits[0]) && hits.includes(selected);
+        }, editor);
+        expect(aboveEditor).withContext(`In ${browserName}`).toBeTrue();
+      },
+      { zoom: 100, options: { enableComment: true } }
+    );
   });
 });
 
@@ -966,7 +1111,7 @@ a dynamic compiler for JavaScript based on our`
           const sectionIds = await page.evaluate(() =>
             [
               ...document.querySelectorAll(
-                ".page[data-page-number='1'] .annotationLayer > section:not(.popupAnnotation)"
+                ".page[data-page-number='1'] .annotationLayer section:not(.popupAnnotation)"
               ),
             ].map(el => el.id.split("_").pop())
           );

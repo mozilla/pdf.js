@@ -3667,7 +3667,7 @@ describe("FreeText Editor", () => {
           await page.waitForFunction(
             () =>
               document.querySelectorAll(
-                `.annotationLayer > section:is(.stampAnnotation, .inkAnnotation, .highlightAnnotation, .freeTextAnnotation)[hidden = ""]`
+                `.annotationLayer section:is(.stampAnnotation, .inkAnnotation, .highlightAnnotation, .freeTextAnnotation)[hidden = ""]`
               ).length === 4
           );
         })
