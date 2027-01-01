@@ -179,6 +179,12 @@ describe("stream", function () {
   });
 
   describe("StreamsSequenceStream", function () {
+    it("should clone an empty stream after a read", function () {
+      const stream = new StreamsSequenceStream([]);
+      expect(stream.getBytes(1).length).toBe(0);
+      expect(stream.clone().length).toBe(0);
+    });
+
     it("should separate the streams with a new line", function () {
       const stream = new StreamsSequenceStream(
         ["(Hello) T", "BT % comment", "ET"].map(s => new StringStream(s))

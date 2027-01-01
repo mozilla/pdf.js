@@ -26,7 +26,9 @@ class Stream extends BaseStream {
         : new Uint8Array(arrayBuffer);
     this.start = start || 0;
     this.pos = this.start;
-    this.end = start + length || this.bytes.length;
+    this.end = Number.isInteger(length)
+      ? this.start + length
+      : this.bytes.length;
     this.dict = dict;
   }
 
@@ -84,7 +86,7 @@ class Stream extends BaseStream {
 
 class StringStream extends Stream {
   constructor(str, dict = null) {
-    super(stringToBytes(str), NaN, NaN, dict);
+    super(stringToBytes(str), 0, str.length, dict);
   }
 }
 

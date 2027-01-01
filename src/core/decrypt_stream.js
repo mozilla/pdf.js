@@ -14,6 +14,7 @@
  */
 
 import { DecodeStream } from "./decode_stream.js";
+import { isName } from "./primitives.js";
 
 const chunkSize = 512;
 
@@ -48,7 +49,28 @@ class DecryptStream extends DecodeStream {
   }
 
   getOriginalStream() {
-    return this;
+    const filters = this.dict?.getArray("F", "Filter");
+    const cryptIndex = Array.isArray(filters)
+      ? filters.findLastIndex(f => isName(f, "Crypt"))
+      : -1;
+    if (cryptIndex <= 0) {
+      return this;
+    }
+
+    // The bytes in this stream have already passed through every filter
+    // preceding /Crypt. Keep only the filters that describe those bytes.
+    const stream = this.clone();
+    const { dict } = stream;
+    const params = dict.get("DP", "DecodeParms");
+    dict.delete("F");
+    dict.delete("DP");
+    dict.set("Filter", filters.slice(cryptIndex));
+    if (Array.isArray(params)) {
+      dict.set("DecodeParms", params.slice(cryptIndex));
+    } else {
+      dict.delete("DecodeParms");
+    }
+    return stream;
   }
 }
 
