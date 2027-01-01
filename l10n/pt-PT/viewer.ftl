@@ -50,7 +50,7 @@ pdfjs-download-button =
 pdfjs-download-button-label = Transferir
 pdfjs-bookmark-button =
     .title = Página atual (ver URL da página atual)
-pdfjs-bookmark-button-label = Pagina atual
+pdfjs-bookmark-button-label = Página atual
 
 ##  Secondary toolbar and context menu
 

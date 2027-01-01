@@ -425,7 +425,7 @@ pdfjs-editor-alt-text-save-button = Uložiť
 pdfjs-editor-alt-text-decorative-tooltip = Označený ako dekoratívny
 # .placeholder: This is a placeholder for the alt text input area
 pdfjs-editor-alt-text-textarea =
-    .placeholder = Napríklad: „Mladý muž si sadá za stôl, aby sa najedol“
+    .placeholder = Napríklad: “Mladý muž si sadá za stôl, aby sa najedol”
 # Alternative text (alt text) helps when people can't see the image.
 pdfjs-editor-alt-text-button =
     .aria-label = Alternatívny text

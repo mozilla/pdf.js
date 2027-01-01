@@ -371,8 +371,25 @@ pdfjs-editor-undo-bar-close-button-label = Tampar
 ##  - layers.
 ## The thumbnails view is used to edit the pdf: remove/insert pages, ...
 
+pdfjs-toggle-views-manager-notification-button =
+    .title = Afichar/amagar lo panèl lateral (lo document conten miniaturas/esquèmas/pèças juntas/calques)
 pdfjs-views-manager-sidebar =
     .aria-label = Barra laterala
+pdfjs-views-manager-view-selector-button =
+    .title = Vistas
+pdfjs-views-manager-view-selector-button-label = Vistas
+pdfjs-views-manager-pages-title = Paginas
+pdfjs-views-manager-outlines-title1 = Esquèma del document
+    .title = Esquèma del document (Doble clicatz per espandir/plegar los elements)
+pdfjs-views-manager-attachments-title = Pèças juntas
+pdfjs-views-manager-layers-title1 = Calques
+    .title = Calques (doble clicatz per reinicializar los calques a lor estat per defaut)
+pdfjs-views-manager-pages-option-label = Paginas
+pdfjs-views-manager-attachments-option-label = Pèças juntas
+pdfjs-views-manager-layers-option-label = Calques
+pdfjs-views-manager-pages-status-none-action-label = Seleccionar las paginas
 # Badge used to promote a new feature in the UI, keep it as short as possible.
 # It's spelled uppercase for English, but it can be translated as usual.
 pdfjs-new-badge-content = NÒU
+pdfjs-toggle-views-manager-button1 =
+    .title = Gerir las paginas
