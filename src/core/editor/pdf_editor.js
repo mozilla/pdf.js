@@ -21,6 +21,7 @@
 /** @typedef {import("../../shared/message_handler.js").MessageHandler} MessageHandler */
 
 import {
+  ChangesXRefWrapper,
   deepCompare,
   getInheritableProperty,
   getModificationDate,
@@ -3125,40 +3126,36 @@ class PDFEditor {
   }
 
   /**
-   * Create the encryption dictionary if required.
-   * @returns {Promise<[Dict|null, CipherTransformFactory|null, Array|null]>}
+   * Copy the encryption dictionary with its own references. Even objects
+   * shared with a page must be read and written unencrypted in this copy.
    */
-  async #makeEncrypt() {
-    const documentData = this.#getSingleDocumentData();
-    if (!documentData) {
-      return [null, null, null];
+  async #copyEncryptDict(xref, changes) {
+    const objects = new RefMap();
+    const target = new ChangesXRefWrapper(objects, this.xrefWrapper);
+    const copy = await target.copyObject(
+      xref.trailer.getRaw("Encrypt"),
+      xref,
+      new RefMap(),
+      /* suppressEncryption = */ true
+    );
+    let encryptRef = copy;
+    if (copy instanceof Dict) {
+      // A direct encryption dictionary still needs an output reference.
+      encryptRef = this.newRef;
+      objects.put(encryptRef, { data: copy });
     }
-    const {
-      document: {
-        xref: { trailer, encrypt },
-      },
-    } = documentData;
-    if (!trailer.has("Encrypt")) {
-      return [null, null, null];
+    for (const [objRef, { data }] of objects.items()) {
+      const buffer = [];
+      await writeObject(objRef, data, buffer);
+      changes.put(objRef, { data: buffer.join("") });
     }
-    const encryptDict = trailer.get("Encrypt");
-    if (!(encryptDict instanceof Dict)) {
-      return [null, null, null];
-    }
-    this.currentDocument = documentData;
-    const result = [
-      await this.#cloneObject(encryptDict, trailer.xref),
-      encrypt,
-      trailer.get("ID"),
-    ];
-    this.currentDocument = null;
-    return result;
+    return encryptRef;
   }
 
   /**
    * Create the changes required to write the new PDF document.
    * @param {CipherTransformFactory|null} encrypt
-   * @returns {Promise<[RefMap, Ref]>}
+   * @returns {Promise<RefMap>}
    */
   async #createChanges(encrypt) {
     const changes = new RefMap();
@@ -3178,7 +3175,7 @@ class PDFEditor {
       }
     }
 
-    return [changes, this.newRef];
+    return changes;
   }
 
   /**
@@ -3220,8 +3217,11 @@ class PDFEditor {
   async writePDF() {
     await this.#makeRoot();
     const infoMap = this.#makeInfo();
-    const [encryptRef, encrypt, fileIds] = await this.#makeEncrypt();
-    const [changes, xrefTableRef] = await this.#createChanges(encrypt);
+    const xref = this.#getSingleDocumentData()?.document.xref;
+    const changes = await this.#createChanges(xref?.encrypt);
+    const encryptRef = xref?.encrypt
+      ? await this.#copyEncryptDict(xref, changes)
+      : null;
 
     // Create the PDF header in order to help sniffers.
     // PDF version must be in the range 1.0 to 1.7 inclusive.
@@ -3237,12 +3237,12 @@ class PDFEditor {
         rootRef: this.rootRef,
         infoRef: this.infoRef,
         encryptRef,
-        newRef: xrefTableRef,
-        fileIds: fileIds || [null, null],
+        newRef: this.newRef,
+        fileIds: (encryptRef && xref.trailer.get("ID")) || [null, null],
         infoMap,
       },
       useXrefStream: this.useObjectStreams,
-      xref: { encrypt },
+      xref,
     });
   }
 }

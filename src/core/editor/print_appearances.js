@@ -13,9 +13,8 @@
  * limitations under the License.
  */
 
-import { Cmd, Dict, EOF, Ref, RefMap } from "../primitives.js";
+import { Cmd, Dict, EOF, RefMap } from "../primitives.js";
 import { stringToBytes, warn } from "../../shared/util.js";
-import { BaseStream } from "../base_stream.js";
 import { ChangesXRefWrapper } from "../core_utils.js";
 import { EvaluatorPreprocessor } from "../evaluator.js";
 import { Lexer } from "../parser.js";
@@ -24,53 +23,6 @@ import { Stream } from "../stream.js";
 
 // Drop marked-content operators; their metadata belongs to the generated PDF.
 const MARKED_CONTENT_OPS = new Set(["BDC", "BMC", "DP", "EMC", "MP"]);
-
-/**
- * Copy `obj` and its indirect dependencies into the target document.
- * @param {*} obj
- * @param {XRef} sourceXref
- * @param {object} target - `{ changes, refs, xref, xrefWrapper }`.
- * @returns {Promise<*>} the copy of `obj`.
- */
-async function copyObject(obj, sourceXref, target) {
-  const { changes, refs, xref, xrefWrapper } = target;
-  if (obj instanceof Ref) {
-    let newRef = refs.get(obj);
-    if (!newRef) {
-      // Register before recursing to handle cycles and preserve sharing.
-      refs.put(obj, (newRef = xref.getNewTemporaryRef()));
-      const value = await sourceXref.fetchAsync(obj);
-      changes.put(newRef, {
-        data: await copyObject(value, sourceXref, target),
-      });
-    }
-    return newRef;
-  }
-  if (Array.isArray(obj)) {
-    return Promise.all(obj.map(value => copyObject(value, sourceXref, target)));
-  }
-  let dict, stream;
-  if (obj instanceof BaseStream) {
-    // Keep the encoded bytes expected by `writeStream`.
-    ({ dict } = stream = obj.getOriginalStream().clone());
-  } else if (obj instanceof Dict) {
-    dict = obj.clone();
-  } else {
-    return obj;
-  }
-  dict.xref = xrefWrapper;
-  const promises = [];
-  for (const [key, value] of dict.getRawEntries()) {
-    promises.push(
-      copyObject(value, sourceXref, target).then(newValue =>
-        dict.set(key, newValue)
-      )
-    );
-  }
-  await Promise.all(promises);
-
-  return stream ?? dict;
-}
 
 /**
  * Remove marked-content operators while preserving the remaining source
@@ -169,12 +121,8 @@ async function importPrintedAppearances({
   }
 
   const appearances = new Map();
-  const target = {
-    changes,
-    refs: new RefMap(),
-    xref,
-    xrefWrapper: new ChangesXRefWrapper(changes, xref),
-  };
+  const target = new ChangesXRefWrapper(changes, xref);
+  const refs = new RefMap();
 
   for (let i = 0, ii = entries.length; i < ii; i++) {
     const { annotation, isWidget, matrix, data } = entries[i];
@@ -194,7 +142,7 @@ async function importPrintedAppearances({
     dict.setIfArray("Matrix", matrix);
     dict.set(
       "Resources",
-      await copyObject(page.resources, pdfDocument.xref, target)
+      await target.copyObject(page.resources, pdfDocument.xref, refs)
     );
 
     const ref = xref.getNewTemporaryRef();
