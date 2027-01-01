@@ -1245,11 +1245,13 @@ class PartialEvaluator {
     } else {
       // Loading by name.
       const fontRes = resources.get("Font");
-      if (fontRes) {
+      if (fontRes instanceof Dict) {
         fontRef = fontRes.getRaw(fontName);
       }
     }
-    if (fontRef) {
+    const fontRefIsRef = fontRef instanceof Ref;
+
+    if (fontRefIsRef) {
       if (this.type3FontRefs?.has(fontRef)) {
         return errorFont();
       }
@@ -1259,10 +1261,12 @@ class PartialEvaluator {
       }
 
       try {
-        font = this.xref.fetchIfRef(fontRef);
+        font = this.xref.fetch(fontRef);
       } catch (ex) {
         warn(`loadFont - lookup failed: "${ex}".`);
       }
+    } else if (fontRef) {
+      font = fontRef;
     }
 
     if (!(font instanceof Dict)) {
@@ -1296,8 +1300,6 @@ class PartialEvaluator {
       return errorFont();
     }
     const { descriptor, hash } = preEvaluatedFont;
-
-    const fontRefIsRef = fontRef instanceof Ref;
     let fontID;
 
     if (hash && descriptor instanceof Dict) {
