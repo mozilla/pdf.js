@@ -95,11 +95,10 @@ import { XfaLayerBuilder } from "./xfa_layer_builder.js";
  * @property {boolean} [enableSelectionRendering] - When enabled, renders text
  *   selections in the draw layer.
  *   The default value is `true`.
- * @property {boolean} [enableOptimizedPartialRendering] - When enabled, PDF
- *   rendering will keep track of which areas of the page each PDF operation
- *   affects. Then, when rendering a partial page (if `enableDetailCanvas` is
- *   enabled), it will only run through the operations that affect that portion.
- *   The default value is `false`.
+ * @property {boolean} [enableOptimizedPartialRendering] - When enabled,
+ *   rendering a partial page (if `enableDetailCanvas` is enabled) will
+ *   only run through the operations that affect that portion.
+ *   The default value is `true`.
  * @property {object} [pageColors] - Overwrites background and foreground colors
  *   with user defined ones in order to improve readability in high contrast
  *   mode.
@@ -981,7 +980,7 @@ class PDFPageView extends BasePDFPageView {
     return canvasWrapper;
   }
 
-  _getRenderingContext(canvas, transform, recordOperations, recordImages) {
+  _getRenderingContext(canvas, transform, recordImages) {
     return {
       canvas,
       transform,
@@ -991,8 +990,9 @@ class PDFPageView extends BasePDFPageView {
       annotationCanvasMap: this._annotationCanvasMap,
       pageColors: this.pageColors,
       isEditing: this.#isEditing,
-      recordOperations,
       recordImages,
+      recordOperations:
+        this.enableDetailCanvas && this.enableOptimizedPartialRendering,
       partialFrames: true,
     };
   }
@@ -1101,17 +1101,12 @@ class PDFPageView extends BasePDFPageView {
     const sy = canvas.height / height;
     const transform = sx !== 1 || sy !== 1 ? [sx, 0, 0, sy, 0, 0] : null;
 
-    const recordBBoxes =
-      this.enableOptimizedPartialRendering &&
-      this.#hasRestrictedScaling &&
-      !this.recordedBBoxes;
-
     const recordImages =
       this.imagesRightClickMinSize !== -1 && !this.imageCoordinates;
     let isCancelled = false;
 
     const resultPromise = this._drawCanvas(
-      this._getRenderingContext(canvas, transform, recordBBoxes, recordImages),
+      this._getRenderingContext(canvas, transform, recordImages),
       error => {
         isCancelled = error instanceof RenderingCancelledException;
 

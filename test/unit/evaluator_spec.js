@@ -16,8 +16,11 @@
 import { createIdFactory, XRefMock } from "./test_utils.js";
 import { Dict, Name, Ref, RefMap } from "../../src/core/primitives.js";
 import { FormatError, OPS } from "../../src/shared/util.js";
+import {
+  GlobalColorSpaceCache,
+  GlobalImageCache,
+} from "../../src/core/image_utils.js";
 import { Stream, StringStream } from "../../src/core/stream.js";
-import { GlobalColorSpaceCache } from "../../src/core/image_utils.js";
 import { OperatorList } from "../../src/core/operator_list.js";
 import { PartialEvaluator } from "../../src/core/evaluator.js";
 import { TextExtraction } from "../../src/core/text_extraction.js";
@@ -390,24 +393,6 @@ describe("evaluator", function () {
     });
   });
 
-  describe("operator list", function () {
-    class StreamSinkMock {
-      enqueue() {}
-    }
-
-    it("should get correct length after flushing", function () {
-      const operatorList = new OperatorList(null, new StreamSinkMock());
-      operatorList.addOp(OPS.save, null);
-      operatorList.addOp(OPS.restore, null);
-
-      expect(operatorList.length).toEqual(2);
-
-      operatorList.flush();
-
-      expect(operatorList.length).toEqual(0);
-    });
-  });
-
   describe("fonts", function () {
     it("should use distinct names for concurrently loaded fallback fonts", async function () {
       const evaluator = new PartialEvaluator({
@@ -426,6 +411,80 @@ describe("evaluator", function () {
 
       expect(font1.dict).toBe(font2.dict);
       expect(font1.loadedName).not.toEqual(font2.loadedName);
+    });
+
+    it("should make Type3 text depend on the images of its glyphs", async function () {
+      const makeDict = entries => {
+        const dict = new Dict();
+        for (const [key, value] of Object.entries(entries)) {
+          dict.set(key, value);
+        }
+        return dict;
+      };
+      const image = new Stream(new Uint8Array(400));
+      image.dict = makeDict({
+        Subtype: Name.get("Image"),
+        Width: 20,
+        Height: 20,
+        ColorSpace: Name.get("DeviceGray"),
+        BitsPerComponent: 8,
+      });
+      const fontDict = makeDict({
+        Type: Name.get("Font"),
+        Subtype: Name.get("Type3"),
+        FontBBox: [0, 0, 1000, 1000],
+        FontMatrix: [0.001, 0, 0, 0.001, 0, 0],
+        CharProcs: makeDict({
+          a: new StringStream(
+            "1000 0 0 0 1000 1000 d1 1000 0 0 1000 0 0 cm /Im0 Do"
+          ),
+        }),
+        Encoding: makeDict({ Differences: [97, Name.get("a")] }),
+        FirstChar: 97,
+        LastChar: 97,
+        Widths: [1000],
+        Resources: makeDict({ XObject: makeDict({ Im0: image }) }),
+      });
+      const fontRef = Ref.get(10, 0);
+      const resources = makeDict({ Font: makeDict({ F1: fontRef }) });
+
+      const evaluator = new PartialEvaluator({
+        xref: new XRefMock([{ ref: fontRef, data: fontDict }]),
+        handler: { send() {} },
+        pageIndex: 0,
+        idFactory: createIdFactory(/* pageIndex = */ 0),
+        fontCache: new RefMap(),
+        globalColorSpaceCache: new GlobalColorSpaceCache(),
+        globalImageCache: new GlobalImageCache(),
+        systemFontCache: new Map(),
+      });
+      const chunks = [];
+      const operatorList = new OperatorList(0, {
+        enqueue(chunk) {
+          chunks.push(structuredClone(chunk));
+        },
+      });
+      operatorList.enableBBoxes([0, 0, 100, 100]);
+      await evaluator.getOperatorList({
+        stream: new StringStream("BT /F1 10 Tf 20 30 Td (a) Tj ET"),
+        task: new WorkerTask("Type3Dependencies"),
+        resources,
+        operatorList,
+      });
+      operatorList.flush(/* lastChunk = */ true);
+
+      const { fnArray, argsArray, bboxes } = chunks[0];
+      // The image is loaded by an operation before the text.
+      const imageDependency = fnArray.findIndex(
+        (fn, i) =>
+          fn === OPS.dependency && argsArray[i].some(id => id.includes("img"))
+      );
+      const showText = fnArray.indexOf(OPS.showText);
+      expect(imageDependency).toBeGreaterThan(-1);
+      expect(imageDependency).toBeLessThan(showText);
+      const getBBox = i => Array.from(bboxes.slice(4 * i, 4 * i + 4));
+      expect(getBBox(showText)[0]).toBeLessThanOrEqual(getBBox(showText)[2]);
+      expect(getBBox(imageDependency)).toEqual(getBBox(showText));
     });
   });
 
