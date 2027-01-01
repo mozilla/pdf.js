@@ -2403,6 +2403,11 @@ describe("Scripting", function () {
         value = await myeval(`AFExtractNums(",123")`);
         expect(value).toEqual(["0", "123"]);
       });
+
+      it("should return null when the string contains no digits", async () => {
+        const value = await myeval(`AFExtractNums("N/A")`);
+        expect(value).toBeNull();
+      });
     });
 
     describe("AFMakeNumber", function () {
