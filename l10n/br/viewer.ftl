@@ -174,11 +174,32 @@ pdfjs-find-next-button =
     .title = Kavout an tamm frazenn war-lerc'h o klotañ ganti
 pdfjs-find-next-button-label = War-lerc'h
 pdfjs-find-highlight-checkbox = Sklêrijennañ pep tra
-pdfjs-find-match-case-checkbox-label = Teurel evezh ouzh ar pennlizherennoù
+pdfjs-find-match-case-checkbox-label = Doujañ d’ar pennlizherennoù
 pdfjs-find-match-diacritics-checkbox-label = Doujañ d’an tiredoù
 pdfjs-find-entire-word-checkbox-label = Gerioù a-bezh
 pdfjs-find-reached-top = Tizhet eo bet derou ar bajenn, kenderc'hel diouzh an diaz
 pdfjs-find-reached-bottom = Tizhet eo bet dibenn ar bajenn, kenderc'hel diouzh ar c'hrec'h
+# Variables:
+#   $current (Number) - the index of the currently active find result
+#   $total (Number) - the total number of matches in the document
+pdfjs-find-match-count =
+    { $total ->
+        [one] { $current } diwar { $total } disoc’h
+        [two] { $current } diwar { $total } zisoc’h
+        [few] { $current } diwar { $total } disoc’h
+        [many] { $current } diwar { $total } disoc’h
+       *[other] { $current } diwar { $total } disoc’h
+    }
+# Variables:
+#   $limit (Number) - the maximum number of matches
+pdfjs-find-match-count-limit =
+    { $limit ->
+        [one] Ouzhpenn { $limit } disoc’h
+        [two] Ouzhpenn { $limit } zisoc’h
+        [few] Ouzhpenn { $limit } disoc’h
+        [many] Ouzhpenn { $limit } disoc’h
+       *[other] Ouzhpenn { $limit } disoc’h
+    }
 pdfjs-find-not-found = N'haller ket kavout ar frazenn
 
 ## Predefined zoom values
@@ -278,6 +299,7 @@ pdfjs-editor-comments-sidebar-close-button =
     .aria-label = Serriñ ar varrenn gostez
     .title = Serriñ ar varrenn gostez
 pdfjs-editor-comments-sidebar-close-button-label = Serriñ ar varrenn gostez
+pdfjs-editor-comments-sidebar-no-comments-link = Gouzout hiroc’h
 
 ## Alt-text dialog
 
