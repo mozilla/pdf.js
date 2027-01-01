@@ -804,7 +804,7 @@ class Parser {
     // when we can be absolutely certain that it actually is empty.
     if (maybeLength === 0) {
       warn(`Empty "${name}" stream.`);
-      return new NullStream();
+      return new NullStream(stream.dict);
     }
 
     const pdfManager = this.xref?.pdfManager;
@@ -882,7 +882,7 @@ class Parser {
         throw ex;
       }
       warn(`Invalid stream: "${ex}"`);
-      return new NullStream();
+      return new NullStream(stream.dict);
     }
   }
 }

@@ -356,6 +356,21 @@ describe("Writer", function () {
       );
     });
 
+    it("should remove the filters of an empty stream", async function () {
+      const source =
+        "<< /Length 0 /BBox [0 0 1 1] /Filter [/AHx /A85] " +
+        "/DecodeParms [null null]>> stream\n\nendstream";
+      const stream = new Parser({
+        lexer: new Lexer(new StringStream(source)),
+        xref: null,
+        allowStreams: true,
+      }).getObj();
+
+      expect(await serialize(stream)).toEqual(
+        "<< /Length 0 /BBox [0 0 1 1]>> stream\n\nendstream"
+      );
+    });
+
     it("should keep the filter parameters when compressing a stream", async function () {
       const filter = Name.get("ASCIIHexDecode");
       const params = new Dict();

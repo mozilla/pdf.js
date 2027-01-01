@@ -50,6 +50,11 @@ async function writeStream(stream, buffer, transform) {
   const { dict } = stream;
 
   normalizeStreamFilterKeys(dict, await dict.getAsync("F"));
+  if (bytes.length === 0) {
+    // There's nothing to decode.
+    dict.delete("Filter");
+    dict.delete("DecodeParms");
+  }
   let [filter, params] = await Promise.all([
     dict.getAsync("Filter"),
     dict.getAsync("DecodeParms"),

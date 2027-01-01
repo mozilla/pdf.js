@@ -91,8 +91,8 @@ class StringStream extends Stream {
 }
 
 class NullStream extends Stream {
-  constructor() {
-    super(new Uint8Array(0));
+  constructor(dict = null) {
+    super(new Uint8Array(0), 0, 0, dict);
   }
 }
 
