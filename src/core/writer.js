@@ -43,8 +43,7 @@ async function writeDict(dict, buffer, transform) {
 }
 
 async function writeStream(stream, buffer, transform) {
-  stream = stream.getOriginalStream();
-  stream.reset();
+  stream = stream.getOriginalStream().clone();
   let bytes = stream.getBytes();
   const { dict } = stream;
 

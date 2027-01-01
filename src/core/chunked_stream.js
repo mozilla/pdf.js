@@ -199,9 +199,11 @@ class ChunkedStream extends Stream {
   }
 
   makeSubStream(start, length, dict = null) {
-    if (length) {
-      if (start + length > this.progressiveDataLength) {
-        this.ensureRange(start, start + length);
+    let end = this.end;
+    if (length !== undefined) {
+      end = start + length;
+      if (end > this.progressiveDataLength) {
+        this.ensureRange(start, end);
       }
     } else if (start >= this.progressiveDataLength) {
       // When the `length` is undefined you do *not*, under any circumstances,
@@ -219,6 +221,9 @@ class ChunkedStream extends Stream {
     function ChunkedStreamSubstream() {}
     ChunkedStreamSubstream.prototype = Object.create(this);
     ChunkedStreamSubstream.prototype.getMissingChunks = function () {
+      if (this.isEmpty) {
+        return [];
+      }
       const chunkSize = this.chunkSize;
       const beginChunk = Math.floor(this.start / chunkSize);
       const endChunk = Math.floor((this.end - 1) / chunkSize) + 1;
@@ -242,7 +247,7 @@ class ChunkedStream extends Stream {
 
     const subStream = new ChunkedStreamSubstream();
     subStream.pos = subStream.start = start;
-    subStream.end = start + length || this.end;
+    subStream.end = end;
     subStream.dict = dict;
     return subStream;
   }

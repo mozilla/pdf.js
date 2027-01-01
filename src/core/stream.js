@@ -26,7 +26,9 @@ class Stream extends BaseStream {
         : new Uint8Array(arrayBuffer);
     this.start = start || 0;
     this.pos = this.start;
-    this.end = start + length || this.bytes.length;
+    this.end = Number.isInteger(length)
+      ? this.start + length
+      : this.bytes.length;
     this.dict = dict;
   }
 
@@ -69,16 +71,11 @@ class Stream extends BaseStream {
   }
 
   makeSubStream(start, length, dict = null) {
-    return new Stream(this.bytes.buffer, start, length, dict);
+    return new Stream(this.bytes, start, length, dict);
   }
 
   clone() {
-    return new Stream(
-      this.bytes.buffer,
-      this.start,
-      this.length,
-      this.dict?.clone()
-    );
+    return this.makeSubStream(this.start, this.length, this.dict?.clone());
   }
 }
 

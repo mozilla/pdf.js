@@ -15,6 +15,7 @@
 
 import { isNodeJS, stringToBytes } from "../../src/shared/util.js";
 import { Stream, StringStream } from "../../src/core/stream.js";
+import { ChunkedStream } from "../../src/core/chunked_stream.js";
 import { createImage } from "../../src/core/editor/pdf_images.js";
 import { Dict } from "../../src/core/primitives.js";
 import { FlateStream } from "../../src/core/flate_stream.js";
@@ -22,6 +23,28 @@ import { PredictorStream } from "../../src/core/predictor_stream.js";
 import { StreamsSequenceStream } from "../../src/core/decode_stream.js";
 
 describe("stream", function () {
+  describe("Stream", function () {
+    it("should preserve the byte range when cloning a stream", function () {
+      const view = Uint8Array.of(0, 1, 2, 3).subarray(1, 3);
+      const stream = new Stream(view);
+      stream.getBytes();
+      expect(stream.clone().getBytes()).toEqual(view);
+
+      const empty = new Stream(view, 0, 0);
+      expect(empty.clone().isEmpty).toEqual(true);
+    });
+  });
+
+  describe("ChunkedStream", function () {
+    it("should treat an empty substream inside an unloaded chunk as loaded", function () {
+      const stream = new ChunkedStream(16, 8, null);
+      const subStream = stream.makeSubStream(3, 0);
+
+      expect(subStream.getMissingChunks()).toEqual([]);
+      expect(subStream.isDataLoaded).toEqual(true);
+    });
+  });
+
   describe("FlateStream", function () {
     // Stored, fixed Huffman, and dynamic Huffman blocks.
     const input = new Uint8Array([
