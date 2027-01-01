@@ -77,7 +77,7 @@ PDF.js has a multi-layer architecture that separates concerns between PDF parsin
 #### 1. Core Layer (`src/core/`)
 The core layer handles PDF parsing and interpretation. Key responsibilities:
 - **PDF parsing**: Parsing PDF structure, cross-reference tables, streams
-- **Font handling**: CFF, TrueType, Type1 font parsing and conversion (`font.js`, `fonts.js`, `cff_*.js`, `type1_*.js`)
+- **Font handling**: CFF, TrueType, Type1 font parsing and conversion (`fonts.js`, `cff_*.js`, `type1_*.js`)
 - **Image decoding**: JPEG, JBIG2, JPX/JPEG2000 decoders
 - **Operators**: Processing PDF drawing operators (`operator_list.js`, `evaluator.js`)
 - **XFA Forms**: XML Forms Architecture support (`src/core/xfa/`)
@@ -110,12 +110,12 @@ The complete PDF viewer application with UI. Key components:
 - **Main app**: Application orchestration (`app.js`)
 - **Viewer**: Page rendering and layout (`pdf_viewer.js`, `pdf_page_view.js`)
 - **Toolbar**: Zoom, page navigation, print, download controls
-- **Sidebar**: Thumbnails, outlines, attachments (`pdf_sidebar.js`, `pdf_thumbnail_view.js`, `pdf_outline_viewer.js`)
+- **Sidebar**: Thumbnails, outlines, attachments (`sidebar.js`, `pdf_thumbnail_view.js`, `pdf_outline_viewer.js`)
 - **Find controller**: Text search functionality (`pdf_find_controller.js`)
 - **Annotation editors**: UI for creating/editing annotations (`annotation_editor_layer_builder.js`)
 - **Presentation mode**: Full-screen presentation (`pdf_presentation_mode.js`)
 
-Entry point: `web/viewer.html` + `web/viewer.mjs`
+Entry point: `web/viewer.html` + `web/viewer.js`
 
 #### 5. Shared Utilities (`src/shared/`)
 Common utilities used across layers:
@@ -184,8 +184,8 @@ Common flags: `GENERIC`, `MOZCENTRAL`, `CHROME`, `MINIFIED`, `TESTING`, `LIB`, `
 - Uses ESLint with custom configuration (`eslint.config.mjs`)
 - Prettier for formatting
 - Stylelint for CSS
-- No semicolons required (ASI enabled)
-- Single quotes for strings
+- Semicolons required (`"semi": true` in `.prettierrc`)
+- Double quotes for strings (Prettier default)
 
 ### Pull Request Process
 
