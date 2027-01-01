@@ -427,6 +427,34 @@ describe("evaluator", function () {
       expect(font1.dict).toBe(font2.dict);
       expect(font1.loadedName).not.toEqual(font2.loadedName);
     });
+
+    it("should not lookup non-/Ref objects in the font-cache", async function () {
+      const fontRef = Ref.get(11, 0);
+      const font = new Dict();
+      font.setIfName("BaseFont", "F1");
+      font.setIfName("Type", "Font");
+      font.setIfName("Subtype", "Type1");
+      font.setIfName("Encoding", "WinAnsiEncoding");
+
+      const xref = new XRefMock([{ ref: fontRef, data: font }]);
+
+      const evaluator = new PartialEvaluator({
+        xref,
+        idFactory: createIdFactory(/* pageIndex = */ 0),
+        fontCache: new RefMap(),
+        systemFontCache: new Map(),
+      }).clone({ ignoreErrors: true });
+
+      const fontDict = new Dict(xref);
+      fontDict.set("F1", fontRef.toString());
+      const resources = new Dict(xref);
+      resources.set("Font", fontDict);
+
+      const font1 = await evaluator.loadFont(null, fontRef, resources);
+      const font2 = await evaluator.loadFont("F1", null, resources);
+
+      expect(font1.loadedName).not.toEqual(font2.loadedName);
+    });
   });
 
   describe("graphics-state operators", function () {
