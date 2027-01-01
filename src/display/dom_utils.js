@@ -13,9 +13,9 @@
  * limitations under the License.
  */
 
+import { normalizeRotation, PageViewport } from "./page_viewport.js";
 import { shadow, stripPath, warn } from "../shared/util.js";
 import { getRGB } from "./display_utils.js";
-import { PageViewport } from "./page_viewport.js";
 import { XfaLayer } from "./xfa_layer.js";
 
 /**
@@ -348,7 +348,8 @@ function setLayerDimensions(
   }
 
   if (mustRotate) {
-    div.setAttribute("data-main-rotation", viewport.rotation);
+    const rotation = normalizeRotation(viewport.rotation);
+    div.setAttribute("data-main-rotation", rotation);
   }
 }
 

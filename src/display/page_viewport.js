@@ -15,6 +15,11 @@
 
 import { shadow, Util } from "../shared/util.js";
 
+function normalizeRotation(rotation) {
+  rotation %= 360;
+  return rotation < 0 ? rotation + 360 : rotation;
+}
+
 /**
  * @typedef {object} PageViewportParameters
  * @property {Array<number>} viewBox - The xMin, yMin, xMax and
@@ -74,12 +79,7 @@ class PageViewport {
     const centerX = (viewBox[2] + viewBox[0]) / 2;
     const centerY = (viewBox[3] + viewBox[1]) / 2;
     let rotateA, rotateB, rotateC, rotateD;
-    // Normalize the rotation, by clamping it to the [0, 360) range.
-    rotation %= 360;
-    if (rotation < 0) {
-      rotation += 360;
-    }
-    switch (rotation) {
+    switch (normalizeRotation(rotation)) {
       case 180:
         rotateA = -1;
         rotateB = 0;
@@ -213,4 +213,4 @@ class PageViewport {
   }
 }
 
-export { PageViewport };
+export { normalizeRotation, PageViewport };

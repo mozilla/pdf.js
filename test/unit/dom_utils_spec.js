@@ -19,6 +19,7 @@ import {
   isValidFetchUrl,
   PDFDateString,
   renderRichText,
+  setLayerDimensions,
 } from "../../src/display/dom_utils.js";
 import { isNodeJS } from "../../src/shared/util.js";
 
@@ -324,6 +325,19 @@ describe("dom_utils", function () {
         const now = new Date();
         expect(PDFDateString.toDateObject(now)).toEqual(now);
       });
+    });
+  });
+
+  describe("setLayerDimensions", function () {
+    it("uses the same CSS rotation for equivalent viewport angles", function () {
+      if (isNodeJS) {
+        pending("DOM is not supported in Node.js.");
+      }
+      for (const rotation of [-450, 270, 630]) {
+        const layer = document.createElement("div");
+        setLayerDimensions(layer, { rotation });
+        expect(layer.dataset.mainRotation).toBe("270");
+      }
     });
   });
 
