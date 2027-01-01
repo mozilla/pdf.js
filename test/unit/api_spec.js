@@ -62,6 +62,7 @@ import {
 } from "../../src/display/api.js";
 import { isSameOrigin, StatTimer } from "../../src/display/api_utils.js";
 import { Lexer, Parser } from "../../src/core/parser.js";
+import { AnnotationLayer } from "../../src/display/annotation_layer.js";
 import { AutoPrintRegExp } from "../../web/ui_utils.js";
 import { CipherTransformFactory } from "../../src/core/crypto.js";
 import { fetchData as fetchDataDOM } from "../../src/display/dom_utils.js";
@@ -72,6 +73,7 @@ import { MessageHandler } from "../../src/shared/message_handler.js";
 import { Metadata } from "../../src/display/metadata.js";
 import { PageViewport } from "../../src/display/page_viewport.js";
 import { RenderingCancelledException } from "../../src/display/display_utils.js";
+import { SimpleLinkService } from "../../web/pdf_link_service.js";
 import { StringStream } from "../../src/core/stream.js";
 import { stringToUTF16HexString } from "../../src/core/string_utils.js";
 
@@ -5146,6 +5148,28 @@ describe("api", function () {
         displayPromise,
         printPromise,
       ]);
+    });
+
+    it("preserves annotation rectangles across renders (issue 6804)", async function () {
+      if (isNodeJS) {
+        pending("The annotation layer requires a DOM.");
+      }
+      const annotations = await page.getAnnotations();
+      const rects = annotations.map(({ rect }) => rect.slice());
+
+      for (const scale of [1, 2]) {
+        const layer = new AnnotationLayer({
+          div: document.createElement("div"),
+          page,
+          viewport: page.getViewport({ scale, dontFlip: true }),
+          linkService: new SimpleLinkService(),
+        });
+        await layer.render({ annotations });
+        expect(layer.div.querySelectorAll("a").length).toEqual(
+          annotations.length
+        );
+        expect(annotations.map(({ rect }) => rect)).toEqual(rects);
+      }
     });
 
     it("gets annotations containing relative URLs (bug 766086)", async function () {
