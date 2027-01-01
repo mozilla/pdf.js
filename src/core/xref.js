@@ -870,7 +870,11 @@ class XRef {
     // `Parser.getObj`, and indirectly via `Lexer.getObj`. Neither of these
     // methods should ever return `undefined` (note the `assert` calls below).
     const cacheEntry = this.#cacheMap.get(num);
-    if (cacheEntry !== undefined) {
+    // Only uncompressed objects can have individually decrypted strings.
+    if (
+      cacheEntry !== undefined &&
+      !(suppressEncryption && this.getEntry(num)?.uncompressed)
+    ) {
       // In documents with Object Streams, it's possible that cached `Dict`s
       // have not been assigned an `objId` yet (see e.g. issue3115r.pdf).
       if (cacheEntry instanceof Dict && !cacheEntry.objId) {
@@ -956,7 +960,8 @@ class XRef {
       this.encrypt && !suppressEncryption
         ? parser.getObj(this.encrypt.createCipherTransform(num, gen))
         : parser.getObj();
-    if (!(xrefEntry instanceof BaseStream)) {
+    // A later fetch may need the decrypted object.
+    if (!suppressEncryption && !(xrefEntry instanceof BaseStream)) {
       if (typeof PDFJSDev === "undefined" || PDFJSDev.test("TESTING")) {
         assert(
           xrefEntry !== undefined,

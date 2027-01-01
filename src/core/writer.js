@@ -14,7 +14,7 @@
  */
 
 import { bytesToString, info, noopFn, warn } from "../shared/util.js";
-import { Dict, isDict, isName, Name, Ref } from "./primitives.js";
+import { Dict, isDict, isName, isRefsEqual, Name, Ref } from "./primitives.js";
 import {
   escapePDFName,
   escapeString,
@@ -26,17 +26,8 @@ import { Stream, StringStream } from "./stream.js";
 import { BaseStream } from "./base_stream.js";
 import { calculateMD5 } from "./calculate_md5.js";
 
-async function writeObject(
-  ref,
-  obj,
-  buffer,
-  { encrypt = null, encryptRef = null }
-) {
-  // Avoid to encrypt the encrypt dictionary.
-  const transform =
-    encrypt && encryptRef !== ref
-      ? encrypt.createCipherTransform(ref.num, ref.gen)
-      : null;
+async function writeObject(ref, obj, buffer, encrypt = null) {
+  const transform = encrypt?.createCipherTransform(ref.num, ref.gen);
   buffer.push(`${ref.num} ${ref.gen} obj\n`);
   await writeValue(obj, buffer, transform);
   buffer.push("\nendobj\n");
@@ -448,7 +439,7 @@ async function getXRefStreamTable(
     offset = writeInt(gen, sizes[2], offset, data);
   }
 
-  await writeObject(xrefInfo.newRef, stream, buffer, {});
+  await writeObject(xrefInfo.newRef, stream, buffer);
   buffer.push("startxref\n", baseOffset.toString(), "\n%%EOF\n");
 }
 
@@ -477,7 +468,7 @@ function getTrailerDict(xrefInfo, changes, useXrefStream) {
   return newXref;
 }
 
-async function writeChanges(changes, xref, buffer = []) {
+async function writeChanges(changes, { encrypt, encryptRef }, buffer = []) {
   const newRefs = [];
   for (const [ref, { data, objStreamRef, index }] of changes.items()) {
     if (objStreamRef) {
@@ -488,7 +479,10 @@ async function writeChanges(changes, xref, buffer = []) {
       newRefs.push({ ref, data });
       continue;
     }
-    await writeObject(ref, data, buffer, xref);
+    // Ref instances can change after cache cleanup.
+    const isEncryptDict =
+      encryptRef instanceof Ref && isRefsEqual(ref, encryptRef);
+    await writeObject(ref, data, buffer, isEncryptDict ? null : encrypt);
     newRefs.push({ ref, data: buffer.join("") });
     buffer.length = 0;
   }
@@ -531,7 +525,11 @@ async function incrementalUpdate({
 
   const newXref = getTrailerDict(xrefInfo, changes, useXrefStream);
   const buffer = [];
-  const newRefs = await writeChanges(changes, xref, buffer);
+  const newRefs = await writeChanges(
+    changes,
+    { encrypt: xref?.encrypt, encryptRef: xrefInfo.encryptRef },
+    buffer
+  );
   let baseOffset = originalData.length;
   const lastByte = originalData.at(-1);
   if (lastByte !== /* \n */ 0x0a && lastByte !== /* \r */ 0x0d) {
