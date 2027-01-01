@@ -752,6 +752,51 @@ class ChangesXRefWrapper {
     return this.#xref.getNewTemporaryRef();
   }
 
+  /**
+   * Copy an object and its indirect dependencies into the changes. Reuse
+   * the reference mapping when copying multiple objects from the same PDF.
+   * @param {*} obj
+   * @param {XRef} sourceXref
+   * @param {RefMap} refs
+   * @param {boolean} [suppressEncryption]
+   * @returns {Promise<*>}
+   */
+  copyObject(obj, sourceXref, refs, suppressEncryption = false) {
+    const copy = async value => {
+      if (value instanceof Ref) {
+        const existing = refs.get(value);
+        if (existing) {
+          return existing;
+        }
+        // Register before recursing so cycles point back to the same copy.
+        const ref = this.getNewTemporaryRef();
+        refs.put(value, ref);
+        const source = await sourceXref.fetchAsync(value, suppressEncryption);
+        this.#changes.put(ref, { data: await copy(source) });
+        return ref;
+      }
+      if (Array.isArray(value)) {
+        return Promise.all(value.map(copy));
+      }
+      let dict;
+      if (value instanceof BaseStream) {
+        ({ dict } = value = value.getOriginalStream().clone());
+      } else if (value instanceof Dict) {
+        dict = value = value.clone();
+      } else {
+        return value;
+      }
+      dict.xref = this;
+      const promises = [];
+      for (const [key, raw] of dict.getRawEntries()) {
+        promises.push(copy(raw).then(cloned => dict.set(key, cloned)));
+      }
+      await Promise.all(promises);
+      return value;
+    };
+    return copy(obj);
+  }
+
   fetch(ref) {
     return this.#changes.has(ref)
       ? this.#changes.get(ref).data

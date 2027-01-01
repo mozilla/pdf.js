@@ -12609,10 +12609,12 @@ small scripts as well as for`);
         // R=3 parameters from crypto_spec.js (dict1, fileId1).
         const fileId = "\xf6\xc6\xaf\x17\xf3rR\x8dRM\x9a\x80\xd1\xef\xdf\x18";
         const fileIdHex = stringToBytes(fileId).toHex();
-        const encryptDict =
-          "<< /Filter /Standard /V 2 /Length 128 /R 3 /P -1028 " +
-          "/O <80c30496916f20736c3ae61b135491f20d5612e3ff5ebbe9564fd86b9aca7c5d> " +
-          "/U <6a0c8d3e591900bc6a647d91bdaa001800000000000000000000000000000000> >>";
+        const encryptEntries =
+          "/Filter /Standard /V 2 /Length 128 /R 3 /P -1028";
+        const ownerEntry =
+          "<80c30496916f20736c3ae61b135491f20d5612e3ff5ebbe9564fd86b9aca7c5d>";
+        const userEntry =
+          "<6a0c8d3e591900bc6a647d91bdaa001800000000000000000000000000000000>";
 
         for (const encrypted of [false, true]) {
           const ctx = encrypted ? "encrypted" : "unencrypted";
@@ -12620,7 +12622,11 @@ small scripts as well as for`);
           let trailerEntries = "";
           if (encrypted) {
             const parser = new Parser({
-              lexer: new Lexer(new StringStream(encryptDict)),
+              lexer: new Lexer(
+                new StringStream(
+                  `<< ${encryptEntries} /O ${ownerEntry} /U ${userEntry} >>`
+                )
+              ),
             });
             const encrypt = new CipherTransformFactory(
               parser.getObj(),
@@ -12645,7 +12651,14 @@ small scripts as well as for`);
             "7 0 obj\n<< /Nums [0 [5 0 R]] >>\nendobj\n",
           ];
           if (encrypted) {
-            objects.push(`8 0 obj\n${encryptDict}\nendobj\n`);
+            // /O and /U stay unencrypted, even when indirect. /Self and
+            // /Alt exercise cyclic references and sharing with page data.
+            objects.push(
+              `8 0 obj\n<< ${encryptEntries} /O 9 0 R /U 10 0 R ` +
+                "/Self 8 0 R /Alt 6 0 R >>\nendobj\n",
+              `9 0 obj\n${ownerEntry}\nendobj\n`,
+              `10 0 obj\n${userEntry}\nendobj\n`
+            );
           }
           const loadingTask = getDocument({
             data: assemblePdf(objects, trailerEntries),
@@ -12673,6 +12686,20 @@ small scripts as well as for`);
           expect(tree.children.length).withContext(ctx).toEqual(1);
           expect(tree.children[0].role).withContext(ctx).toEqual("Figure");
           expect(tree.children[0].alt).withContext(ctx).toEqual(alt);
+          if (encrypted) {
+            const getObject = ref => newPdfDoc.getRawData({ ref });
+            const trailer = await newPdfDoc.getRawData({});
+            const encryptDict = await getObject(trailer.Encrypt);
+            expect(encryptDict.Self).toEqual(trailer.Encrypt);
+
+            const catalog = await getObject(trailer.Root);
+            const structTree = await getObject(catalog.StructTreeRoot);
+            const figure = await getObject(structTree.K[0]);
+            const ref = { num: jasmine.any(Number), gen: jasmine.any(Number) };
+            expect(figure.Alt).toEqual(ref);
+            expect(encryptDict.Alt).toEqual(ref);
+            expect(encryptDict.Alt).not.toEqual(figure.Alt);
+          }
           await newLoadingTask.destroy();
         }
       });
