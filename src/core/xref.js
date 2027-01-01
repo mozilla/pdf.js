@@ -47,7 +47,9 @@ class XRef {
 
   #persistentRefsCache = null;
 
-  #xrefSectionOffsets = new Set();
+  // Map each declared XRef offset to the absolute position reached while
+  // parsing the section, including parser lookahead.
+  #xrefParsedEnds = new Map();
 
   #xrefSectionsComplete = true;
 
@@ -56,13 +58,6 @@ class XRef {
   constructor(stream, pdfManager) {
     this.stream = stream;
     this.pdfManager = pdfManager;
-
-    if (typeof PDFJSDev === "undefined" || PDFJSDev.test("TESTING")) {
-      // For testing purposes.
-      Object.defineProperty(this, "xrefSectionOffsetsAdd", {
-        value: offset => this.#xrefSectionOffsets.add(offset),
-      });
-    }
   }
 
   getNewPersistentRef(obj) {
@@ -763,6 +758,7 @@ class XRef {
           allowStreams: true,
         });
         let obj = parser.getObj();
+        const headerEnd = stream.pos;
         let dict;
 
         // Get dictionary
@@ -798,7 +794,8 @@ class XRef {
           throw new FormatError("Invalid XRef stream header");
         }
 
-        this.#xrefSectionOffsets.add(startXRef);
+        // A negative stream /Length can move the position backwards.
+        this.#xrefParsedEnds.set(startXRef, Math.max(headerEnd, stream.pos));
 
         // Recursively get previous dictionary, if any
         obj = dict.get("Prev");
@@ -838,13 +835,10 @@ class XRef {
     if (this.#parsedWithRecovery || !this.#xrefSectionsComplete) {
       return null;
     }
-    const relativeOffset = offset - this.stream.start;
     let count = 0;
-    for (const sectionOffset of this.#xrefSectionOffsets) {
-      if (
-        sectionOffset >= relativeOffset &&
-        !this.#xrefStms.has(sectionOffset)
-      ) {
+    // The declared offset can precede the revision that contains the section.
+    for (const [startXRef, end] of this.#xrefParsedEnds) {
+      if (end > offset && !this.#xrefStms.has(startXRef)) {
         count++;
       }
     }

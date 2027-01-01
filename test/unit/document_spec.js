@@ -17,12 +17,13 @@ import {
   assemblePdf,
   BoundedXRefMock,
   createIdFactory,
+  streamObject,
   XRefMock,
 } from "./test_utils.js";
+import { bytesToString, stringToBytes } from "../../src/shared/util.js";
 import { Dict, Name, Ref } from "../../src/core/primitives.js";
 import { Stream, StringStream } from "../../src/core/stream.js";
 import { PDFDocument } from "../../src/core/document.js";
-import { stringToBytes } from "../../src/shared/util.js";
 import { XRef } from "../../src/core/xref.js";
 
 describe("document", function () {
@@ -52,26 +53,72 @@ describe("document", function () {
   });
 
   describe("XRef", function () {
+    const table = "xref\n0 1\n0000000000 65535 f \ntrailer\n";
+
     it("compares xref sections with absolute file offsets", function () {
-      const stream = new StringStream(" ".repeat(200));
-      stream.pos = 10;
+      const stream = new StringStream(`\n${table}<</Size 1>>`);
+      stream.pos = 1;
       stream.moveStart();
 
       const xref = new XRef(stream, {});
-      xref.xrefSectionOffsetsAdd(100);
+      xref.setStartXRef(0);
+      xref.readXRef();
 
-      expect(xref.countUpdatesAfter(105)).toEqual(1);
-      expect(xref.countUpdatesAfter(111)).toEqual(0);
+      expect(xref.countUpdatesAfter(stream.end - 1)).toEqual(1);
+      expect(xref.countUpdatesAfter(stream.end)).toEqual(0);
+    });
+
+    it("counts updates whose declared offset is in the previous revision", function () {
+      const signed = bytesToString(
+        assemblePdf([`1 0 obj\n${streamObject("")}\nendobj\n`])
+      );
+      const entries = `/Size 2/Prev ${signed.indexOf("xref")}`;
+      const tableUpdate = `${table}<<${entries}>>\n`;
+      const eofPos = signed.indexOf("%%EOF");
+      const startXRefPos = signed.indexOf("startxref");
+
+      // Keep the stream position fixed when filling in the negative /Length
+      // that points back to "endstream" in the signed revision.
+      function streamTrailer(length) {
+        return `${table}<<${entries}/Length ${String(length).padStart(10)}>>\nstream\n`;
+      }
+      const length =
+        signed.indexOf("endstream") - signed.length - streamTrailer(0).length;
+
+      for (const [context, update, startXRef] of [
+        ["start of the update", tableUpdate, signed.length],
+        ["trailing whitespace", tableUpdate, signed.length - 1],
+        ["%%EOF comment", tableUpdate, eofPos],
+        [
+          "xref suffix of startxref",
+          `0\ntrailer\n<<${entries}>>\n`,
+          startXRefPos + "start".length,
+        ],
+        [
+          "number following startxref",
+          `0 obj\n<</Type/XRef/W[1 1 1]/Index[0 0]${entries}/Length 0>>\n` +
+            "stream\n\nendstream\nendobj\n",
+          startXRefPos + "startxref\n".length,
+        ],
+        [
+          "negative trailer stream /Length",
+          streamTrailer(length) + "endstream\n",
+          eofPos,
+        ],
+      ]) {
+        const xref = new XRef(new StringStream(signed + update), {});
+        xref.setStartXRef(startXRef);
+        xref.readXRef();
+
+        expect(xref.countUpdatesAfter(0)).withContext(context).toEqual(2);
+        expect(xref.countUpdatesAfter(signed.length))
+          .withContext(context)
+          .toEqual(1);
+      }
     });
 
     it("returns an unknown update count for an incomplete xref chain", function () {
-      const stream = new StringStream(
-        "xref\n" +
-          "0 1\n" +
-          "0000000000 65535 f \n" +
-          "trailer\n" +
-          "<< /Size 1 /Prev 999 >>\n"
-      );
+      const stream = new StringStream(`${table}<< /Size 1 /Prev 999 >>\n`);
       const xref = new XRef(stream, {});
       xref.setStartXRef(0);
 
