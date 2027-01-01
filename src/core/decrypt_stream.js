@@ -15,6 +15,7 @@
 
 import { DecodeStream } from "./decode_stream.js";
 import { isName } from "./primitives.js";
+import { normalizeStreamFilterKeys } from "./core_utils.js";
 
 const chunkSize = 512;
 
@@ -61,10 +62,8 @@ class DecryptStream extends DecodeStream {
     // preceding /Crypt. Keep only the filters that describe those bytes.
     const stream = this.clone();
     const { dict } = stream;
-    const params = dict.get("DP", "DecodeParms");
-    dict.delete("F");
-    dict.delete("DP");
-    dict.set("Filter", filters.slice(cryptIndex));
+    normalizeStreamFilterKeys(dict, filters.slice(cryptIndex));
+    const params = dict.get("DecodeParms");
     if (Array.isArray(params)) {
       dict.set("DecodeParms", params.slice(cryptIndex));
     } else {

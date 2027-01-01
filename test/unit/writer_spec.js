@@ -318,6 +318,7 @@ describe("Writer", function () {
           twiceEncoded,
         ],
         [`/F [/AHx /Crypt /AHx] /DP [null ${cryptParams} null]`, twiceEncoded],
+        [`/F [/Crypt /AHx] /DP [${cryptParams} null]`, encoded],
       ]) {
         const source = `<< /Length ${data.length} ${entries}>> stream\n${data}\nendstream`;
         for (const [transform, expected, expectedData] of [
@@ -330,7 +331,7 @@ describe("Writer", function () {
         ]) {
           const stream = new Parser({
             lexer: new Lexer(new StringStream(source)),
-            xref: new XRefMock(),
+            xref: null,
             allowStreams: true,
           }).getObj(cipherTransform);
           expect(stream.getString()).withContext(entries).toEqual("jkl");
@@ -344,8 +345,38 @@ describe("Writer", function () {
       }
     });
 
+    it("should preserve a stream's file specification", async function () {
+      const stream = new StringStream("abc", new Dict());
+      stream.dict.set("F", "a.txt");
+      stream.dict.setIfName("Filter", "Crypt");
+      stream.dict.set("DP", null);
+
+      expect(await serialize(stream)).toEqual(
+        "<< /F (a.txt) /Length 3>> stream\nabc\nendstream"
+      );
+    });
+
+    it("should keep the filter parameters when compressing a stream", async function () {
+      const filter = Name.get("ASCIIHexDecode");
+      const params = new Dict();
+      params.set("K", 1);
+
+      for (const isArray of [false, true]) {
+        // Above `MIN_LENGTH_FOR_COMPRESSING`, see `src/core/writer.js`.
+        const stream = new StringStream("61".repeat(150), new Dict());
+        stream.dict.set("Filter", isArray ? [filter] : filter);
+        stream.dict.set("DecodeParms", isArray ? [params] : params);
+
+        expect(await serialize(stream))
+          .withContext(`array: ${isArray}`)
+          .toMatch(
+            /^<< \/Filter \[\/FlateDecode \/ASCIIHexDecode\] \/DecodeParms \[null << \/K 1>>\] /
+          );
+      }
+    });
+
     it("should not compress a metadata stream", async function () {
-      // Above the compression threshold.
+      // Above `MIN_LENGTH_FOR_COMPRESSING`, see `src/core/writer.js`.
       const string = "a".repeat(300);
       const stream = new StringStream(string, new Dict());
       stream.dict.setIfName("Type", "Metadata");
