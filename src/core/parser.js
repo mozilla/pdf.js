@@ -1107,7 +1107,8 @@ class Lexer {
                   x = (x << 3) + (ch & 0x0f);
                 }
               }
-              strBuf.push(String.fromCharCode(x));
+              // Ignore high-order overflow in octal digits.
+              strBuf.push(String.fromCharCode(x & 0xff));
               break;
             case 0x0d: // CR
               if (this.peekChar() === /* LF = */ 0x0a) {
