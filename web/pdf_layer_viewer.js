@@ -15,7 +15,7 @@
 
 /** @typedef {import("./event_utils.js").EventBus} EventBus */
 // eslint-disable-next-line max-len
-/** @typedef {import("../src/optional_content_config.js").OptionalContentConfig} OptionalContentConfig */
+/** @typedef {import("../src/display/optional_content_config.js").OptionalContentConfig} OptionalContentConfig */
 // eslint-disable-next-line max-len
 /** @typedef {import("../src/display/api.js").PDFDocumentProxy} PDFDocumentProxy */
 
