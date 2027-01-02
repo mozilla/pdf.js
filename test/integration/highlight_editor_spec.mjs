@@ -174,12 +174,10 @@ describe("Highlight Editor", () => {
             `.page[data-page-number = "1"] svg.highlightOutline.selected`
           );
 
-          const usedColor = await page.evaluate(() => {
-            const highlight = document.querySelector(
-              `.page[data-page-number = "1"] .canvasWrapper > svg.highlight`
-            );
-            return highlight.getAttribute("fill");
-          });
+          const usedColor = await page.$eval(
+            `.page[data-page-number = "1"] .canvasWrapper > svg.highlight`,
+            highlight => highlight.getAttribute("fill")
+          );
 
           expect(usedColor).withContext(`In ${browserName}`).toEqual("#AB0000");
         })
@@ -709,12 +707,10 @@ describe("Highlight Editor", () => {
 
           await page.waitForSelector(sel);
 
-          const [w, h] = await page.evaluate(s => {
-            const {
-              style: { width, height },
-            } = document.querySelector(s);
-            return [parseFloat(width), parseFloat(height)];
-          }, sel);
+          const [w, h] = await page.$eval(sel, ({ style }) => [
+            parseFloat(style.width),
+            parseFloat(style.height),
+          ]);
 
           // w & h are the width and height of the highlight in percent.
           // We expect the highlight to be around 73% wide and 9% high.
@@ -838,12 +834,10 @@ describe("Highlight Editor", () => {
           await switchToHighlight(page);
 
           await highlightSpan(page, 1, "Questions courantes", 0.75, 0.5);
-          const usedColor = await page.evaluate(() => {
-            const highlight = document.querySelector(
-              `.page[data-page-number = "1"] .canvasWrapper > svg.highlight`
-            );
-            return highlight.getAttribute("fill");
-          });
+          const usedColor = await page.$eval(
+            `.page[data-page-number = "1"] .canvasWrapper > svg.highlight`,
+            highlight => highlight.getAttribute("fill")
+          );
 
           expect(usedColor).withContext(`In ${browserName}`).toEqual("#AB0000");
         })
@@ -888,12 +882,10 @@ describe("Highlight Editor", () => {
           await awaitPromise(clickHandle);
 
           await page.waitForSelector(getEditorSelector(0));
-          const usedColor = await page.evaluate(() => {
-            const highlight = document.querySelector(
-              `.page[data-page-number = "1"] .canvasWrapper > svg.highlight`
-            );
-            return highlight.getAttribute("fill");
-          });
+          const usedColor = await page.$eval(
+            `.page[data-page-number = "1"] .canvasWrapper > svg.highlight`,
+            highlight => highlight.getAttribute("fill")
+          );
 
           expect(usedColor).withContext(`In ${browserName}`).toEqual("#AB0000");
         })
@@ -968,12 +960,10 @@ describe("Highlight Editor", () => {
           });
 
           await page.waitForSelector(getEditorSelector(0));
-          const usedColor = await page.evaluate(() => {
-            const highlight = document.querySelector(
-              `.page[data-page-number = "1"] .canvasWrapper > svg.highlight`
-            );
-            return highlight.getAttribute("fill");
-          });
+          const usedColor = await page.$eval(
+            `.page[data-page-number = "1"] .canvasWrapper > svg.highlight`,
+            highlight => highlight.getAttribute("fill")
+          );
 
           expect(usedColor).withContext(`In ${browserName}`).toEqual("#AB0000");
         })
@@ -1051,12 +1041,10 @@ describe("Highlight Editor", () => {
           await page.keyboard.up("Shift");
 
           await page.waitForSelector(getEditorSelector(0));
-          const usedColor = await page.evaluate(() => {
-            const highlight = document.querySelector(
-              `.page[data-page-number = "1"] .canvasWrapper > svg.highlight`
-            );
-            return highlight.getAttribute("fill");
-          });
+          const usedColor = await page.$eval(
+            `.page[data-page-number = "1"] .canvasWrapper > svg.highlight`,
+            highlight => highlight.getAttribute("fill")
+          );
 
           expect(usedColor).withContext(`In ${browserName}`).toEqual("#AB0000");
         })
@@ -1403,12 +1391,10 @@ describe("Highlight Editor", () => {
             await page.click(".textLayer .highlightButton");
 
             await page.waitForSelector(getEditorSelector(editorId));
-            const usedColor = await page.evaluate(() => {
-              const highlight = document.querySelector(
-                `.page[data-page-number = "1"] .canvasWrapper > svg.highlight`
-              );
-              return highlight.getAttribute("fill");
-            });
+            const usedColor = await page.$eval(
+              `.page[data-page-number = "1"] .canvasWrapper > svg.highlight`,
+              highlight => highlight.getAttribute("fill")
+            );
 
             expect(usedColor)
               .withContext(`In ${browserName}`)
@@ -1455,22 +1441,16 @@ describe("Highlight Editor", () => {
             delay: 100,
           });
 
-          const toolbar = await page.waitForSelector(
-            ".textLayer .editToolbar",
-            { visible: true }
-          );
-          const {
-            left,
-            height: actualHeight,
-            offsetHeight,
-          } = await toolbar.evaluate(el => {
-            const rect = el.getBoundingClientRect();
-            return {
-              left: rect.left,
-              height: rect.height,
-              offsetHeight: el.offsetHeight,
-            };
+          await page.waitForSelector(".textLayer .editToolbar", {
+            visible: true,
           });
+          const [left, actualHeight, offsetHeight] = await page.$eval(
+            ".textLayer .editToolbar",
+            toolbar => {
+              const rect = toolbar.getBoundingClientRect();
+              return [rect.left, rect.height, toolbar.offsetHeight];
+            }
+          );
           expect(actualHeight)
             .withContext(`Toolbar height in ${browserName}`)
             .toBeCloseTo(offsetHeight, 0);
@@ -1896,12 +1876,10 @@ describe("Highlight Editor", () => {
           await page.click(".textLayer .highlightButton");
 
           await page.waitForSelector(getEditorSelector(0));
-          const usedColor = await page.evaluate(() => {
-            const highlight = document.querySelector(
-              `.page[data-page-number = "1"] .canvasWrapper > svg.highlight`
-            );
-            return highlight.getAttribute("fill");
-          });
+          const usedColor = await page.$eval(
+            `.page[data-page-number = "1"] .canvasWrapper > svg.highlight`,
+            highlight => highlight.getAttribute("fill")
+          );
 
           expect(usedColor).withContext(`In ${browserName}`).toEqual("#AB0000");
         })
@@ -2343,31 +2321,23 @@ describe("Highlight Editor", () => {
             return transfer;
           }, pdfData);
 
-          const dropSelector = "#viewer";
-          await page.evaluate(
-            (transfer, selector) => {
-              const dropTarget = document.querySelector(selector);
-              const event = new DragEvent("dragstart", {
+          await page.$eval(
+            "#viewer",
+            (dropTarget, transfer) => {
+              let event = new DragEvent("dragstart", {
                 dataTransfer: transfer,
               });
               dropTarget.dispatchEvent(event);
-            },
-            dataTransfer,
-            dropSelector
-          );
 
-          await page.evaluate(
-            (transfer, selector) => {
-              const dropTarget = document.querySelector(selector);
-              const event = new DragEvent("drop", {
+              event = new DragEvent("drop", {
                 dataTransfer: transfer,
                 bubbles: true,
               });
               dropTarget.dispatchEvent(event);
             },
-            dataTransfer,
-            dropSelector
+            dataTransfer
           );
+
           await page.waitForSelector("#editorUndoBar", { hidden: true });
         })
       );
@@ -2666,11 +2636,8 @@ describe("Highlight Editor", () => {
         pages.map(async ([browserName, page]) => {
           await switchToHighlight(page);
 
-          await page.evaluate(() => {
-            // Take the first span which contains "Trace-based Just-in-Time..."
-            const root = document.querySelector(
-              ".page[data-page-number='1'] > .textLayer"
-            );
+          // Take the first span which contains "Trace-based Just-in-Time..."
+          await page.$eval(".page[data-page-number='1'] > .textLayer", root => {
             const iter = document.createNodeIterator(
               root,
               NodeFilter.SHOW_TEXT
@@ -2688,12 +2655,10 @@ describe("Highlight Editor", () => {
             `.page[data-page-number = "1"] svg.highlightOutline.selected`
           );
 
-          const usedColor = await page.evaluate(() => {
-            const highlight = document.querySelector(
-              `.page[data-page-number = "1"] .canvasWrapper > svg.highlight`
-            );
-            return highlight.getAttribute("fill");
-          });
+          const usedColor = await page.$eval(
+            `.page[data-page-number = "1"] .canvasWrapper > svg.highlight`,
+            highlight => highlight.getAttribute("fill")
+          );
 
           expect(usedColor).withContext(`In ${browserName}`).toEqual("#AB0000");
         })
@@ -2741,11 +2706,9 @@ describe("Highlight Editor", () => {
 
           await page.waitForSelector(editorSelector);
 
-          const count = await page.evaluate(
-            () =>
-              document.querySelectorAll(
-                `.page[data-page-number = "1"] .annotationEditorLayer .highlightEditor`
-              ).length
+          const count = await page.$$eval(
+            `.page[data-page-number = "1"] .annotationEditorLayer .highlightEditor`,
+            editors => editors.length
           );
           expect(count).withContext(`In ${browserName}`).toEqual(8);
         })
