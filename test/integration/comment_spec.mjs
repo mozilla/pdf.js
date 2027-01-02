@@ -770,7 +770,7 @@ describe("Comment", () => {
           const sectionIds = await page.evaluate(() =>
             [
               ...document.querySelectorAll(
-                ".page[data-page-number='1'] .annotationLayer > section:not(.popupAnnotation)"
+                ".page[data-page-number='1'] .annotationLayer section:not(.popupAnnotation)"
               ),
             ].map(el => el.id.split("_").pop())
           );

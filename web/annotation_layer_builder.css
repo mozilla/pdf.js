@@ -80,6 +80,23 @@
   pointer-events: none;
   transform-origin: 0 0;
 
+  &:has(.popupAnnotation:not([hidden]), .commentPopup:not(.hidden)) {
+    /* Anchor the popup to this page and let it paint over neighboring pages.
+       Unlike `contain: layout`, it keeps the popup overflow scrollable. */
+    translate: 0;
+    z-index: 1000;
+  }
+
+  &:has(.commentPopup:not(.hidden)) {
+    z-index: 100001; /* above selected annotation editor */
+  }
+
+  .annotationLayerContent {
+    position: absolute;
+    inset: 0;
+    overflow: clip;
+  }
+
   &[data-main-rotation="90"] .norotate {
     transform: rotate(270deg);
 
@@ -381,8 +398,14 @@
     }
   }
 
+  .popupAnnotation,
+  .commentPopup {
+    /* Use the layer as the containing block so the popup can overflow its
+       clipped parent while remaining next to its trigger in the DOM. */
+    position: fixed;
+  }
+
   .popupAnnotation {
-    position: absolute;
     font-size: calc(9px * var(--total-scale-factor));
     pointer-events: none;
     width: max-content;

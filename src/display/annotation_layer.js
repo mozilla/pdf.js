@@ -236,7 +236,7 @@ class AnnotationElementFactory {
 }
 
 class AnnotationElement {
-  #updates = null;
+  #originalRect = null;
 
   #hasBorder = false;
 
@@ -341,17 +341,13 @@ class AnnotationElement {
     return rect ? [rect[2], rect[3]] : null;
   }
 
-  _normalizePoint(point) {
-    const {
-      page: { view },
-      viewport: {
-        rawDims: { pageWidth, pageHeight, pageX, pageY },
-      },
-    } = this.parent;
-    point[1] = view[3] - point[1] + view[1];
-    point[0] = (100 * (point[0] - pageX)) / pageWidth;
-    point[1] = (100 * (point[1] - pageY)) / pageHeight;
-    return point;
+  _normalizePoint(x, y) {
+    const { pageWidth, pageHeight, pageX, pageY } =
+      this.parent.viewport.rawDims;
+    return [
+      (100 * (x - pageX)) / pageWidth,
+      (100 * (pageHeight - y + pageY)) / pageHeight,
+    ];
   }
 
   get commentText() {
@@ -392,15 +388,9 @@ class AnnotationElement {
       return;
     }
 
-    if (params.rect) {
-      this.#updates ||= {
-        rect: this.data.rect.slice(0),
-      };
-    }
-
     const { rect, popup: newPopup } = params;
-
     if (rect) {
+      this.#originalRect ??= this.data.rect.slice();
       this.#setRectEdited(rect);
     }
 
@@ -421,33 +411,28 @@ class AnnotationElement {
   }
 
   resetEdited() {
-    if (!this.#updates) {
+    if (!this.#originalRect) {
       return;
     }
-    this.#setRectEdited(this.#updates.rect);
+    this.#setRectEdited(this.#originalRect);
     this.#popupElement?.popup.resetEdited();
-    this.#updates = null;
+    this.#originalRect = null;
   }
 
   #setRectEdited(rect) {
-    const {
-      container: { style },
-      data: { rect: currentRect, rotation },
-      parent: {
-        viewport: {
-          rawDims: { pageWidth, pageHeight, pageX, pageY },
-        },
-      },
-    } = this;
-    currentRect?.splice(0, 4, ...rect);
-    style.left = `${(100 * (rect[0] - pageX)) / pageWidth}%`;
-    style.top = `${(100 * (pageHeight - rect[3] + pageY)) / pageHeight}%`;
-    if (rotation === 0) {
-      style.width = `${(100 * /* width = */ (rect[2] - rect[0])) / pageWidth}%`;
-      style.height = `${(100 * /* height = */ (rect[3] - rect[1])) / pageHeight}%`;
-    } else {
-      this.setRotation(rotation);
-    }
+    // Keep the array shared with the popup when applying or undoing an edit.
+    this.data.rect.splice(0, 4, ...rect);
+    this.#setRect(this.container, this.data.rotation);
+  }
+
+  #setRect(container, rotation) {
+    // Keep data.rect in PDF coordinates so that rendering the same annotation
+    // again doesn't change its position (issue 6804).
+    const { rect } = this.data;
+    const [left, top] = this._normalizePoint(rect[0], rect[3]);
+    container.style.left = `${left}%`;
+    container.style.top = `${top}%`;
+    this.setRotation(rotation, container);
   }
 
   /**
@@ -458,11 +443,7 @@ class AnnotationElement {
    * @returns {HTMLElement} A section element.
    */
   _createContainer(ignoreBorder) {
-    const {
-      data,
-      parent: { page, viewport },
-    } = this;
-
+    const { data } = this;
     const container = document.createElement("section");
     container.setAttribute("data-annotation-id", data.id);
     if (
@@ -491,15 +472,13 @@ class AnnotationElement {
       container.classList.add("norotate");
     }
 
+    const rotation = data.hasOwnCanvas ? 0 : data.rotation;
     if (!data.rect || this instanceof PopupAnnotationElement) {
-      const { rotation } = data;
-      if (!data.hasOwnCanvas && rotation !== 0) {
+      if (rotation !== 0) {
         this.setRotation(rotation, container);
       }
       return container;
     }
-    const { width, height } = this;
-
     if (!ignoreBorder && data.borderStyle.width > 0) {
       style.borderWidth = `${data.borderStyle.width}px`;
 
@@ -545,27 +524,7 @@ class AnnotationElement {
       }
     }
 
-    // Do *not* modify `data.rect`, since that will corrupt the annotation
-    // position on subsequent calls to `_createContainer` (see issue 6804).
-    const rect = Util.normalizeRect([
-      data.rect[0],
-      page.view[3] - data.rect[1] + page.view[1],
-      data.rect[2],
-      page.view[3] - data.rect[3] + page.view[1],
-    ]);
-    const { pageWidth, pageHeight, pageX, pageY } = viewport.rawDims;
-
-    style.left = `${(100 * (rect[0] - pageX)) / pageWidth}%`;
-    style.top = `${(100 * (rect[1] - pageY)) / pageHeight}%`;
-
-    const { rotation } = data;
-    if (data.hasOwnCanvas || rotation === 0) {
-      style.width = `${(100 * width) / pageWidth}%`;
-      style.height = `${(100 * height) / pageHeight}%`;
-    } else {
-      this.setRotation(rotation, container);
-    }
-
+    this.#setRect(container, rotation);
     return container;
   }
 
@@ -575,14 +534,17 @@ class AnnotationElement {
     }
     const { pageWidth, pageHeight } = this.parent.viewport.rawDims;
     let { width, height } = this;
-
-    if (angle % 180 !== 0) {
+    if (angle % 180) {
       [width, height] = [height, width];
     }
     container.style.width = `${(100 * width) / pageWidth}%`;
     container.style.height = `${(100 * height) / pageHeight}%`;
 
-    container.setAttribute("data-main-rotation", (360 - angle) % 360);
+    if (angle) {
+      container.setAttribute("data-main-rotation", (360 - angle) % 360);
+    } else {
+      container.removeAttribute("data-main-rotation");
+    }
   }
 
   get _commonActions() {
@@ -2776,14 +2738,15 @@ class PopupElement {
       return;
     }
     this.#commentButtonPosition = element._normalizePoint(
-      element.commentButtonPosition
+      ...element.commentButtonPosition
     );
   }
 
   renderCommentButton() {
     if (this.#commentButton) {
-      if (!this.#commentButton.parentNode) {
-        this.#firstElement.container.after(this.#commentButton);
+      const { container } = this.#firstElement;
+      if (this.#commentButton.parentNode !== container.parentNode) {
+        container.after(this.#commentButton);
       }
       return;
     }
@@ -4284,9 +4247,6 @@ class AnnotationLayer {
     if (this.#elements.length === 0) {
       return;
     }
-    // Clear the existing annotations in order to make sure comment buttons
-    // don't have a parent any longer.
-    this.div.replaceChildren();
 
     const promises = [];
     if (!this.#hasAriaAttributesFromStructTree) {
@@ -4362,18 +4322,19 @@ class AnnotationLayer {
       }
     );
 
-    const fragment = document.createDocumentFragment();
+    const content = document.createElement("div");
+    content.className = "annotationLayerContent";
     for (const element of this.#elements) {
-      fragment.append(element.container);
+      content.append(element.container);
       if (this._commentManager) {
         (
           element.extraPopupElement?.popup || element.popup
         )?.renderCommentButton();
       } else if (element.extraPopupElement) {
-        fragment.append(element.extraPopupElement.render());
+        content.append(element.extraPopupElement.render());
       }
     }
-    this.div.append(fragment);
+    this.div.replaceChildren(content);
     await Promise.all(promises);
     if (this.#accessibilityManager) {
       const annotationIds = await this.#structTreeLayer?.getAnnotationIds();
