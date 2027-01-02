@@ -1072,6 +1072,96 @@ describe("api", function () {
       await loadingTask.destroy();
     });
 
+    it("gets correct first page, when `recoveryMode = true` is triggered in the `checkLastPage` method", async function () {
+      const data = assemblePdf([
+        "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+        "2 0 obj\n<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>\nendobj\n",
+        "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>\nendobj\n",
+        // The XRef entry of the last page (4 0 R) points at this object, which
+        // triggers recovery mode after the first page has been loaded.
+        "9 0 obj\nnull\nendobj\n",
+        "5 0 obj\n<< /Type /Catalog /Pages 6 0 R >>\nendobj\n",
+        "6 0 obj\n<< /Type /Pages /Kids [7 0 R] /Count 1 >>\nendobj\n",
+        "7 0 obj\n<< /Type /Page /Parent 6 0 R /MediaBox [0 0 20 20] >>\nendobj\n" +
+          // The trailer that's used in recovery mode, since it has an /ID.
+          "trailer\n<< /Root 5 0 R /ID [(a) (a)] >>\nstartxref\n0\n",
+      ]);
+      const loadingTask = getDocument({ data });
+      expect(loadingTask).toBeInstanceOf(PDFDocumentLoadingTask);
+
+      const pdfDocument = await loadingTask.promise;
+      expect(pdfDocument.numPages).toEqual(1);
+
+      const page = await pdfDocument.getPage(1);
+      expect(page).toBeInstanceOf(PDFPageProxy);
+
+      expect(page.ref).toEqual({ num: 7, gen: 0 });
+      expect(page.view).toEqual([0, 0, 20, 20]);
+
+      await loadingTask.destroy();
+    });
+
+    it("gets correct fieldObjects, when `recoveryMode = true` is triggered in the `loadXfaFactory` method", async function () {
+      const data = assemblePdf([
+        "1 0 obj\n<< /Type /Catalog /Pages 2 0 R /NeedsRendering true " +
+          "/AcroForm << /XFA [(xdp:xdp) 4 0 R] >> >>\nendobj\n",
+        "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+        "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>\nendobj\n",
+        // The XRef entry of the XFA data (4 0 R) points at this object, which
+        // triggers recovery mode after the form information has been computed.
+        "9 0 obj\nnull\nendobj\n",
+        "5 0 obj\n<< /Type /Catalog /Pages 6 0 R " +
+          "/AcroForm << /Fields [8 0 R] >> >>\nendobj\n",
+        "6 0 obj\n<< /Type /Pages /Kids [7 0 R] /Count 1 >>\nendobj\n",
+        "7 0 obj\n<< /Type /Page /Parent 6 0 R /MediaBox [0 0 20 20] " +
+          "/Annots [8 0 R] >>\nendobj\n",
+        "8 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) " +
+          "/Rect [0 0 10 10] >>\nendobj\n" +
+          // The trailer that's used in recovery mode, since it has an /ID.
+          "trailer\n<< /Root 5 0 R /ID [(a) (a)] >>\nstartxref\n0\n",
+      ]);
+      const loadingTask = getDocument({ data, enableXfa: true });
+      expect(loadingTask).toBeInstanceOf(PDFDocumentLoadingTask);
+
+      const pdfDocument = await loadingTask.promise;
+      expect(pdfDocument.numPages).toEqual(1);
+      expect(pdfDocument.isPureXfa).toBeFalse();
+
+      const fieldObjects = await pdfDocument.getFieldObjects();
+      expect(fieldObjects).toEqual(
+        new Map([
+          [
+            "name",
+            [
+              {
+                actions: null,
+                charLimit: 0,
+                comb: false,
+                datetimeFormat: undefined,
+                defaultValue: "",
+                editable: true,
+                fillColor: null,
+                hasDatetimeHTML: false,
+                hidden: false,
+                id: "8R",
+                multiline: false,
+                name: "name",
+                page: 0,
+                password: false,
+                rect: [0, 0, 10, 10],
+                rotation: 0,
+                strokeColor: null,
+                type: "text",
+                value: "",
+              },
+            ],
+          ],
+        ])
+      );
+
+      await loadingTask.destroy();
+    });
+
     it("gets data, on failure, from `PDFDocumentLoadingTask`-instance", async function () {
       const typedArrayPdf = await DefaultFileReaderFactory.fetch({
         path: TEST_PDFS_PATH + "issue6010_1.pdf",

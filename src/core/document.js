@@ -1045,6 +1045,8 @@ function find(stream, signature, limit = 1024, backwards = false) {
 class PDFDocument {
   #pagePromises = new Map();
 
+  #shadowProps = new Set();
+
   // Map<id, {byteRange: number[4], pkcs7: Uint8Array}> — populated by the
   // `signatures` getter, consumed by `getSignatureData`. We deliberately
   // keep the signed byte spans out of the metadata array and only slice
@@ -1094,6 +1096,14 @@ class PDFDocument {
     };
   }
 
+  // Wrapper around the `shadow` function, used by getters that depend on e.g.
+  // the `Catalog` or `XRef` instances since those getters may no longer be
+  // valid when falling back to `recoveryMode = true` parsing.
+  #shadow(prop, value) {
+    this.#shadowProps.add(prop);
+    return shadow(this, prop, value);
+  }
+
   #createPage(pageIndex, pageDict, ref) {
     const { catalog, pdfManager, xfaFactory, xref } = this;
 
@@ -1118,6 +1128,13 @@ class PDFDocument {
     await this.xref.parse(recoveryMode);
     this.catalog = new Catalog(this.pdfManager, this.xref);
     this.xfaFactory = null;
+
+    if (recoveryMode && this.#shadowProps.size) {
+      for (const prop of this.#shadowProps) {
+        delete this[prop];
+      }
+      this.#shadowProps.clear();
+    }
   }
 
   get linearization() {
@@ -1234,7 +1251,7 @@ class PDFDocument {
     } else {
       num = this.catalog.numPages;
     }
-    return shadow(this, "numPages", num);
+    return this.#shadow("numPages", num);
   }
 
   #hasOnlyDocumentSignatures(fields, recursionDepth = 0) {
@@ -1322,7 +1339,7 @@ class PDFDocument {
   get xfaDatasets() {
     const streams = this._xfaStreams;
     if (!streams) {
-      return shadow(this, "xfaDatasets", null);
+      return this.#shadow("xfaDatasets", null);
     }
     for (const key of ["datasets", "xdp:xdp"]) {
       const stream = streams.get(key);
@@ -1332,13 +1349,13 @@ class PDFDocument {
       try {
         const str = stringToUTF8String(stream.getString());
         const data = { [key]: str };
-        return shadow(this, "xfaDatasets", new DatasetReader(data));
+        return this.#shadow("xfaDatasets", new DatasetReader(data));
       } catch {
         warn("XFA - Invalid utf-8 string.");
         break;
       }
     }
-    return shadow(this, "xfaDatasets", null);
+    return this.#shadow("xfaDatasets", null);
   }
 
   get xfaData() {
@@ -1572,7 +1589,7 @@ class PDFDocument {
     };
     const { acroForm } = this.catalog;
     if (!acroForm) {
-      return shadow(this, "formInfo", formInfo);
+      return this.#shadow("formInfo", formInfo);
     }
 
     try {
@@ -1606,7 +1623,7 @@ class PDFDocument {
       }
       warn(`Cannot fetch form information: "${ex}".`);
     }
-    return shadow(this, "formInfo", formInfo);
+    return this.#shadow("formInfo", formInfo);
   }
 
   get documentInfo() {
@@ -1633,7 +1650,7 @@ class PDFDocument {
       info("The document information dictionary is invalid.");
     }
     if (!(infoDict instanceof Dict)) {
-      return shadow(this, "documentInfo", docInfo);
+      return this.#shadow("documentInfo", docInfo);
     }
 
     for (const [key, value] of infoDict) {
@@ -1683,7 +1700,7 @@ class PDFDocument {
       }
       warn(`Bad value, for key "${key}", in Info: ${value}.`);
     }
-    return shadow(this, "documentInfo", docInfo);
+    return this.#shadow("documentInfo", docInfo);
   }
 
   get fingerprints() {
@@ -1714,7 +1731,7 @@ class PDFDocument {
       );
     }
 
-    return shadow(this, "fingerprints", [
+    return this.#shadow("fingerprints", [
       hashOriginal.toHex(),
       hashModified?.toHex() ?? null,
     ]);
@@ -1796,7 +1813,7 @@ class PDFDocument {
         // Clear out the various caches to ensure that we haven't stored any
         // inconsistent and/or incorrect state, since that could easily break
         // subsequent `this.getPage` calls.
-        this.#pagePromises.delete(0);
+        this.#pagePromises.clear();
         await this.cleanup();
 
         throw new XRefParseException();
@@ -1834,7 +1851,7 @@ class PDFDocument {
       // Clear out the various caches to ensure that we haven't stored any
       // inconsistent and/or incorrect state, since that could easily break
       // subsequent `this.getPage` calls.
-      this.#pagePromises.delete(numPages - 1);
+      this.#pagePromises.clear();
       await this.cleanup();
 
       if (reason instanceof XRefEntryException && !recoveryMode) {
@@ -2032,7 +2049,7 @@ class PDFDocument {
         };
       });
 
-    return shadow(this, "fieldObjects", promise);
+    return this.#shadow("fieldObjects", promise);
   }
 
   async #collectSignatureFields(fields, out, visitedRefs) {
@@ -2268,7 +2285,7 @@ class PDFDocument {
         return metadata.length ? metadata : null;
       });
 
-    return shadow(this, "signatures", promise);
+    return this.#shadow("signatures", promise);
   }
 
   async getSignatureData(id) {
@@ -2303,7 +2320,7 @@ class PDFDocument {
       return false;
     });
 
-    return shadow(this, "hasJSActions", promise);
+    return this.#shadow("hasJSActions", promise);
   }
 
   get calculationOrderIds() {
@@ -2317,7 +2334,7 @@ class PDFDocument {
         }
       }
     }
-    return shadow(this, "calculationOrderIds", ids);
+    return this.#shadow("calculationOrderIds", ids);
   }
 
   get annotationGlobals() {
