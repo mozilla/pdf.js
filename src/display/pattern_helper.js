@@ -300,8 +300,9 @@ class RadialAxialShadingPattern extends BaseShadingPattern {
 
 function drawTriangle(data, context, p1, p2, p3, c1, c2, c3) {
   // Very basic Gouraud-shaded triangle rasterization algorithm.
-  const coords = context.coords,
-    colors = context.colors;
+  const { colorMap, coords } = context;
+  // With a color map, each vertex has a position in it instead of a color.
+  const colors = colorMap ? context.positions : context.colors;
   const bytes = data.data,
     rowSize = data.width * 4;
   let tmp;
@@ -338,15 +339,25 @@ function drawTriangle(data, context, p1, p2, p3, c1, c2, c3) {
   if (y1 >= y3) {
     return;
   }
-  const c1r = colors[c1 * 4],
-    c1g = colors[c1 * 4 + 1],
+  let c1r, c1g, c1b, c2r, c2g, c2b, c3r, c3g, c3b;
+  if (colorMap) {
+    // Only one value to interpolate: the index of the color.
+    const maxIndex = colorMap.length / 4 - 1;
+    c1r = colors[c1] * maxIndex;
+    c2r = colors[c2] * maxIndex;
+    c3r = colors[c3] * maxIndex;
+    c1g = c1b = c2g = c2b = c3g = c3b = 0;
+  } else {
+    c1r = colors[c1 * 4];
+    c1g = colors[c1 * 4 + 1];
     c1b = colors[c1 * 4 + 2];
-  const c2r = colors[c2 * 4],
-    c2g = colors[c2 * 4 + 1],
+    c2r = colors[c2 * 4];
+    c2g = colors[c2 * 4 + 1];
     c2b = colors[c2 * 4 + 2];
-  const c3r = colors[c3 * 4],
-    c3g = colors[c3 * 4 + 1],
+    c3r = colors[c3 * 4];
+    c3g = colors[c3 * 4 + 1];
     c3b = colors[c3 * 4 + 2];
+  }
 
   const minY = Math.max(0, Math.round(y1)),
     maxY = Math.min(data.height - 1, Math.round(y3));
@@ -397,9 +408,16 @@ function drawTriangle(data, context, p1, p2, p3, c1, c2, c3) {
       } else if (k > 1) {
         k = 1;
       }
-      bytes[j++] = (car - (car - cbr) * k) | 0;
-      bytes[j++] = (cag - (cag - cbg) * k) | 0;
-      bytes[j++] = (cab - (cab - cbb) * k) | 0;
+      if (colorMap) {
+        const index = Math.round(car - (car - cbr) * k) * 4;
+        bytes[j++] = colorMap[index];
+        bytes[j++] = colorMap[index + 1];
+        bytes[j++] = colorMap[index + 2];
+      } else {
+        bytes[j++] = (car - (car - cbr) * k) | 0;
+        bytes[j++] = (cag - (cag - cbg) * k) | 0;
+        bytes[j++] = (cab - (cab - cbb) * k) | 0;
+      }
       bytes[j++] = 255;
     }
   }
@@ -414,6 +432,7 @@ class MeshShadingPattern extends BaseShadingPattern {
     this._bounds = IR[5];
     this._bbox = IR[6];
     this._background = IR[7];
+    this._colorMap = IR[8];
   }
 
   _createMeshCanvas(combinedScale, backgroundColor, owner) {
@@ -450,6 +469,14 @@ class MeshShadingPattern extends BaseShadingPattern {
     const context = {
       coords: this._posData,
       colors: this._colData,
+      colorMap: this._colorMap,
+      positions: this._colorMap
+        ? new Float32Array(
+            this._colData.buffer,
+            this._colData.byteOffset,
+            this._vertexCount
+          )
+        : null,
       offsetX: -offsetX,
       offsetY: -offsetY,
       scaleX: 1 / scaleX,

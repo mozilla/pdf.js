@@ -15604,5 +15604,22 @@
     "rounds": 1,
     "type": "text",
     "about": "Justified lines whose bold and italic words are drawn in the gaps after the rest of the line."
+  },
+  {
+    "id": "mesh_shading_function",
+    "file": "pdfs/mesh_shading_function.pdf",
+    "md5": "9897703f083b408b3248aad80d238ff8",
+    "rounds": 1,
+    "type": "eq",
+    "about": "Mesh shadings of types 4 to 7 with a piecewise linear function (top) and a step function (bottom)."
+  },
+  {
+    "id": "issue6231",
+    "file": "pdfs/issue6231.pdf",
+    "md5": "57989f6f8b709e616048e69036b1326c",
+    "rounds": 1,
+    "link": true,
+    "lastPage": 1,
+    "type": "eq"
   }
 ]

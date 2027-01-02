@@ -292,12 +292,18 @@ class PatternInfo {
     const nCoord = dataView.getUint32(PATTERN_INFO.N_COORD, true);
     const nColor = dataView.getUint32(PATTERN_INFO.N_COLOR, true);
     const nStop = dataView.getUint32(PATTERN_INFO.N_STOP, true);
+    const nColorMap = dataView.getUint32(PATTERN_INFO.N_COLOR_MAP, true);
 
     let offset = 20;
     const coords = new Float32Array(this.buffer, offset, nCoord * 2);
     offset += nCoord * 8;
     const colors = new Uint8Array(this.buffer, offset, nColor * 4);
     offset += nColor * 4;
+    let colorMap = null;
+    if (nColorMap > 0) {
+      colorMap = new Uint8Array(this.buffer, offset, nColorMap * 4);
+      offset += nColorMap * 4;
+    }
     const stops = [];
     for (let i = 0; i < nStop; ++i) {
       const p = dataView.getFloat32(offset, true);
@@ -365,6 +371,7 @@ class PatternInfo {
         bounds,
         bbox,
         background,
+        colorMap,
       ];
     }
     throw new Error(`Unsupported pattern kind: ${kind}`);

@@ -20,6 +20,8 @@ import { FeatureTest } from "../shared/util.js";
 // applies the affine transform supplied via a uniform buffer to map them
 // to NDC (X: -1..1 left→right, Y: -1..1 bottom→top).
 // Colors are delivered as unorm8x4 (r,g,b,_) and passed through as-is.
+// With a color map, positions in it are delivered as float32 instead, and the
+// colors are looked up for each fragment.
 const MESH_WGSL = /* wgsl */ `
 struct Uniforms {
   offsetX      : f32,
@@ -44,17 +46,21 @@ struct VertexOutput {
   @location(0)       color    : vec3<f32>,
 };
 
-@vertex
-fn vs_main(in : VertexInput) -> VertexOutput {
-  var out : VertexOutput;
-  let cx = (in.position.x + u.offsetX) * u.scaleX;
-  let cy = (in.position.y + u.offsetY) * u.scaleY;
-  out.position = vec4<f32>(
+fn toNDC(position : vec2<f32>) -> vec4<f32> {
+  let cx = (position.x + u.offsetX) * u.scaleX;
+  let cy = (position.y + u.offsetY) * u.scaleY;
+  return vec4<f32>(
     ((cx + u.borderSize) / u.paddedWidth) * 2.0 - 1.0,
     1.0 - ((cy + u.borderSize) / u.paddedHeight) * 2.0,
     0.0,
     1.0
   );
+}
+
+@vertex
+fn vs_main(in : VertexInput) -> VertexOutput {
+  var out : VertexOutput;
+  out.position = toNDC(in.position);
   out.color = in.color.rgb;
   return out;
 }
@@ -62,6 +68,33 @@ fn vs_main(in : VertexInput) -> VertexOutput {
 @fragment
 fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
   return vec4<f32>(in.color, 1.0);
+}
+
+@group(0) @binding(1) var<storage, read> colorMap : array<u32>;
+
+struct ColorMapVertexInput {
+  @location(0) position : vec2<f32>,
+  @location(1) value    : f32,
+};
+
+struct ColorMapVertexOutput {
+  @builtin(position) position : vec4<f32>,
+  @location(0)       value    : f32,
+};
+
+@vertex
+fn vs_color_map(in : ColorMapVertexInput) -> ColorMapVertexOutput {
+  var out : ColorMapVertexOutput;
+  out.position = toNDC(in.position);
+  out.value = in.value;
+  return out;
+}
+
+@fragment
+fn fs_color_map(in : ColorMapVertexOutput) -> @location(0) vec4<f32> {
+  let maxIndex = f32(arrayLength(&colorMap) - 1u);
+  let index = u32(round(clamp(in.value, 0.0, 1.0) * maxIndex));
+  return vec4<f32>(unpack4x8unorm(colorMap[index]).rgb, 1.0);
 }
 `;
 
@@ -83,8 +116,17 @@ async function initializeMeshRenderer() {
     }
     const device = await adapter.requestDevice();
     const format = gpu.getPreferredCanvasFormat();
-    const pipeline = await createMeshPipeline(device, format);
-    meshRenderer = { device, format, pipeline };
+    const shaderModule = device.createShaderModule({ code: MESH_WGSL });
+    const [pipeline, colorMapPipeline] = await Promise.all([
+      createMeshPipeline(device, format, shaderModule),
+      createMeshPipeline(
+        device,
+        format,
+        shaderModule,
+        /* hasColorMap = */ true
+      ),
+    ]);
+    meshRenderer = { device, format, pipeline, colorMapPipeline };
     device.lost.then(() => {
       meshRenderer = null;
     });
@@ -93,13 +135,12 @@ async function initializeMeshRenderer() {
   }
 }
 
-function createMeshPipeline(device, format) {
-  const shaderModule = device.createShaderModule({ code: MESH_WGSL });
+function createMeshPipeline(device, format, shaderModule, hasColorMap = false) {
   return device.createRenderPipelineAsync({
     layout: "auto",
     vertex: {
       module: shaderModule,
-      entryPoint: "vs_main",
+      entryPoint: hasColorMap ? "vs_color_map" : "vs_main",
       buffers: [
         {
           // Buffer 0: PDF content-space coords, 2 × float32 per vertex.
@@ -107,15 +148,22 @@ function createMeshPipeline(device, format) {
           attributes: [{ shaderLocation: 0, offset: 0, format: "float32x2" }],
         },
         {
-          // Buffer 1: vertex colors, 4 × unorm8 per vertex (r, g, b, _).
+          // Buffer 1: vertex colors, 4 × unorm8 per vertex (r, g, b, _), or
+          // positions in the color map, 1 × float32 per vertex.
           arrayStride: 4,
-          attributes: [{ shaderLocation: 1, offset: 0, format: "unorm8x4" }],
+          attributes: [
+            {
+              shaderLocation: 1,
+              offset: 0,
+              format: hasColorMap ? "float32" : "unorm8x4",
+            },
+          ],
         },
       ],
     },
     fragment: {
       module: shaderModule,
-      entryPoint: "fs_main",
+      entryPoint: hasColorMap ? "fs_color_map" : "fs_main",
       // Use the canvas-preferred format so the OffscreenCanvas swapchain
       // and the pipeline output format always agree.
       targets: [{ format }],
@@ -128,7 +176,8 @@ function createMeshPipeline(device, format) {
  * Start WebGPU setup on the first eligible draw. Return null to use software
  * rasterization while setup is pending or WebGPU is unavailable.
  * @param {number} vertexCount
- * @param {object} context - Vertex coordinates, colors, and affine transform.
+ * @param {object} context - Vertex coordinates, colors, optional color map, and
+ *   affine transform.
  * @param {Uint8Array|null} backgroundColor - RGB values or null.
  * @param {number} paddedWidth
  * @param {number} paddedHeight
@@ -154,7 +203,12 @@ function drawMeshWithGPU(
     return null;
   }
 
-  const { device, format, pipeline } = meshRenderer;
+  const { coords, colors, colorMap, offsetX, offsetY, scaleX, scaleY } =
+    context;
+  const { device, format } = meshRenderer;
+  const pipeline = colorMap
+    ? meshRenderer.colorMapPipeline
+    : meshRenderer.pipeline;
   // The canvas covers the full padded area so the border is naturally clear.
   const offscreen = new OffscreenCanvas(paddedWidth, paddedHeight);
   const gpuCtx = offscreen.getContext("webgpu");
@@ -168,8 +222,6 @@ function drawMeshWithGPU(
     // no backgroundColor; "opaque" is slightly more efficient otherwise.
     alphaMode: backgroundColor ? "opaque" : "premultiplied",
   });
-
-  const { coords, colors, offsetX, offsetY, scaleX, scaleY } = context;
 
   const vertexBufferUsage = GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST;
   const posBuffer = device.createBuffer({
@@ -200,9 +252,19 @@ function drawMeshWithGPU(
   });
   device.queue.writeBuffer(uniformBuffer, 0, uniforms);
 
+  const entries = [{ binding: 0, resource: { buffer: uniformBuffer } }];
+  let colorMapBuffer = null;
+  if (colorMap) {
+    colorMapBuffer = device.createBuffer({
+      size: colorMap.byteLength,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+    });
+    device.queue.writeBuffer(colorMapBuffer, 0, colorMap);
+    entries.push({ binding: 1, resource: { buffer: colorMapBuffer } });
+  }
   const bindGroup = device.createBindGroup({
     layout: pipeline.getBindGroupLayout(0),
-    entries: [{ binding: 0, resource: { buffer: uniformBuffer } }],
+    entries,
   });
 
   const clearValue = backgroundColor
@@ -236,6 +298,7 @@ function drawMeshWithGPU(
   posBuffer.destroy();
   colBuffer.destroy();
   uniformBuffer.destroy();
+  colorMapBuffer?.destroy();
 
   // Present the current GPU frame and capture it as an ImageBitmap.
   // The browser flushes all pending GPU commands before returning, so this

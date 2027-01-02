@@ -22,6 +22,7 @@ import { compilePatternInfo } from "../../src/core/obj_bin_transform_core.js";
 import { IDENTITY_MATRIX } from "../../src/core/core_utils.js";
 import { Pattern } from "../../src/core/pattern.js";
 import { PatternInfo } from "../../src/display/obj_bin_transform_display.js";
+import { Stream } from "../../src/core/stream.js";
 
 describe("pattern", function () {
   describe("FunctionBasedShading", function () {
@@ -170,6 +171,140 @@ describe("pattern", function () {
       expect(
         (await createFunctionBasedShading({ numOutputs: 1 })).getIR()
       ).toEqual(["Dummy"]);
+    });
+  });
+
+  describe("MeshShading", function () {
+    // Blue below 0.5, and red from 0.5.
+    const stepFn = (src, srcOffset, dest, destOffset) => {
+      const isRed = src[srcOffset] >= 0.5;
+      dest[destOffset] = isRed ? 1 : 0;
+      dest[destOffset + 1] = 0;
+      dest[destOffset + 2] = isRed ? 0 : 1;
+    };
+
+    async function getMeshIR(type, bytes, { decode, fn = null } = {}) {
+      const dict = new Dict();
+      dict.set("ShadingType", type);
+      dict.set("ColorSpace", Name.get("DeviceRGB"));
+      dict.set("BitsPerCoordinate", 8);
+      dict.set("BitsPerComponent", 8);
+      dict.set("BitsPerFlag", 8);
+      dict.set("VerticesPerRow", 2);
+      dict.set("Decode", [0, 255, 0, 255, ...decode]);
+      if (fn) {
+        dict.set("Function", {
+          fn: Object.assign(fn, { numInputs: 1, numOutputs: 3 }),
+        });
+      }
+      const shading = await Pattern.parseShading(
+        new Stream(new Uint8Array(bytes), 0, bytes.length, dict),
+        /* xref = */ { fetchIfRef: obj => obj },
+        /* res = */ null,
+        /* pdfFunctionFactory = */ { create: fnObj => fnObj.fn },
+        new GlobalColorSpaceCache(),
+        new LocalColorSpaceCache()
+      );
+      return shading.getIR();
+    }
+
+    function getPositions(ir) {
+      return Array.from(
+        new Float32Array(ir[3].buffer, ir[3].byteOffset, ir[4])
+      );
+    }
+
+    function getColorAt(colorMap, position) {
+      const index = Math.round(position * (colorMap.length / 4 - 1)) * 4;
+      return Array.from(colorMap.subarray(index, index + 3));
+    }
+
+    // Four vertices, with the components 0, 51, 102, and 255.
+    const lattice = [0, 0, 0, 10, 0, 51, 0, 10, 102, 10, 10, 255];
+
+    it("must keep the vertex colors without a function", async function () {
+      const ir = await getMeshIR(
+        5,
+        [0, 0, 255, 0, 0, 10, 0, 0, 255, 0, 0, 10, 0, 0, 255, 10, 10, 9, 8, 7],
+        { decode: [0, 1, 0, 1, 0, 1] }
+      );
+
+      expect(ir[0]).toEqual("Mesh");
+      expect(ir[4]).toEqual(6);
+      expect(Array.from(ir[3].subarray(0, 16))).toEqual([
+        255, 0, 0, 0, 0, 255, 0, 0, 0, 0, 255, 0, 9, 8, 7, 0,
+      ]);
+      expect(ir[8]).toBeNull();
+    });
+
+    it("must interpolate the parametric values with a function (issue 6231)", async function () {
+      const ir = await getMeshIR(5, lattice, { decode: [0, 1], fn: stepFn });
+      const colorMap = ir[8];
+
+      expect(ir[4]).toEqual(6);
+      const positions = getPositions(ir);
+      [0, 0.2, 0.4, 1, 0.2, 0.4].forEach((position, i) => {
+        expect(positions[i]).toBeCloseTo(position, 6);
+      });
+      expect(getColorAt(colorMap, 0)).toEqual([0, 0, 255]);
+      expect(getColorAt(colorMap, 0.49)).toEqual([0, 0, 255]);
+      expect(getColorAt(colorMap, 0.51)).toEqual([255, 0, 0]);
+      expect(getColorAt(colorMap, 1)).toEqual([255, 0, 0]);
+    });
+
+    it("must sample the function on the range used by the mesh", async function () {
+      const values = [];
+      const ir = await getMeshIR(5, lattice, {
+        decode: [10, 20],
+        fn(src, srcOffset, dest, destOffset) {
+          values.push(src[srcOffset]);
+          dest.fill(0, destOffset, destOffset + 3);
+        },
+      });
+
+      expect(values.length).toEqual(ir[8].length / 4);
+      expect(values[0]).toEqual(10);
+      expect(values.at(-1)).toEqual(20);
+      expect(Math.max(...getPositions(ir))).toEqual(1);
+    });
+
+    it("must have a single color when all the values are the same", async function () {
+      const ir = await getMeshIR(
+        5,
+        [0, 0, 255, 10, 0, 255, 0, 10, 255, 10, 10, 255],
+        { decode: [0, 1], fn: stepFn }
+      );
+
+      expect(getPositions(ir)).toEqual([0, 0, 0, 0, 0, 0]);
+      expect(Array.from(ir[8].subarray(0, 3))).toEqual([255, 0, 0]);
+      expect(ir[8].length).toEqual(4);
+    });
+
+    it("must interpolate the parametric values in a patch", async function () {
+      // prettier-ignore
+      const points = [
+        0, 0, 0, 10, 0, 20, 0, 30, 10, 30, 20, 30,
+        30, 30, 30, 20, 30, 10, 30, 0, 20, 0, 10, 0,
+      ];
+      // The value only depends on x.
+      const ir = await getMeshIR(6, [0, ...points, 0, 0, 255, 255], {
+        decode: [0, 1],
+        fn: stepFn,
+      });
+      const positions = getPositions(ir);
+
+      expect(positions.length).toEqual(ir[4]);
+      for (let i = 0, ii = ir[4]; i < ii; i++) {
+        expect(positions[i]).toBeCloseTo(ir[2][2 * i] / 30, 5);
+      }
+    });
+
+    it("must keep the color map through binary serialization", async function () {
+      const ir = await getMeshIR(5, lattice, { decode: [0, 1], fn: stepFn });
+      const reconstructedIR = new PatternInfo(compilePatternInfo(ir)).getIR();
+
+      expect(getPositions(reconstructedIR)).toEqual(getPositions(ir));
+      expect(reconstructedIR[8]).toEqual(ir[8]);
     });
   });
 
