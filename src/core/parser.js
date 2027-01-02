@@ -1143,7 +1143,7 @@ class Lexer {
     while ((ch = this.nextChar()) >= 0 && !specialChars[ch]) {
       if (ch === /* '#' = */ 0x23) {
         ch = this.nextChar();
-        if (specialChars[ch]) {
+        if (ch < 0 || specialChars[ch]) {
           warn(
             "Lexer_getName: " +
               "NUMBER SIGN (#) should be followed by a hexadecimal number."
@@ -1162,7 +1162,7 @@ class Lexer {
                 "in hexadecimal number."
             );
             strBuf.push("#", String.fromCharCode(previousCh));
-            if (specialChars[ch]) {
+            if (ch < 0 || specialChars[ch]) {
               break;
             }
             strBuf.push(String.fromCharCode(ch));
