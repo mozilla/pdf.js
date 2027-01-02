@@ -419,6 +419,10 @@ class AnnotationEditorLayer {
     return this.#annotationLayer?.getEditableAnnotation(id) || null;
   }
 
+  showAnnotationComment(id) {
+    this.#annotationLayer?.showComment(id);
+  }
+
   /**
    * Set the current editor.
    * @param {AnnotationEditor} editor
