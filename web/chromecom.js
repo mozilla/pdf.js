@@ -96,7 +96,7 @@ const ChromeCom = {
       "filesystem:" + location.origin + "/external/"
     );
 
-    if (/^https?:/.test(file)) {
+    if (/^https?:/i.test(file)) {
       // Assumption: The file being opened is the file that was requested.
       // There is no UI to input a different URL, so this assumption will hold
       // for now.
@@ -105,7 +105,7 @@ const ChromeCom = {
       });
       return;
     }
-    if (/^file?:/.test(file)) {
+    if (/^file:/i.test(file)) {
       getEmbedderOrigin(function (origin) {
         // If the origin cannot be determined, let Chrome decide whether to
         // allow embedding files. Otherwise, only allow local files to be
