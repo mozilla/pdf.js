@@ -337,7 +337,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     // The regexp should always match for valid URLs, but in case it doesn't,
     // just give the full URL (e.g. data URLs).
     var origin = /^[^:]+:\/\/[^/]+/.exec(parentUrl);
-    sendResponse(origin ? origin[1] : parentUrl);
+    sendResponse(origin ? origin[0] : parentUrl);
     return true;
   }
   if (message && message.action === "isAllowedFileSchemeAccess") {

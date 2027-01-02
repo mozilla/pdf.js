@@ -3720,5 +3720,12 @@ gulp.task("externaltest", function (done) {
     ["node_modules/jasmine/bin/jasmine", "test/stats/welch_ttest_spec.js"],
     { stdio: "inherit" }
   );
+
+  console.log("\n### Running pdf_handler_spec.js");
+  safeSpawnSync(
+    "node",
+    ["node_modules/jasmine/bin/jasmine", "test/chromium/pdf_handler_spec.js"],
+    { stdio: "inherit" }
+  );
   done();
 });
