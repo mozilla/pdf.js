@@ -19,6 +19,7 @@ import {
   escapePDFName,
   escapeString,
   getSizeInBytes,
+  normalizeStreamFilterKeys,
   parseXFAPath,
 } from "./core_utils.js";
 import { SimpleDOMNode, SimpleXMLParser } from "./xml_parser.js";
@@ -47,12 +48,19 @@ async function writeStream(stream, buffer, transform) {
   let bytes = stream.getBytes();
   const { dict } = stream;
 
+  normalizeStreamFilterKeys(dict, await dict.getAsync("F"));
+  if (bytes.length === 0) {
+    // There's nothing to decode.
+    dict.delete("Filter");
+    dict.delete("DecodeParms");
+  }
   let [filter, params] = await Promise.all([
     dict.getAsync("Filter"),
     dict.getAsync("DecodeParms"),
   ]);
+  const fetchIfRefAsync = value => dict.xref?.fetchIfRefAsync(value) ?? value;
   const filters = Array.isArray(filter)
-    ? await Promise.all(filter.map(f => dict.xref.fetchIfRefAsync(f)))
+    ? await Promise.all(filter.map(fetchIfRefAsync))
     : [filter];
 
   // /Crypt overrides the stream defaults (ISO 32000-1, 7.6.5).
@@ -61,7 +69,7 @@ async function writeStream(stream, buffer, transform) {
   if (cryptFilterIndex !== -1) {
     if (transform) {
       const cryptParams = Array.isArray(params)
-        ? await dict.xref.fetchIfRefAsync(params[cryptFilterIndex])
+        ? await fetchIfRefAsync(params[cryptFilterIndex])
         : params;
       const name = cryptParams instanceof Dict ? cryptParams.get("Name") : null;
       cryptFilterName = name instanceof Name ? name : Name.get("Identity");
@@ -84,19 +92,16 @@ async function writeStream(stream, buffer, transform) {
   }
 
   const filterZero = filters[0];
-  const isFilterZeroFlateDecode = isName(filterZero, "FlateDecode");
 
   // These filters already compress the data, so we shouldn't try to compress it
   // again.
-  const isFilterZeroImageDecode =
+  const isFilterZeroCompressed =
+    isName(filterZero, "FlateDecode") ||
     isName(filterZero, "DCTDecode") ||
     isName(filterZero, "JPXDecode") ||
     isName(filterZero, "JBIG2Decode") ||
     isName(filterZero, "CCITTFaxDecode") ||
-    isName(filterZero, "LZWDecode");
-  const isFilterZeroCompressedObject =
-    isFilterZeroFlateDecode ||
-    isFilterZeroImageDecode ||
+    isName(filterZero, "LZWDecode") ||
     isName(filterZero, "BrotliDecode");
 
   // If the string is too small there is no real benefit in compressing it.
@@ -104,7 +109,7 @@ async function writeStream(stream, buffer, transform) {
   const MIN_LENGTH_FOR_COMPRESSING = 256;
 
   if (
-    !isFilterZeroCompressedObject &&
+    !isFilterZeroCompressed &&
     // /Crypt must come first (ISO 32000-1, 7.4.10).
     !cryptFilterName &&
     // Preserve plaintext metadata (ISO 32000-1, 14.3.2, note 2).
@@ -126,24 +131,10 @@ async function writeStream(stream, buffer, transform) {
       // Response::text doesn't return the correct data.
       bytes = await new Response(cs.readable).bytes();
 
-      let newFilter, newParams;
-      if (!filter) {
-        newFilter = Name.get("FlateDecode");
-      } else if (!isFilterZeroFlateDecode) {
-        newFilter = Array.isArray(filter)
-          ? [Name.get("FlateDecode"), ...filter]
-          : [Name.get("FlateDecode"), filter];
-        if (params) {
-          newParams = Array.isArray(params)
-            ? [null, ...params]
-            : [null, params];
-        }
-      }
-      if (newFilter) {
-        dict.set("Filter", newFilter);
-      }
-      if (newParams) {
-        dict.set("DecodeParms", newParams);
+      const flate = Name.get("FlateDecode");
+      dict.set("Filter", filter ? [flate].concat(filter) : flate);
+      if (filter && params) {
+        dict.set("DecodeParms", [null].concat(params));
       }
     } catch (ex) {
       info(`writeStream - cannot compress data: "${ex}".`);

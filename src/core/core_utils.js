@@ -737,6 +737,24 @@ function getSizeInBytes(x) {
   return Math.ceil(Math.ceil(Math.log2(1 + x)) / 8);
 }
 
+/**
+ * @param {Dict} dict
+ * @param {Name | Array<Name | Ref> | string | Dict | undefined} filter
+ *   The resolved /F entry or the remaining filters.
+ */
+function normalizeStreamFilterKeys(dict, filter) {
+  // /F can also be a file specification, i.e. a string or a dictionary
+  // (ISO 32000-1, Table 5 and 7.11).
+  if (filter instanceof Name || Array.isArray(filter)) {
+    dict.set("Filter", filter);
+    dict.delete("F");
+  }
+  if (dict.has("DP")) {
+    dict.set("DecodeParms", dict.getRaw("DP"));
+    dict.delete("DP");
+  }
+}
+
 /** Resolve references from `changes` before falling back to the XRef. */
 class ChangesXRefWrapper {
   #changes;
@@ -844,6 +862,7 @@ export {
   MAX_INT_32,
   MissingDataException,
   normalizeCSSFontFamily,
+  normalizeStreamFilterKeys,
   numberToString,
   ParserEOFException,
   parseXFAPath,

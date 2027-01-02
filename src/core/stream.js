@@ -81,13 +81,13 @@ class Stream extends BaseStream {
 
 class StringStream extends Stream {
   constructor(str, dict = null) {
-    super(stringToBytes(str), NaN, NaN, dict);
+    super(stringToBytes(str), 0, str.length, dict);
   }
 }
 
 class NullStream extends Stream {
-  constructor() {
-    super(new Uint8Array(0));
+  constructor(dict = null) {
+    super(new Uint8Array(0), 0, 0, dict);
   }
 }
 

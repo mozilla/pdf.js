@@ -25,11 +25,19 @@ import {
   writeDict,
   writeValue,
 } from "../../src/core/writer.js";
+import { Lexer, Parser } from "../../src/core/parser.js";
 import { bytesToString } from "../../src/shared/util.js";
+import { DecryptStream } from "../../src/core/decrypt_stream.js";
 import { StringStream } from "../../src/core/stream.js";
 import { XRefMock } from "./test_utils.js";
 
 describe("Writer", function () {
+  async function serialize(value, transform = null) {
+    const buffer = [];
+    await writeValue(value, buffer, transform);
+    return buffer.join("");
+  }
+
   beforeAll(function () {
     jasmine.clock().install();
     jasmine.clock().mockDate(new Date(0));
@@ -251,11 +259,8 @@ describe("Writer", function () {
           expectedParams = ` /DecodeParms << /Name /${cryptFilterName}>>`;
         }
 
-        const buffer = [];
-        await writeValue(stream, buffer, transform);
-
         // /Crypt must stay first, even for long streams.
-        expect(buffer.join(""))
+        expect(await serialize(stream, transform))
           .withContext(context)
           .toEqual(
             `<< /Filter /Crypt${expectedParams} /Length 300>> stream\n` +
@@ -286,10 +291,7 @@ describe("Writer", function () {
         stream.dict.set("Filter", filter);
         stream.dict.set("DecodeParms", params);
 
-        const buffer = [];
-        await writeValue(stream, buffer, null);
-
-        expect(buffer.join(""))
+        expect(await serialize(stream))
           .withContext(context)
           .toEqual(
             `<<${expectedFilter} /Length 7>> stream\n${string}\nendstream`
@@ -297,17 +299,105 @@ describe("Writer", function () {
       }
     });
 
+    it("should write only the filters still needed after decryption", async function () {
+      const cipherTransform = {
+        createStream: (stream, length) =>
+          new DecryptStream(stream, length, data => data),
+        encryptStream(data, dict, name) {
+          expect(name).toEqual(Name.get("StdCF"));
+          return data.toUpperCase();
+        },
+      };
+      const cryptParams = "<< /Name /StdCF>>";
+      // "jkl" encoded once and twice in hexadecimal.
+      const encoded = "6a6b6c>";
+      const twiceEncoded = "3661366236633e>";
+      for (const [entries, data] of [
+        [
+          `/Filter [/AHx /Crypt /AHx] /DecodeParms [null ${cryptParams} null]`,
+          twiceEncoded,
+        ],
+        [`/F [/AHx /Crypt /AHx] /DP [null ${cryptParams} null]`, twiceEncoded],
+        [`/F [/Crypt /AHx] /DP [${cryptParams} null]`, encoded],
+      ]) {
+        const source = `<< /Length ${data.length} ${entries}>> stream\n${data}\nendstream`;
+        for (const [transform, expected, expectedData] of [
+          [
+            cipherTransform,
+            `/Filter [/Crypt /AHx] /DecodeParms [${cryptParams} null]`,
+            encoded.toUpperCase(),
+          ],
+          [null, "/Filter [/AHx] /DecodeParms [null]", encoded],
+        ]) {
+          const stream = new Parser({
+            lexer: new Lexer(new StringStream(source)),
+            xref: null,
+            allowStreams: true,
+          }).getObj(cipherTransform);
+          expect(stream.getString()).withContext(entries).toEqual("jkl");
+
+          expect(await serialize(stream, transform))
+            .withContext(`${entries}, encrypted: ${!!transform}`)
+            .toEqual(
+              `<< /Length ${encoded.length} ${expected}>> stream\n${expectedData}\nendstream`
+            );
+        }
+      }
+    });
+
+    it("should preserve a stream's file specification", async function () {
+      const stream = new StringStream("abc", new Dict());
+      stream.dict.set("F", "a.txt");
+      stream.dict.setIfName("Filter", "Crypt");
+      stream.dict.set("DP", null);
+
+      expect(await serialize(stream)).toEqual(
+        "<< /F (a.txt) /Length 3>> stream\nabc\nendstream"
+      );
+    });
+
+    it("should remove the filters of an empty stream", async function () {
+      const source =
+        "<< /Length 0 /BBox [0 0 1 1] /Filter [/AHx /A85] " +
+        "/DecodeParms [null null]>> stream\n\nendstream";
+      const stream = new Parser({
+        lexer: new Lexer(new StringStream(source)),
+        xref: null,
+        allowStreams: true,
+      }).getObj();
+
+      expect(await serialize(stream)).toEqual(
+        "<< /Length 0 /BBox [0 0 1 1]>> stream\n\nendstream"
+      );
+    });
+
+    it("should keep the filter parameters when compressing a stream", async function () {
+      const filter = Name.get("ASCIIHexDecode");
+      const params = new Dict();
+      params.set("K", 1);
+
+      for (const isArray of [false, true]) {
+        // Above `MIN_LENGTH_FOR_COMPRESSING`, see `src/core/writer.js`.
+        const stream = new StringStream("61".repeat(150), new Dict());
+        stream.dict.set("Filter", isArray ? [filter] : filter);
+        stream.dict.set("DecodeParms", isArray ? [params] : params);
+
+        expect(await serialize(stream))
+          .withContext(`array: ${isArray}`)
+          .toMatch(
+            /^<< \/Filter \[\/FlateDecode \/ASCIIHexDecode\] \/DecodeParms \[null << \/K 1>>\] /
+          );
+      }
+    });
+
     it("should not compress a metadata stream", async function () {
-      // Above the compression threshold.
+      // Above `MIN_LENGTH_FOR_COMPRESSING`, see `src/core/writer.js`.
       const string = "a".repeat(300);
       const stream = new StringStream(string, new Dict());
       stream.dict.setIfName("Type", "Metadata");
       stream.dict.setIfName("Subtype", "XML");
 
-      const buffer = [];
-      await writeValue(stream, buffer, null);
-
-      expect(buffer.join("")).toEqual(
+      expect(await serialize(stream)).toEqual(
         "<< /Type /Metadata /Subtype /XML /Length 300>> stream\n" +
           `${string}\nendstream`
       );
@@ -392,12 +482,6 @@ describe("Writer", function () {
   });
 
   describe("writeValue numbers", function () {
-    async function serialize(value) {
-      const buffer = [];
-      await writeValue(value, buffer, null);
-      return buffer.join("");
-    }
-
     it("should write integers unchanged", async function () {
       expect(await serialize(0)).toEqual("0");
       expect(await serialize(1)).toEqual("1");
