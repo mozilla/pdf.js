@@ -3043,6 +3043,11 @@ class PDFEditor {
     const { rootDict } = this;
     rootDict.setIfName("Type", "Catalog");
     rootDict.setIfName("Version", this.version);
+    const pdfManager = this.#getSingleDocumentData()?.document.pdfManager;
+    const lang = await pdfManager?.ensureCatalog("lang");
+    if (lang) {
+      rootDict.set("Lang", stringToAsciiOrUTF16BE(lang));
+    }
     this.#makeAcroForm();
     this.#makePageTree();
     this.#makePageLabelsTree();

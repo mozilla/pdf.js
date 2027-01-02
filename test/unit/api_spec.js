@@ -14360,6 +14360,22 @@ small scripts as well as for`);
         await loadingTask.destroy();
       });
 
+      it("preserves the document language when extracting pages", async function () {
+        let loadingTask = getDocument(basicApiGetDocumentParams);
+        let pdfDoc = await loadingTask.promise;
+        const data = await pdfDoc.extractPages([
+          { document: null, includePages: [0] },
+        ]);
+        await loadingTask.destroy();
+
+        loadingTask = getDocument({ data });
+        pdfDoc = await loadingTask.promise;
+        const { info } = await pdfDoc.getMetadata();
+        expect(info.Language).toEqual("en");
+
+        await loadingTask.destroy();
+      });
+
       it("preserves EmbeddedFiles (attachments) when extracting pages", async function () {
         let loadingTask = getDocument(buildGetDocumentParams("attachment.pdf"));
         let pdfDoc = await loadingTask.promise;
