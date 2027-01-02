@@ -741,7 +741,7 @@ describe("Text layer", () => {
         });
       });
 
-      describe("doesn't jump when hovering on an empty area, with .markedContent", () => {
+      describe("doesn't jump when hovering on an empty area, with marked content", () => {
         let pages;
 
         beforeEach(async () => {
@@ -1753,7 +1753,7 @@ describe("Text layer", () => {
       ".textLayer .endOfContent",
       async (browserName, page) => {
         const count = await page.$$eval(
-          ".textLayer > .markedContent",
+          ".textLayer > span[id]",
           spans => spans.length
         );
         expect(count).withContext(browserName).toEqual(6);

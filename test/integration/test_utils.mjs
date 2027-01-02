@@ -32,9 +32,21 @@ async function decodePNG(data) {
   return { width, height, data: ctx.getImageData(0, 0, width, height).data };
 }
 
-function loadAndWait(filename, selector, zoom, setups, options, viewport) {
+function loadAndWait(
+  filename,
+  selector,
+  zoom,
+  setups,
+  options,
+  viewport,
+  browserType
+) {
+  // Open the file in all the tested browsers, unless a specific one is wanted.
+  const sessions = global.integrationSessions.filter(
+    session => !browserType || session.browserType === browserType
+  );
   return Promise.all(
-    global.integrationSessions.map(async session => {
+    sessions.map(async session => {
       const page = await session.browser.newPage();
       // Called right away since the rest of the setup (including waiting for
       // the selector) can itself time out.
@@ -159,13 +171,20 @@ function closePages(pages) {
 
 const openedPages = [];
 
-async function withPages(filename, selector, callback, { zoom, options } = {}) {
+async function withPages(
+  filename,
+  selector,
+  callback,
+  { zoom, options, browserType } = {}
+) {
   const pages = await loadAndWait(
     filename,
     selector,
     zoom,
     { onPageCreated: page => openedPages.push(page) },
-    options
+    options,
+    /* viewport = */ null,
+    browserType
   );
   await Promise.all(
     pages.map(([browserName, page]) => callback(browserName, page))
@@ -204,7 +223,17 @@ function getTextLayerFonts(page) {
 }
 
 function withStructTree(filename, callback, params) {
-  return withPages(filename, ".structTree", callback, params);
+  return withPages(filename, ".textLayer > .structTree", callback, params);
+}
+
+function getTextLayerSelection(page) {
+  return page.$eval(".textLayer", layer => {
+    const selection = document.getSelection();
+    selection.selectAllChildren(layer);
+    const text = selection.toString();
+    selection.removeAllRanges();
+    return text;
+  });
 }
 
 async function closeSinglePage(page) {
@@ -1313,6 +1342,7 @@ export {
   getSerialized,
   getSpanRectFromText,
   getTextLayerFonts,
+  getTextLayerSelection,
   getThumbnailSelector,
   getXY,
   highlightSpan,

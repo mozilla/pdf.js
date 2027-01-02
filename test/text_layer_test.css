@@ -21,15 +21,11 @@
   line-height: 1;
   opacity: 1;
 
-  span {
+  span[dir] {
     color: cyan;
     position: absolute;
     white-space: pre;
     transform-origin: 0% 0%;
     background-color: rgb(255 255 32 / 0.1);
-  }
-
-  .markedContent {
-    background-color: transparent;
   }
 }

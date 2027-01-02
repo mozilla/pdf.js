@@ -53,7 +53,6 @@ import { yieldToEventLoop } from "./display_utils.js";
  *   the text runs.
  */
 
-const MAX_TEXT_DIVS_TO_RENDER = 100000;
 // The time spent processing the text items before yielding to the event loop.
 const PROCESSING_TIME = 15; // ms
 // The number of text items processed before checking the processing time.
@@ -71,8 +70,6 @@ class TextLayer {
 
   #ctx = null;
 
-  #disableProcessItems = false;
-
   #fontInspectorEnabled = !!globalThis.FontInspector?.enabled;
 
   #fonts = new Map();
@@ -85,6 +82,8 @@ class TextLayer {
 
   #hasTextLayerFonts = false;
 
+  #markedContent = [];
+
   #ownerDocument;
 
   #pageHeight = 0;
@@ -94,8 +93,6 @@ class TextLayer {
   #pixelRatio = OutputScale.pixelRatio;
 
   #reader = null;
-
-  #rootContainer = null;
 
   #rotation = 0;
 
@@ -141,7 +138,7 @@ class TextLayer {
     } else {
       throw new Error('No "textContentSource" parameter specified.');
     }
-    this.#container = this.#rootContainer = container;
+    this.#container = container;
     this.#ownerDocument = container.ownerDocument || globalThis.document;
 
     this.#imagesHandler = images;
@@ -225,6 +222,11 @@ class TextLayer {
           break; // Cancelled.
         }
         if (done) {
+          // The provided text content can end in the middle of a
+          // marked-content sequence.
+          while (this.#markedContent.length) {
+            this.#endMarkedContent();
+          }
           this.#capability.resolve();
           break;
         }
@@ -244,7 +246,7 @@ class TextLayer {
               .some(({ fontFace }) => fontFace.status === "loaded")
           ) {
             this.#hasTextLayerFonts = true;
-            this.#rootContainer.classList.add("textLayerFonts");
+            this.#container.classList.add("textLayerFonts");
           }
         }
         await this.#processItems(value.items);
@@ -266,7 +268,7 @@ class TextLayer {
 
     if (rotation !== this.#rotation) {
       this.#rotation = rotation;
-      setLayerDimensions(this.#rootContainer, { rotation });
+      setLayerDimensions(this.#container, { rotation });
     }
     this.#scale = viewport.scale * viewport.userUnit;
     this.#pixelRatio = OutputScale.pixelRatio;
@@ -293,7 +295,7 @@ class TextLayer {
       }
     }
     this.#fonts.clear();
-    this.#rootContainer.classList.remove("textLayerFonts");
+    this.#container.classList.remove("textLayerFonts");
   }
 
   /**
@@ -351,9 +353,6 @@ class TextLayer {
   }
 
   async #processItems(items) {
-    if (this.#disableProcessItems) {
-      return;
-    }
     let endTime = Date.now() + PROCESSING_TIME;
     let steps = 0;
     for (const item of items) {
@@ -367,37 +366,59 @@ class TextLayer {
           endTime = Date.now() + PROCESSING_TIME;
         }
       }
-      // No point in rendering many divs as it would make the browser
-      // unusable even after the divs are rendered.
-      if (this.#textDivs.length > MAX_TEXT_DIVS_TO_RENDER) {
-        warn("Ignoring additional textDivs for performance reasons.");
-
-        this.#disableProcessItems = true; // Avoid multiple warnings for one page.
-        return;
+      if (item.str !== undefined) {
+        this.#appendText(item);
+      } else if (item.type === "endMarkedContent") {
+        this.#endMarkedContent();
+      } else {
+        this.#markedContent.push({
+          id: item.id,
+          isArtifact: item.tag === "Artifact",
+          first: null,
+          wrapper: null,
+        });
       }
-
-      if (item.str === undefined) {
-        if (
-          item.type === "beginMarkedContentProps" ||
-          item.type === "beginMarkedContent"
-        ) {
-          const parent = this.#container;
-          this.#container = this.#ownerDocument.createElement("span");
-          this.#container.classList.add("markedContent");
-          if (item.id) {
-            this.#container.setAttribute("id", item.id);
-          }
-          if (item.tag === "Artifact") {
-            this.#container.ariaHidden = true;
-          }
-          parent.append(this.#container);
-        } else if (item.type === "endMarkedContent") {
-          this.#container = this.#container.parentNode;
-        }
-        continue;
-      }
-      this.#appendText(item);
     }
+  }
+
+  #appendElement(element) {
+    const parent = this.#markedContent.at(-1);
+    if (!parent) {
+      this.#container.append(element);
+    } else if (!parent.first) {
+      // A single run may be able to carry the MCID itself.
+      parent.first = element;
+    } else {
+      parent.wrapper ??= this.#createMarkedContent(parent.first);
+      parent.wrapper.append(element);
+    }
+  }
+
+  #createMarkedContent(first) {
+    const span = this.#ownerDocument.createElement("span");
+    span.className = "markedContent";
+    if (first) {
+      span.append(first);
+    }
+    return span;
+  }
+
+  #endMarkedContent() {
+    const { id, isArtifact, first, wrapper } = this.#markedContent.pop();
+    // An empty MCID can still refer to an image in the structure tree.
+    if (!id && isArtifact && !first) {
+      return;
+    }
+    const canReuse = id && first && !first.id;
+    const span =
+      wrapper ?? (canReuse ? first : this.#createMarkedContent(first));
+    if (id) {
+      span.id = id;
+    }
+    if (isArtifact) {
+      span.ariaHidden = "true";
+    }
+    this.#appendElement(span);
   }
 
   #appendText(geom) {
@@ -547,7 +568,7 @@ class TextLayer {
         const sy = nativeColumn ? inline : block;
         divStyle.transform = `matrix(${a * sx},${b * sx},${c * sy},${d * sy},0,0)`;
       }
-      this.#container.append(textDiv);
+      this.#appendElement(textDiv);
       this.#lastTextDiv = textDiv;
     }
     if (geom.hasEOL) {

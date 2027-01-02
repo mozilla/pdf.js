@@ -482,6 +482,7 @@ class PDFPageView extends BasePDFPageView {
     let error = null;
     try {
       await this.textLayer.render({
+        structTreeLayer: this.structTreeLayer,
         viewport: this.viewport,
         images: this.imageCoordinates
           ? new TextLayerImages(
@@ -501,29 +502,7 @@ class PDFPageView extends BasePDFPageView {
     }
     this.#dispatchLayerRendered("textlayerrendered", error);
 
-    this.#renderStructTreeLayer();
     return false;
-  }
-
-  /**
-   * The structure tree is currently only supported when the text layer is
-   * enabled and a canvas is used for rendering.
-   *
-   * The structure tree must be generated after the text layer for the
-   * aria-owns to work.
-   */
-  async #renderStructTreeLayer() {
-    const treeDom = await this.structTreeLayer?.render();
-    if (treeDom) {
-      this.l10n.pause();
-      this.structTreeLayer?.updateTextLayer();
-      if (this.canvas && treeDom.parentNode !== this.canvas) {
-        // Pause translation when inserting the structTree in the DOM.
-        this.canvas.append(treeDom);
-      }
-      this.l10n.resume();
-    }
-    this.structTreeLayer?.show();
   }
 
   async #buildXfaTextContentItems(textDivs) {
@@ -632,7 +611,6 @@ class PDFPageView extends BasePDFPageView {
     if (textLayerNode) {
       this.textLayer.hide();
     }
-    this.structTreeLayer?.hide();
 
     if (!keepCanvasWrapper && this.#canvasWrapper) {
       this.#canvasWrapper = null;
@@ -950,7 +928,6 @@ class PDFPageView extends BasePDFPageView {
     if (this.textLayer) {
       if (hideTextLayer) {
         this.textLayer.hide();
-        this.structTreeLayer?.hide();
       } else if (redrawTextLayer) {
         this.#renderTextLayer();
       }

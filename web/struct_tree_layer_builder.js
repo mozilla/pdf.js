@@ -14,6 +14,8 @@
  */
 
 /** @typedef {import("../src/display/api").PDFPageProxy} PDFPageProxy */
+/** @typedef {import("../src/display/api").StructTreeNode} StructTreeNode */
+/** @typedef {import("../src/display/api").TextContent} TextContent */
 
 import { FeatureTest, getUuid, makeMap, shadow } from "pdfjs-lib";
 import { removeNullCharacters } from "./ui_utils.js";
@@ -184,6 +186,14 @@ function createMathElement(name) {
   return document.createElementNS(MathMLNamespace, name);
 }
 
+function hasTaggedMath(node) {
+  return (
+    node?.role === "Formula" &&
+    node.children?.length === 1 &&
+    node.children[0].role === "math"
+  );
+}
+
 class StructTreeLayerBuilder {
   #structTreePromise;
 
@@ -207,11 +217,11 @@ class StructTreeLayerBuilder {
 
   #rawDims;
 
-  #elementsToAddToTextLayer = null;
+  // The first structure element referencing each marked-content ID.
+  #content = new Map();
 
-  #elementsToHideInTextLayer = null;
-
-  #elementsToStealFromTextLayer = null;
+  // Math elements with a candidate label or an image in their subtree.
+  #formulas = new Map();
 
   /**
    * @param {PDFPageProxy} pdfPage
@@ -220,6 +230,78 @@ class StructTreeLayerBuilder {
   constructor(pdfPage, rawDims) {
     this.#structTreePromise = pdfPage.getStructTree();
     this.#rawDims = rawDims;
+  }
+
+  /**
+   * Copy a page without constructing its DOM or loading its fonts.
+   * @param {StructTreeNode|null} tree
+   * @param {TextContent["items"]} items
+   * @returns {string}
+   */
+  static getText(tree, items) {
+    // Reserve a position for each MCID in reading order. Group the runs of
+    // a formula in one position to preserve their content stream order.
+    const positions = new Map();
+    const parts = [""]; // Leading untagged text.
+    function collect(node) {
+      if (
+        node.type === "content" ||
+        node.role === "Formula" ||
+        MathMLElements.has(node.role)
+      ) {
+        StructTreeLayerBuilder.#mapContentIds(node, positions, parts.length);
+        parts.push("");
+        return;
+      }
+      for (const child of node.children || []) {
+        collect(child);
+      }
+    }
+    if (tree) {
+      collect(tree);
+    }
+
+    // After the first MCID, buffer untagged text at the end until the next
+    // tagged run claims it. This leaves both ends outside the structure tree.
+    const trailing = parts.length;
+    parts.push("");
+    const stack = [];
+    let position = null,
+      untagged = 0,
+      last = 0;
+    for (const item of items) {
+      if (!item.type) {
+        if (item.str) {
+          last = position ?? untagged;
+          parts[last] += item.str;
+        }
+        // Empty items terminate the preceding run, even across markers.
+        if (item.hasEOL) {
+          parts[last] += "\n";
+        }
+        continue;
+      }
+      if (item.type === "endMarkedContent") {
+        position = stack.pop();
+        continue;
+      }
+      stack.push(position);
+      const next = positions.get(item.id);
+      if (next === undefined) {
+        continue;
+      }
+      // Only move the first occurrence of an ID, as in updateTextLayer.
+      positions.delete(item.id);
+      position = next;
+      untagged = trailing;
+      parts[position] += parts[trailing];
+      parts[trailing] = "";
+      if (last === trailing) {
+        // Keep a pending line break with the text that was just moved.
+        last = position;
+      }
+    }
+    return parts.join("");
   }
 
   /**
@@ -287,18 +369,6 @@ class StructTreeLayerBuilder {
     return null;
   }
 
-  hide() {
-    if (this.#treeDom && !this.#treeDom.hidden) {
-      this.#treeDom.hidden = true;
-    }
-  }
-
-  show() {
-    if (this.#treeDom?.hidden) {
-      this.#treeDom.hidden = false;
-    }
-  }
-
   #collectTreeIds(node) {
     if (node.type === "annotation") {
       this.#annotationIds.add(node.id);
@@ -352,19 +422,35 @@ class StructTreeLayerBuilder {
     return result;
   }
 
-  #setAttributes(structElement, htmlElement) {
-    const {
-      alt,
-      colSpan,
-      headers,
-      id,
-      lang,
-      rowSpan,
-      short,
-      structId,
-      summary,
-    } = structElement;
-    if (alt !== undefined) {
+  #setReference(element, { type, id }, inMath, figure = null) {
+    // The content references are replaced with the corresponding text runs
+    // in updateTextLayer, keeping the first MCID.
+    element.setAttribute("aria-owns", id);
+    if (type === "content") {
+      this.#content.getOrInsert(id, { element, inMath, figure });
+    }
+    return element;
+  }
+
+  #setAttributes(structElement, htmlElement, inMath, parent) {
+    const { alt, colSpan, headers, lang, rowSpan, short, structId, summary } =
+      structElement;
+    const isFormula = structElement.role === "Formula";
+    if (htmlElement.localName === "math") {
+      // A Formula and its sole tagged math child describe one expression.
+      // Prefer the Formula's Alt only if the expression has no text.
+      // See https://github.com/w3c/mathml-aam/issues/37.
+      const formulaAlt = isFormula ? alt : hasTaggedMath(parent) && parent.alt;
+      const fallback = formulaAlt && removeNullCharacters(formulaAlt).trim();
+      const label = !isFormula && alt && removeNullCharacters(alt).trim();
+      if (label || fallback) {
+        this.#formulas.set(htmlElement, { label, fallback, images: [] });
+      }
+    } else if (
+      alt !== undefined &&
+      !(isFormula && inMath) &&
+      !hasTaggedMath(structElement)
+    ) {
       // Don't add the label in the struct tree layer but on the annotation
       // in the annotation layer.
       let added = false;
@@ -395,9 +481,6 @@ class StructTreeLayerBuilder {
         );
       }
     }
-    if (id !== undefined) {
-      htmlElement.setAttribute("aria-owns", id);
-    }
     if (
       structId !== undefined &&
       this.#structElements.get(structId) === structElement
@@ -413,6 +496,7 @@ class StructTreeLayerBuilder {
         const abbreviation = document.createElement("span");
         abbreviation.setAttribute("id", elementId);
         abbreviation.setAttribute("aria-hidden", "true");
+        abbreviation.hidden = true;
         abbreviation.textContent = removeNullCharacters(short);
         htmlElement.append(abbreviation);
       } else {
@@ -445,27 +529,28 @@ class StructTreeLayerBuilder {
     }
   }
 
-  #addImageInTextLayer(node, element) {
-    const { alt, bbox, children } = node;
-    const child = children?.[0];
-    if (!this.#rawDims || !alt || !bbox || child?.type !== "content") {
-      return false;
+  #insertImage(span, { alt, bbox }) {
+    // Reuse an empty marked-content span for the image. If the MCID also
+    // contains text, keep the image outside the run that search can rewrite.
+    let img = span;
+    if (span.hasChildNodes()) {
+      if (!span.classList.contains("markedContent")) {
+        const group = document.createElement("span");
+        group.className = "markedContent";
+        group.id = span.id;
+        group.ariaHidden = span.ariaHidden;
+        span.removeAttribute("id");
+        span.replaceWith(group);
+        group.append(span);
+        span = group;
+      }
+      img = document.createElement("span");
+      span.append(img);
+    } else {
+      img.classList.remove("markedContent");
     }
-
-    const { id } = child;
-    if (!id) {
-      return false;
-    }
-
-    // We cannot add the created element to the text layer immediately, as the
-    // text layer might not be ready yet. Instead, we store the element and add
-    // it later in `addElementsToTextLayer`.
-
-    element.setAttribute("aria-owns", id);
-    const img = document.createElement("span");
-    (this.#elementsToAddToTextLayer ||= new Map()).set(id, img);
-    img.setAttribute("role", "img");
-    img.setAttribute("aria-label", removeNullCharacters(alt));
+    img.role = "img";
+    img.ariaLabel = removeNullCharacters(alt);
 
     const { pageWidth, pageHeight, pageX, pageY } = this.#rawDims;
     const [left, bottom, right, top] = bbox;
@@ -477,63 +562,263 @@ class StructTreeLayerBuilder {
     style.left = `${(left - pageX) * xPercent}%`;
     style.top = `${(pageY + pageHeight - top) * yPercent}%`;
 
-    return true;
+    return span;
   }
 
-  updateTextLayer() {
-    if (this.#elementsToAddToTextLayer) {
-      for (const [id, img] of this.#elementsToAddToTextLayer) {
-        document.getElementById(id)?.append(img);
+  /**
+   * Replace content references with the original selectable text runs.
+   * Annotations stay in a separate layer and still need aria-owns.
+   * @param {HTMLElement} textLayer
+   */
+  updateTextLayer(textLayer) {
+    const tree = this.#treeDom;
+    let previous = null;
+    // Visit the original runs in stream order, even as the merge moves them.
+    for (let span of textLayer.querySelectorAll("span[id]")) {
+      const content = this.#content.get(span.id);
+      if (!content) {
+        continue;
       }
-      this.#elementsToAddToTextLayer.clear();
-      this.#elementsToAddToTextLayer = null;
-    }
-    if (this.#elementsToHideInTextLayer) {
-      for (const id of this.#elementsToHideInTextLayer) {
-        const elem = document.getElementById(id);
-        if (elem) {
-          elem.ariaHidden = true;
+      this.#content.delete(span.id);
+
+      const { element, figure, inMath } = content;
+      if (figure) {
+        span = this.#insertImage(span, figure);
+      }
+      const target = inMath ? this.#fillMathToken(content, span) : element;
+      if (!tree.contains(target)) {
+        continue;
+      }
+      element.removeAttribute("aria-owns");
+      // Figures have already claimed their MCIDs. Discard empty sequences
+      // such as the placeholder before a tagged LaTeX formula, along with
+      // their reference wrapper if it carries no other semantics.
+      if (!span.hasChildNodes() && span.classList.contains("markedContent")) {
+        span.remove();
+        if (!target.hasAttributes() && !target.hasChildNodes()) {
+          target.remove();
+        }
+        continue;
+      }
+      // An outer MCID may already have moved the run into the tree.
+      if (span.parentElement !== textLayer) {
+        if (span.parentElement.closest('[aria-hidden="true"]')) {
+          span.ariaHidden = "true";
+        }
+        if (!tree.contains(span)) {
+          this.#liftMarkedContent(span, textLayer);
         }
       }
-      this.#elementsToHideInTextLayer.length = 0;
-      this.#elementsToHideInTextLayer = null;
+      if (span.parentElement === textLayer) {
+        if (!previous) {
+          span.before(tree);
+        } else if (tree.nextSibling !== span) {
+          this.#insertUntaggedContent(tree, previous, span, target);
+        }
+        previous = span;
+      }
+      target.append(span);
+      this.#collapseWrappers(span);
     }
-    if (this.#elementsToStealFromTextLayer) {
-      for (
-        let i = 0, ii = this.#elementsToStealFromTextLayer.length;
-        i < ii;
-        i += 2
+    this.#content.clear();
+    this.#updateFormulas();
+    if (!tree.parentNode) {
+      textLayer.append(tree);
+    }
+  }
+
+  #updateFormulas() {
+    // All tokens are populated now. Labels were registered in structure
+    // order, so an outer label takes precedence over any nested labels.
+    for (const [math, { label, fallback, images }] of this.#formulas) {
+      const name = fallback && !math.textContent.trim() ? fallback : label;
+      if (!name || math.parentElement.closest("math[aria-label]")) {
+        continue;
+      }
+      math.ariaLabel = name;
+      for (const img of images) {
+        img.ariaHidden = "true";
+      }
+    }
+
+    // Only prune after resolving every label: a nested formula may supply
+    // the only accessible name in an otherwise empty subtree.
+    for (const math of this.#formulas.keys()) {
+      if (
+        math.ariaLabel ||
+        math.textContent.trim() ||
+        math.querySelector("[aria-label]")
       ) {
-        const element = this.#elementsToStealFromTextLayer[i];
-        const ids = this.#elementsToStealFromTextLayer[i + 1];
-        let textContent = "";
-        for (const id of ids) {
-          const elem = document.getElementById(id);
-          if (elem) {
-            textContent += elem.textContent.trim() || "";
-            // Aria-hide the element in order to avoid duplicate reading of the
-            // math content by screen readers.
-            elem.ariaHidden = "true";
-          }
-        }
-        if (textContent) {
-          element.textContent = textContent;
-        }
+        continue;
       }
-      this.#elementsToStealFromTextLayer.length = 0;
-      this.#elementsToStealFromTextLayer = null;
+      if (math.parentElement.closest("math")) {
+        this.#replaceMathOperand(math);
+      } else {
+        math.remove();
+      }
+    }
+    this.#formulas.clear();
+  }
+
+  #replaceMathOperand(element) {
+    // Removing an image or a redundant nested formula would shift the
+    // operands of e.g. a fraction or a superscript.
+    element.replaceWith(createMathElement("mrow"));
+  }
+
+  #fillMathToken({ element, embedded }, span) {
+    const isImage = span.role === "img";
+    // Formulas can be nested. Keep the run beside the outermost math, since
+    // nothing inside it can be selected.
+    let math = null;
+    for (
+      let ancestor = element.closest("math");
+      ancestor;
+      ancestor = ancestor.parentElement.closest("math")
+    ) {
+      math = ancestor;
+      if (isImage) {
+        // Formulas can share a container, hence remember the images each
+        // label can replace.
+        this.#formulas.getOrInsert(math, { images: [] }).images.push(span);
+      }
+    }
+    if (math && isImage) {
+      const langElement = element.closest("[lang]");
+      if (math.contains(langElement)) {
+        span.lang = langElement.getAttribute("lang");
+      }
+      this.#replaceMathOperand(element);
+      return math.parentElement;
+    }
+    // Keep the selectable run beside the math without reading it twice.
+    span.ariaHidden = "true";
+    if (!math || embedded) {
+      // Embedded MathML already supplies the tokens, even inside tagged math.
+      return math?.parentElement ?? element;
+    }
+    const text = span.textContent.trim();
+    if (element.namespaceURI === MathMLNamespace) {
+      element.textContent = text;
+    } else {
+      // A PDF Lbl or Span inside e.g. mtext is a placeholder.
+      element.replaceWith(text);
+    }
+    return math.parentElement;
+  }
+
+  #liftMarkedContent(span, textLayer) {
+    // Split enclosing untagged sequences at the run, leaving their prefix
+    // and suffix in reading order for #insertUntaggedContent. Only move the
+    // prefix, since the suffix may contain many more tagged runs.
+    while (span.parentElement !== textLayer) {
+      const parent = span.parentElement;
+      if (span.previousSibling) {
+        const prefix = parent.cloneNode(false);
+        prefix.removeAttribute("id");
+        while (parent.firstChild !== span) {
+          prefix.append(parent.firstChild);
+        }
+        parent.before(prefix);
+      }
+      parent.before(span);
+      if (!parent.hasChildNodes() && !parent.id) {
+        parent.remove();
+      }
     }
   }
 
-  #collectIds(node, ids) {
-    if (!node) {
+  #collapseWrappers(span) {
+    // Fold a chain of plain spans and at most one semantic role into the
+    // run. Keep shared wrappers and attributes such as IDs and languages.
+    let parent = span.parentElement;
+    while (parent.localName === "span" && parent.childNodes.length === 1) {
+      if (parent.hasAttributes()) {
+        const { role, ariaLevel } = parent;
+        if (
+          !role ||
+          span.role !== "presentation" ||
+          parent.attributes.length !== (ariaLevel ? 2 : 1)
+        ) {
+          break;
+        }
+        if (role !== "none") {
+          span.role = role;
+          span.ariaLevel = ariaLevel;
+        }
+      }
+      parent.replaceWith(span);
+      parent = span.parentElement;
+    }
+  }
+
+  #insertUntaggedContent(tree, previous, span, target) {
+    // The tree occupies the position of the first tagged run. Anything
+    // between it and the next run is untagged. Preserve those runs between
+    // their neighbours without making them part of e.g. a heading's name.
+    const gap = document.createDocumentFragment();
+    while (tree.nextSibling && tree.nextSibling !== span) {
+      const node = tree.nextSibling;
+      // Empty artifacts (e.g. table rules) have no text position. Leave
+      // them outside the tree so they don't interrupt rows or row groups.
+      if (node.ariaHidden === "true" && !node.hasChildNodes()) {
+        tree.before(node);
+      } else {
+        gap.append(node);
+      }
+    }
+    if (!gap.hasChildNodes()) {
       return;
     }
-    if ("id" in node) {
-      ids.push(node.id);
+    if (target.contains(previous)) {
+      target.append(gap);
+      return;
     }
-    for (const kid of node.children || []) {
-      this.#collectIds(kid, ids);
+    while (!target.parentElement.contains(previous)) {
+      target = target.parentElement;
+    }
+    target.before(gap);
+  }
+
+  // Keep the first association when a document reuses an MCID.
+  static #mapContentIds(node, map, value) {
+    if (node.type === "content") {
+      map.getOrInsert(node.id, value);
+      return;
+    }
+    for (const child of node.children || []) {
+      this.#mapContentIds(child, map, value);
+    }
+  }
+
+  #appendChildren(element, parentNodes, inMath) {
+    const { children, role } = parentNodes.at(-1);
+    let tokens = null;
+    for (const kid of children) {
+      const child = this.#walk(kid, parentNodes, inMath);
+      if (inMath || child.namespaceURI !== MathMLNamespace) {
+        tokens = null;
+        element.append(child);
+        continue;
+      }
+
+      // Group consecutive orphan tokens under one math root.
+      if (child.localName === "math") {
+        tokens = null;
+      } else if (tokens) {
+        tokens.append(child);
+        continue;
+      } else {
+        tokens = createMathElement("math");
+        tokens.append(child);
+      }
+      // Leave room beside the math for its selectable text runs.
+      let container = element;
+      if (role !== "Formula") {
+        container = document.createElement("span");
+        element.append(container);
+      }
+      container.append(tokens || child);
     }
   }
 
@@ -588,67 +873,59 @@ class StructTreeLayerBuilder {
     return element;
   }
 
-  #walk(node, parentNodes = []) {
-    const { role } = node;
-    const element = this.#createElement(node, parentNodes);
-    let visitChildren = true;
-    if (MathMLElements.has(role)) {
-      const ids = [];
-      (this.#elementsToStealFromTextLayer ||= []).push(element, ids);
-      for (const { type, id } of node.children || []) {
-        if (type === "content" && id) {
-          ids.push(id);
-        }
-      }
+  #walk(node, parentNodes = [], inMath = false) {
+    if (node.type) {
+      return this.#setReference(document.createElement("span"), node, inMath);
     }
-    if (role === "Figure" && this.#addImageInTextLayer(node, element)) {
-      return element;
-    }
-    if (role === "Formula") {
-      if (node.mathML && MathMLSanitizer.sanitizer) {
-        visitChildren = false;
-        element.setHTML(node.mathML, {
-          sanitizer: MathMLSanitizer.sanitizer,
-        });
-        // Hide all the corresponding content elements in the text layer in
-        // order to avoid screen readers reading both the MathML and the
-        // text content.
-        this.#collectIds(node, (this.#elementsToHideInTextLayer ||= []));
-        // For now, we don't want to keep the alt text if there's valid
-        // MathML (see https://github.com/w3c/mathml-aam/issues/37).
-        // TODO: Revisit this decision in the future.
-        delete node.alt;
-      } else if (element.localName === "math") {
-        delete node.alt;
-      }
+    const { role, children, mathML } = node;
+    const sanitizer = role === "Formula" && mathML && MathMLSanitizer.sanitizer;
+    let element =
+      inMath && sanitizer
+        ? createMathElement("mrow")
+        : this.#createElement(node, parentNodes);
+    const first = children?.[0];
+    if (
+      role === "Figure" &&
+      this.#rawDims &&
+      node.alt &&
+      node.bbox &&
+      first?.type === "content"
+    ) {
+      return this.#setReference(element, first, inMath, node);
     }
 
-    this.#setAttributes(node, element);
+    inMath ||= element.namespaceURI === MathMLNamespace || !!sanitizer;
+    if (sanitizer) {
+      element.setHTML(mathML, { sanitizer });
+      StructTreeLayerBuilder.#mapContentIds(node, this.#content, {
+        element,
+        inMath,
+        embedded: true,
+      });
+    }
+    const parent = parentNodes.at(-1);
+    this.#setAttributes(node, element, inMath, parent);
 
-    if (node.children) {
+    // Reuse the parent for a single reference. A presentational parent
+    // needs a separate child since aria-owns would override role="none".
+    if (children?.length === 1 && first.type && element.role !== "none") {
+      this.#setReference(element, first, inMath);
+    } else if (children && !sanitizer) {
+      // The root already groups the document's children. Only keep a
+      // separate wrapper for attributes such as lang or aria-label.
       if (
-        node.children.length === 1 &&
-        !("role" in node.children[0]) &&
-        "id" in node.children[0] &&
-        element.getAttribute("role") !== "none"
+        role === "Document" &&
+        parent?.role === "Root" &&
+        !element.hasAttributes()
       ) {
-        // Often there is only one content node so just set the values on the
-        // parent node to avoid creating an extra span. Note that this must be
-        // limited to leaf children: a structure element has to be visited in
-        // order to get its own role and attributes. A presentational parent
-        // must keep a child span since setting the child's global ARIA
-        // attributes on the parent would cause its role to be ignored.
-        this.#setAttributes(node.children[0], element);
-      } else if (visitChildren) {
-        parentNodes.push(node);
-        for (const kid of node.children) {
-          element.append(this.#walk(kid, parentNodes));
-        }
-        parentNodes.pop();
+        element = document.createDocumentFragment();
       }
+      parentNodes.push(node);
+      this.#appendChildren(element, parentNodes, inMath);
+      parentNodes.pop();
     }
     if (role === "Link") {
-      const annotations = node.children?.filter(
+      const annotations = children?.filter(
         child => child.type === "annotation"
       );
       if (annotations?.length === 1) {

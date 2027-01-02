@@ -160,7 +160,7 @@ class TextAccessibilityManager {
         node.setAttribute("aria-owns", owns);
       } else {
         node.removeAttribute("aria-owns");
-        node.setAttribute("role", "presentation");
+        node.role ??= "presentation";
       }
     }
   }
@@ -170,7 +170,9 @@ class TextAccessibilityManager {
     if (!owns?.includes(id)) {
       node.setAttribute("aria-owns", owns ? `${owns} ${id}` : id);
     }
-    node.removeAttribute("role");
+    if (node.role === "presentation") {
+      node.removeAttribute("role");
+    }
   }
 
   /**
@@ -212,8 +214,8 @@ class TextAccessibilityManager {
     this.#addIdToAriaOwns(id, child);
     this.#textNodes.set(id, nodeIndex);
 
-    const parent = child.parentNode;
-    return parent?.classList.contains("markedContent") ? parent.id : null;
+    // A run can carry its own MCID or share one with other runs.
+    return child.id || child.closest(".markedContent[id]")?.id || null;
   }
 
   /**

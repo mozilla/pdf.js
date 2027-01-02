@@ -13,7 +13,13 @@
  * limitations under the License.
  */
 
-import { getRect, waitForSelectionChange, withPages } from "./test_utils.mjs";
+import {
+  getRect,
+  setCaretAt,
+  waitForSelectionChange,
+  withPages,
+  withStructTree,
+} from "./test_utils.mjs";
 
 async function extendSelection(page, key, expected, count = 1) {
   await page.keyboard.down("Shift");
@@ -25,6 +31,13 @@ async function extendSelection(page, key, expected, count = 1) {
 }
 
 describe("Caret browsing", () => {
+  it("moves the caret into a tagged paragraph from a heading", async () => {
+    await withStructTree("structure_simple.pdf", async (browserName, page) => {
+      await setCaretAt(page, 1, "Heading 1", 0);
+      await extendSelection(page, "ArrowDown", "Heading 1\n");
+    });
+  });
+
   it("extends and shrinks the selection across lines", async () => {
     await withPages(
       "tracemonkey.pdf",

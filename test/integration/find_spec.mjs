@@ -117,8 +117,31 @@ describe("find bar", () => {
     });
   });
 
+  it("keeps search highlights aligned inside a tagged heading", async () => {
+    const selector = '.structTree [role="heading"]';
+    await withPages(
+      "structure_simple.pdf",
+      selector,
+      async (browserName, page) => {
+        const before = await getRect(page, selector);
+        await search(page, "Heading");
+        const highlight = await getRect(
+          page,
+          `${selector} .highlight.selected`
+        );
+        // Compare positions after search has scrolled the page.
+        const after = await getRect(page, selector);
+        fuzzyMatch(after.width, before.width, browserName, 0.1);
+        fuzzyMatch(after.height, before.height, browserName, 0.1);
+        fuzzyMatch(highlight.x, after.x, browserName);
+        fuzzyMatch(highlight.y, after.y, browserName);
+        expect(highlight.width).withContext(browserName).toBeGreaterThan(0);
+      }
+    );
+  });
+
   it("keeps the letter spacing of highlighted marked content", async () => {
-    const selector = ".textLayer .markedContent span:not(.markedContent)";
+    const selector = ".textLayer > span[id][dir]";
     await withPages(
       "marked_content_letter_spacing.pdf",
       selector,
