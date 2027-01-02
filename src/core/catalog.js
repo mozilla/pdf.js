@@ -20,6 +20,7 @@ import {
   FormatError,
   info,
   makeArr,
+  noopFn,
   PermissionFlag,
   shadow,
   stringToUTF8String,
@@ -1417,7 +1418,9 @@ class Catalog {
           lastKid instanceof Ref &&
           !pageDictCache.has(lastKid)
         ) {
-          pageDictCache.put(lastKid, xref.fetchAsync(lastKid));
+          const kidPromise = xref.fetchAsync(lastKid);
+          kidPromise.catch(noopFn); // Prevent "uncaught exception: Object"-messages in the console.
+          pageDictCache.put(lastKid, kidPromise);
         }
       }
     }
