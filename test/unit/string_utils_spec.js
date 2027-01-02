@@ -129,9 +129,9 @@ describe("string_utils", function () {
     });
 
     it("handles strings with language code", function () {
-      // ISO Latin 1
+      // ISO Latin 1, escape sequences are only removed in Unicode strings.
       const str1 = "hello \x1benUS\x1bworld";
-      expect(stringToPDFString(str1)).toEqual("hello world");
+      expect(stringToPDFString(str1)).toEqual("hello \u02d9enUS\u02d9world");
 
       // UTF-16BE
       const str2 =
