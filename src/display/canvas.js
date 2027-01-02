@@ -2989,7 +2989,14 @@ class CanvasGraphics {
       // only controls spacing to the next glyph.
       const glyphWidth = glyph.isRotated ? glyph.width : width;
       let characterScaleX = 1;
-      if ((font.remeasure || glyph.isRotated) && glyphWidth > 0) {
+      // Standard fonts aren't remeasured, except when one glyph draws several
+      // characters (issue 22894), which must not overlap the next glyph.
+      if (
+        (font.remeasure ||
+          glyph.isRotated ||
+          (font.missingFile && character.length > 1)) &&
+        glyphWidth > 0
+      ) {
         measure ??= ctx.measureText(character);
 
         // Some standard fonts may not have the exact width: rescale per

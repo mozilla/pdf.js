@@ -15604,5 +15604,13 @@
     "rounds": 1,
     "type": "text",
     "about": "Justified lines whose bold and italic words are drawn in the gaps after the rest of the line."
+  },
+  {
+    "id": "issue22894",
+    "file": "pdfs/issue22894.pdf",
+    "md5": "bf483c224e5488b03b3217b30d9c59cf",
+    "rounds": 1,
+    "type": "eq",
+    "about": "Non-embedded fonts with multi-character /ToUnicode entries."
   }
 ]
