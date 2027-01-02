@@ -189,6 +189,7 @@ Common flags: `GENERIC`, `MOZCENTRAL`, `CHROME`, `MINIFIED`, `TESTING`, `LIB`, `
 
 ### Pull Request Process
 
+- Follow the [rules for AI-assisted contributions](.github/CONTRIBUTING.md#ai-assisted-contributions)
 - Keep PRs focused on a single issue
 - Provide a test PDF if the issue is PDF-specific
 - Ensure tests pass (`npx gulp test`)

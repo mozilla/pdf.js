@@ -1,3 +1,7 @@
+## AI-assisted contributions
+
+Please don't submit fully AI-generated patches. If you use AI for assistance, make sure you understand the entire change, correct it where needed, and test it yourself before requesting review.
+
 # PDF.js issue reporting
 
 The issues are used to track both bugs filed by users and specific work items for developers. Try to file one issue per problem observed. Please specify a valid title (e.g. "Glyph spacing is incorrect" instead of "PDF.js does not work") and provide more details about the issue: link to the PDF, location in the PDF, screenshot, browser version, operating system, PDF.js version and JavaScript console warning/error messages. Issues that do not have enough details provided will be closed as invalid/incomplete.
