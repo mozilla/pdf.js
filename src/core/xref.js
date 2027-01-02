@@ -21,7 +21,15 @@ import {
   InvalidPDFException,
   warn,
 } from "../shared/util.js";
-import { CIRCULAR_REF, Cmd, Dict, isCmd, Ref, RefSet } from "./primitives.js";
+import {
+  CIRCULAR_REF,
+  Cmd,
+  Dict,
+  isCmd,
+  isName,
+  Ref,
+  RefSet,
+} from "./primitives.js";
 import { Lexer, Parser } from "./parser.js";
 import {
   MissingDataException,
@@ -429,6 +437,49 @@ class XRef {
     }
   }
 
+  #indexObjectStreams(objStmNums) {
+    // Follow the file order, such that a later object stream wins.
+    const nums = [...objStmNums].sort(
+      (a, b) => this.#entries[a].offset - this.#entries[b].offset
+    );
+    for (const objStmNum of nums) {
+      try {
+        const stream = this.fetch(
+          Ref.get(objStmNum, this.#entries[objStmNum].gen)
+        );
+        if (
+          !(stream instanceof BaseStream) ||
+          !isName(stream.dict.get("Type"), "ObjStm")
+        ) {
+          continue;
+        }
+        const n = stream.dict.get("N");
+        const parser = new Parser({ lexer: new Lexer(stream), xref: this });
+
+        for (let i = 0; i < n; i++) {
+          const num = parser.getObj();
+          const offset = parser.getObj();
+          if (!Number.isInteger(num) || !Number.isInteger(offset)) {
+            break;
+          }
+          // Objects with their own "obj" definition take precedence.
+          if (!this.#entries[num]?.uncompressed) {
+            this.#entries[num] = {
+              offset: objStmNum,
+              gen: i,
+              uncompressed: false,
+            };
+          }
+        }
+      } catch (ex) {
+        if (ex instanceof MissingDataException) {
+          throw ex;
+        }
+        warn(`indexObjects -- skipping ObjStm ${objStmNum}: "${ex}".`);
+      }
+    }
+  }
+
   indexObjects() {
     // Simple scan through the PDF content to find objects,
     // trailers and XRef streams.
@@ -490,7 +541,8 @@ class XRef {
       length = buffer.length;
     let position = stream.start;
     const trailers = [],
-      xrefStms = [];
+      xrefStms = [],
+      objStmNums = new Set();
     while (position < length) {
       let ch = buffer[position];
       if (ch === TAB || ch === LF || ch === CR || ch === SPACE) {
@@ -575,6 +627,9 @@ class XRef {
           contentLength = length - position;
         }
         const content = buffer.subarray(position, position + contentLength);
+        if (bytesToString(content).includes("/ObjStm")) {
+          objStmNums.add(num);
+        }
 
         // checking XRef stream suspect
         // (it shall have '/XRef' and next char is not a letter)
@@ -617,6 +672,10 @@ class XRef {
         position += token.length + 1;
       }
     }
+    // Objects stored in object streams have no "obj" marker of their own, hence
+    // index them before the (possibly damaged) XRef streams are read.
+    this.#indexObjectStreams(objStmNums);
+
     // reading XRef streams
     for (const xrefStm of xrefStms) {
       this.startXRefQueue.push(xrefStm);

@@ -1417,7 +1417,10 @@ class Catalog {
           lastKid instanceof Ref &&
           !pageDictCache.has(lastKid)
         ) {
-          pageDictCache.put(lastKid, xref.fetchAsync(lastKid));
+          const promise = xref.fetchAsync(lastKid);
+          // Errors are handled by whoever awaits the cached promise.
+          promise.catch(() => {});
+          pageDictCache.put(lastKid, promise);
         }
       }
     }

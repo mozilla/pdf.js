@@ -465,6 +465,62 @@ describe("api", function () {
       await loadingTask.destroy();
     });
 
+    it("indexes object streams when the XRef stream is damaged", async function () {
+      const members = [
+        [2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"],
+        [3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>"],
+      ];
+      let header = "",
+        body = "";
+      for (const [num, str] of members) {
+        header += `${num} ${body.length} `;
+        body += `${str}\n`;
+      }
+      let pdf = "%PDF-1.7\n";
+      const push = str => {
+        const offset = pdf.length;
+        pdf += str;
+        return offset;
+      };
+      const catalog = push(
+        "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+      );
+      const objStm = push(
+        "4 0 obj\n<< /Type /ObjStm /N 2 " +
+          `/First ${header.length} /Length ${(header + body).length} >>\n` +
+          `stream\n${header}${body}\nendstream\nendobj\n`
+      );
+      const startXRef = pdf.length;
+      // The duplicated catalog entry shifts all of the following entries.
+      const rows = [
+        [0, 0, 0],
+        [1, catalog, 0],
+        [1, catalog, 0],
+        [2, 4, 0],
+        [2, 4, 1],
+        [1, objStm, 0],
+      ];
+      const toHex = (value, length) => value.toString(16).padStart(length, "0");
+      const data =
+        rows
+          .map(([type, a, b]) => toHex(type, 2) + toHex(a, 8) + toHex(b, 4))
+          .join("") + ">";
+      push(
+        "5 0 obj\n<< /Type /XRef /Size 6 /Root 1 0 R /W [1 4 2] " +
+          `/Filter /ASCIIHexDecode /Length ${data.length} >>\n` +
+          `stream\n${data}\nendstream\nendobj\n` +
+          `startxref\n${startXRef}\n%%EOF\n`
+      );
+
+      const loadingTask = getDocument({ data: stringToBytes(pdf) });
+      const pdfDocument = await loadingTask.promise;
+      expect(pdfDocument.numPages).toEqual(1);
+      const page = await pdfDocument.getPage(1);
+      expect(page.view).toEqual([0, 0, 200, 200]);
+
+      await loadingTask.destroy();
+    });
+
     it("creates pdf doc from non-existent URL", async function () {
       const loadingTask = getDocument(
         buildGetDocumentParams("non-existent.pdf")
