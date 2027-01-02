@@ -312,6 +312,18 @@ describe("Writer", function () {
           `${string}\nendstream`
       );
     });
+
+    it("should compress a stream without modifying it", async function () {
+      const stream = new StringStream("a".repeat(300), new Dict());
+      stream.pos = 100;
+
+      const buffer = [];
+      await writeValue(stream, buffer, null);
+
+      expect(buffer.join("")).toContain("/Filter /FlateDecode");
+      expect(stream.pos).toEqual(100);
+      expect(stream.dict.size).toEqual(0);
+    });
   });
 
   describe("XFA", function () {
