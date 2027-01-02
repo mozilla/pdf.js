@@ -122,6 +122,33 @@ describe("evaluator", function () {
       expect(result.argsArray[2][0]).toEqual(OPS.fill);
     });
 
+    it("should go back to the start of a subpath when it's closed", async function () {
+      // A curve right after `h` starts where the closed subpath did, hence the
+      // result must be the same as with an explicit `m`.
+      const subpath = "10 10 m 60 70 l 60 75 l h";
+
+      for (const curve of [
+        "-60 10 -60 40 60 40 c",
+        "30 10 40 20 v",
+        "-60 40 60 40 y",
+      ]) {
+        const closed = await runOperatorListCheck(
+          partialEvaluator,
+          new StringStream(`${subpath} ${curve} f`)
+        );
+        const moved = await runOperatorListCheck(
+          partialEvaluator,
+          new StringStream(`${subpath} 10 10 m ${curve} f`)
+        );
+        const [, [closedPath], closedMinMax] = closed.argsArray[0];
+        const [, [movedPath], movedMinMax] = moved.argsArray[0];
+
+        // The last operator is the curve, with its three points.
+        expect(closedPath.slice(-7)).toEqual(movedPath.slice(-7));
+        expect(closedMinMax).toEqual(movedMinMax);
+      }
+    });
+
     it("should handle three glued operations #2", async function () {
       const stream = new StringStream("B*Bf*");
       const result = await runOperatorListCheck(partialEvaluator, stream);

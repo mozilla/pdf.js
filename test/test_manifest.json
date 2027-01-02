@@ -15604,5 +15604,13 @@
     "rounds": 1,
     "type": "text",
     "about": "Justified lines whose bold and italic words are drawn in the gaps after the rest of the line."
+  },
+  {
+    "id": "curve_after_close_path",
+    "file": "pdfs/curve_after_close_path.pdf",
+    "md5": "3e534062039815e6e81a067e28cfa68f",
+    "rounds": 1,
+    "type": "eq",
+    "about": "A curve right after closing a subpath, without a moveTo. The two shapes must be the same."
   }
 ]
