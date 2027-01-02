@@ -220,8 +220,14 @@ describe("parser", function () {
 
     describe("getName", function () {
       it("should handle Names with invalid usage of NUMBER SIGN (#)", function () {
-        const inputNames = ["/# 680 0 R", "/#AQwerty", "/#A<</B"];
-        const expectedNames = ["#", "#AQwerty", "#A"];
+        const inputNames = [
+          "/# 680 0 R",
+          "/#AQwerty",
+          "/#A<</B",
+          "/AB#",
+          "/AB#1",
+        ];
+        const expectedNames = ["#", "#AQwerty", "#A", "AB#", "AB#1"];
 
         for (let i = 0, ii = inputNames.length; i < ii; i++) {
           const input = new StringStream(inputNames[i]);
