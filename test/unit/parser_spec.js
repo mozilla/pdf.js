@@ -206,6 +206,12 @@ describe("parser", function () {
         const lexer = new Lexer(input);
         expect(lexer.getString()).toEqual("ABCD");
       });
+
+      it("should ignore high-order overflow in octal digits", function () {
+        const input = new StringStream("(\\504\\503\\502\\501)");
+        const lexer = new Lexer(input);
+        expect(lexer.getString()).toEqual("DCBA");
+      });
     });
 
     describe("getHexString", function () {
